@@ -26,8 +26,9 @@ android {
         applicationId = "com.wearos.ancsbridge"
         minSdk = 33 // Wear OS 4
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        // 每次交付安裝檔都要遞增 versionCode，否則從手錶上分不出是哪一版
+        versionCode = 2
+        versionName = "1.0.1"
     }
 
     buildTypes {

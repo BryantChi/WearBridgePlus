@@ -24,6 +24,8 @@ export ANDROID_HOME=$HOME/Library/Android/sdk     # 依你的安裝位置調整
 
 ### 簽章
 
+交付新的安裝檔之前，先把 `app/build.gradle.kts` 的 `versionCode` 加 1，否則從手錶上分不出是哪一版。
+
 Android 只接受簽章過的 APK。第一次先建立自己的金鑰（會要求設定密碼）：
 
 ```bash
