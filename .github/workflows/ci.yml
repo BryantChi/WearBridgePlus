@@ -42,6 +42,44 @@ jobs:
       - name: Build release APK (minified, unsigned)
         run: ./gradlew assembleRelease
 
+      - name: Lint and static analysis (Android Lint, Detekt, ktlint rules)
+        run: ./gradlew lintDebug detekt
+
+      # 權限允許清單、INTERNET、備份、除錯訊息；新增權限時這一步會失敗，提醒重新審查
+      - name: Verify release APK and report permissions
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          mkdir -p "$RUNNER_TEMP/release"
+          cp "$APK" "$RUNNER_TEMP/release/"
+          (cd "$RUNNER_TEMP/release" && sha256sum *.apk | tee SHA256SUMS)
+          ../scripts/verify-apk.sh "$APK" --release | tee "$RUNNER_TEMP/release/apk-report.txt"
+          "$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name aapt2 | sort -V | tail -1)" \
+            dump permissions "$APK" | tee "$RUNNER_TEMP/release/permissions.txt"
+
+      - name: SBOM and dependency vulnerabilities
+        run: |
+          set -euo pipefail
+          ./gradlew :app:cyclonedxDirectBom
+          cp app/build/reports/cyclonedx-direct/bom.json "$RUNNER_TEMP/release/sbom.json"
+          python3 ../scripts/check-vulnerabilities.py app/build/reports/cyclonedx-direct/bom.json
+
+      - name: Upload release APK, checksums, permissions and SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: WearBridge-wearos-release-unsigned
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 14
+
+      # 圓形、繁體中文環境的畫面截圖，供人工檢查
+      - name: Upload screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wearos-screens
+          path: wearos-app/app/build/reports/screens/
+          retention-days: 14
+
       - name: Upload APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -55,7 +93,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wearos-test-reports
-          path: wearos-app/app/build/reports/tests/
+          path: |
+            wearos-app/app/build/reports/tests/
+            wearos-app/app/build/reports/detekt/
+            wearos-app/app/build/reports/lint-results-debug.html
 
   ios:
     name: iOS companion (unit tests + unsigned device build)
