@@ -19,10 +19,21 @@ import java.util.UUID
  * 依 ANCS 規格回應的假 iPhone，只模擬藍牙這一層。
  * 連線、訂閱、讀取、顯示都由真正的 AncsService 執行，測到的才是實際流程。
  */
-class FakeIPhone(private val app: Application, private val address: String = "00:11:22:33:AA:BB") {
+class FakeIPhone(private val app: Application) {
 
     private val adapter = app.getSystemService(BluetoothManager::class.java).adapter
-    val device: BluetoothDevice = adapter.getRemoteDevice(address)
+
+    /** 配對後，系統配對清單裡的裝置。 */
+    val paired: BluetoothDevice = adapter.getRemoteDevice("00:11:22:33:AA:BB")
+
+    /** 配對前 iPhone 用的是隨機位址（5A 開頭：最高兩個位元是 01）。 */
+    private val overLe = adapter.getRemoteLeDevice("5A:11:22:33:AA:BB", BluetoothDevice.ADDRESS_TYPE_RANDOM)
+
+    /** 同一個位址，但 App 沒有標明是隨機位址。 */
+    private val overClassic = adapter.getRemoteDevice(overLe.address)
+
+    var device: BluetoothDevice = paired
+        private set
 
     /** iPhone 重新開機、還沒解鎖前看不到 ANCS。 */
     var offersAncs = true
@@ -40,15 +51,18 @@ class FakeIPhone(private val app: Application, private val address: String = "00
 
     /** 手錶到目前為止嘗試連線的次數。 */
     val connectionAttempts get() = shadowOf(device).bluetoothGatts.size
-    private val gatt: BluetoothGatt get() = shadowOf(device).bluetoothGatts.last()
+    private val gatt: BluetoothGatt
+        get() = (shadowOf(device).bluetoothGatts.ifEmpty { shadowOf(overClassic).bluetoothGatts }).last()
     val link: ShadowBluetoothGatt get() = shadowOf(gatt)
 
     init {
-        shadowOf(device).setName("iPhone")
-        shadowOf(device).setBondState(BluetoothDevice.BOND_BONDED)
+        listOf(paired, overLe, overClassic).forEach {
+            shadowOf(it).setName("iPhone")
+            shadowOf(it).setGattConnectionInterceptor { gatt -> offerServices(shadowOf(gatt)) }
+        }
+        shadowOf(paired).setBondState(BluetoothDevice.BOND_BONDED)
         shadowOf(adapter).setEnabled(true)
-        shadowOf(adapter).setBondedDevices(setOf(device))
-        shadowOf(device).setGattConnectionInterceptor { offerServices(shadowOf(it)) }
+        shadowOf(adapter).setBondedDevices(setOf(paired))
     }
 
     /** 從手錶系統設定配對時，可能只建立傳統藍牙的配對。 */
@@ -56,13 +70,26 @@ class FakeIPhone(private val app: Application, private val address: String = "00
 
     /** 從 iPhone 連入、還沒配對：看得到 ANCS，但不能訂閱。 */
     fun notPairedYet() {
-        shadowOf(device).setBondState(BluetoothDevice.BOND_NONE)
-        shadowOf(device).setCreatedBond(true)
+        device = overLe
+        shadowOf(paired).setBondState(BluetoothDevice.BOND_NONE)
+        listOf(overLe, overClassic).forEach { shadowOf(it).setCreatedBond(true) }
         shadowOf(adapter).setBondedDevices(emptySet())
     }
 
-    /** 使用者同意配對。系統可能改用 iPhone 的固定位址回報，和連線時的隨機位址不同。 */
+    /** iPhone 已經先開始配對；系統會拒絕手錶再要求一次。 */
+    fun startsPairingItself() {
+        shadowOf(overLe).setBondState(BluetoothDevice.BOND_BONDING)
+        shadowOf(overLe).setCreatedBond(false)
+    }
+
+    /**
+     * 使用者同意配對。系統可能改用 iPhone 的固定位址回報，和連線時的隨機位址不同。
+     *
+     * 小米 Watch 5 實測：App 沒有標明是隨機位址時，連線照樣成功，但配對會走傳統藍牙。
+     * 傳統藍牙找不到這個位址，使用者根本看不到配對要求，5 秒後失敗。
+     */
     fun acceptPairing(reportedAs: BluetoothDevice = device) {
+        if (gatt.device.addressType != BluetoothDevice.ADDRESS_TYPE_RANDOM) return refusePairing()
         shadowOf(reportedAs).setBondState(BluetoothDevice.BOND_BONDED)
         shadowOf(adapter).setBondedDevices(setOf(reportedAs))
         reportBond(reportedAs, BluetoothDevice.BOND_BONDED)
@@ -92,12 +119,12 @@ class FakeIPhone(private val app: Application, private val address: String = "00
     }
 
     fun accept() {
-        link.notifyConnection(address)
+        link.notifyConnection(gatt.device.address)
         idle()
     }
 
     fun dropLink() {
-        link.notifyDisconnection(address)
+        link.notifyDisconnection(gatt.device.address)
         idle()
     }
 

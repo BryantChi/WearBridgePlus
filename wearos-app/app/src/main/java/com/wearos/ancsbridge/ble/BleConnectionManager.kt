@@ -86,6 +86,9 @@ class BleConnectionManager(private val context: Context) {
         fun hasKnownIPhone(context: Context): Boolean =
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).contains(KEY_PAIRED_IPHONE) ||
                 bondedIPhone(context) != null
+
+        /** iPhone 配對前使用的隨機位址，最高兩個位元固定是 01（藍牙規格的「可解析隨機位址」）。 */
+        internal fun isRandomAddress(address: String): Boolean = address.substring(0, 2).toInt(16) shr 6 == 1
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -334,9 +337,21 @@ class BleConnectionManager(private val context: Context) {
         }
     )
 
+    /**
+     * 還沒配對的 iPhone 要標明是隨機位址。系統看位址類型決定配對走 BLE 還是傳統藍牙，
+     * 而連入的裝置與 getRemoteDevice() 一律標成固定位址。小米 Watch 5 因此用傳統藍牙配對：
+     * 找不到這個位址，iPhone 也不會跳出配對要求，5 秒後就失敗。
+     */
+    private fun withAddressType(device: BluetoothDevice): BluetoothDevice {
+        if (device.bondState == BluetoothDevice.BOND_BONDED || !isRandomAddress(device.address)) return device
+        val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        return adapter.getRemoteLeDevice(device.address, BluetoothDevice.ADDRESS_TYPE_RANDOM)
+    }
+
     /** 要求配對；完成後由 [bondStateReceiver] 重新探索服務並訂閱。 */
     private fun requestBond(device: BluetoothDevice) {
-        Log.i(TAG, "Not bonded yet, pairing before subscribing")
+        val isRandom = isRandomAddress(device.address)
+        Log.i(TAG, "Not bonded yet, pairing before subscribing, random=$isRandom")
         _connectionState.value = ConnectionState.Bonding(if (isTruncatedBleName(device.name ?: "")) "iPhone" else (device.name ?: "iPhone"))
         // iPhone 已經先開始配對時，再要求一次會被拒絕，等結果就好
         if (device.bondState != BluetoothDevice.BOND_BONDING && !device.createBond()) {
@@ -402,13 +417,14 @@ class BleConnectionManager(private val context: Context) {
             return
         }
 
+        val target = withAddressType(device)
         reconnectJob?.cancel()
         this.autoReconnect = autoReconnect
         this.userDisconnected = false
-        this.targetDevice = device
+        this.targetDevice = target
         this.serviceDiscoveryRetries = 0
         this.bondCompleted = false
-        open(device, autoConnect = false) // faster initial connection
+        open(target, autoConnect = false) // faster initial connection
     }
 
     private fun open(device: BluetoothDevice, autoConnect: Boolean) {

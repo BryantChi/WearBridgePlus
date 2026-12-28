@@ -131,10 +131,7 @@ class AncsServiceTest {
 
     @Test
     fun `pairing already started by the iPhone is waited for`() {
-        linkInWithoutApp {
-            shadowOf(iPhone.device).setBondState(BluetoothDevice.BOND_BONDING)
-            shadowOf(iPhone.device).setCreatedBond(false) // 配對進行中時，再要求一次會被系統拒絕
-        }
+        linkInWithoutApp { iPhone.startsPairingItself() }
         assertTrue("$state", state is ConnectionState.Bonding)
     }
 
