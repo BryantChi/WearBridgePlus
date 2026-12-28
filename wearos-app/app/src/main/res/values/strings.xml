@@ -14,7 +14,7 @@
     <string name="notifications_active">Notifications active</string>
     <string name="iphone_not_in_range">iPhone not in range</string>
     <string name="no_iphone_paired">No iPhone paired</string>
-    <string name="pair_prompt">Pair your iPhone to start receiving notifications</string>
+    <string name="pair_prompt">Pair your iPhone here to receive notifications. Pairing in the watch\'s Bluetooth settings is not enough.</string>
     <string name="error_pairing_failed">Pairing failed</string>
     <string name="error_service_discovery">Could not read the iPhone\'s Bluetooth services</string>
     <string name="error_not_an_iphone">No iPhone notifications found. Check that this is an iPhone and that Share System Notifications is on.</string>

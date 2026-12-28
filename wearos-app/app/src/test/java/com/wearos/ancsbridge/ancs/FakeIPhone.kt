@@ -50,6 +50,9 @@ class FakeIPhone(app: Application, private val address: String = "00:11:22:33:AA
         shadowOf(device).setGattConnectionInterceptor { offerServices(shadowOf(it)) }
     }
 
+    /** 從手錶系統設定配對時，可能只建立傳統藍牙的配對。 */
+    fun pairedOverClassicOnly() = shadowOf(device).setType(BluetoothDevice.DEVICE_TYPE_CLASSIC)
+
     private fun offerServices(link: ShadowBluetoothGatt) {
         link.addDiscoverableService(unrelated)
         if (offersAncs) link.addDiscoverableService(ancs)

@@ -39,6 +39,8 @@ adb shell appops set com.wearos.ancsbridge USE_FULL_SCREEN_INTENT allow
 
 ## 4. 配對 iPhone
 
+如果先前從手錶的系統藍牙設定配對過 iPhone，請先在**兩邊**解除配對。那種配對可能只有傳統藍牙，收不到通知。
+
 ### 方法 A：不裝 iPhone App
 
 1. 手錶：配對新裝置 → 不裝 App 直接配對（有 2 分鐘）。

@@ -13,7 +13,7 @@
     <string name="notifications_active">正在接收通知</string>
     <string name="iphone_not_in_range">iPhone 不在範圍內</string>
     <string name="no_iphone_paired">尚未配對 iPhone</string>
-    <string name="pair_prompt">配對 iPhone 後就能收到通知</string>
+    <string name="pair_prompt">從這裡配對 iPhone 才能收到通知，只在手錶的藍牙設定配對不夠</string>
     <string name="error_pairing_failed">配對失敗</string>
     <string name="error_service_discovery">無法讀取 iPhone 的藍牙服務</string>
     <string name="error_not_an_iphone">看不到 iPhone 的通知。請確認這是 iPhone，而且已允許「分享系統通知」。</string>

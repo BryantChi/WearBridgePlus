@@ -64,11 +64,16 @@ class BleConnectionManager(private val context: Context) {
 
         private val IPHONE_NAMES = listOf("iPhone", "AncsBrid", "AppleToWe", "WearBrid")
 
+        /**
+         * 只有傳統藍牙配對的 iPhone 不算：ANCS 走 BLE，少了 BLE 配對就認不出 iPhone 隨機更換的位址。
+         * autoConnect 又不會逾時，去連它就會永遠停在「正在連線」。從手錶系統設定配對就可能是這種。
+         */
         fun bondedIPhone(context: Context): BluetoothDevice? {
             savedIPhone(context)?.let { return it }
             val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
             return adapter?.bondedDevices?.firstOrNull { device ->
-                IPHONE_NAMES.any { device.name.orEmpty().contains(it, ignoreCase = true) }
+                device.type != BluetoothDevice.DEVICE_TYPE_CLASSIC &&
+                    IPHONE_NAMES.any { device.name.orEmpty().contains(it, ignoreCase = true) }
             }
         }
 

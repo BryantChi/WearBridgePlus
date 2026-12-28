@@ -7,6 +7,7 @@ import android.content.Intent
 import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ble.AncsConstants
+import com.wearos.ancsbridge.ble.BleConnectionManager
 import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.notification.AppRule
 import org.junit.After
@@ -75,6 +76,17 @@ class AncsServiceTest {
         iPhone.answerAppName(LINE, "LINE")
         assertEquals("晚上吃什麼？", shown(1)?.text)
         assertEquals("LINE", shown(1)?.extras?.getCharSequence(Notification.EXTRA_SUB_TEXT))
+    }
+
+    /** 這種配對連不上 BLE，而且不會逾時：去連就會永遠停在「正在連線」，也看不到配對按鈕。 */
+    @Test
+    fun `an iPhone paired over classic Bluetooth only counts as not paired`() {
+        iPhone.pairedOverClassicOnly()
+        service.create()
+        send(AncsService.ACTION_START)
+        assertEquals(0, iPhone.connectionAttempts)
+        assertEquals(ConnectionState.Idle, AncsService.sharedConnectionState.value)
+        assertNull(BleConnectionManager.bondedIPhone(app))
     }
 
     // region 處理途中就失效的通知
