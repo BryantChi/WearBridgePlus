@@ -44,6 +44,7 @@ adb logcat --pid=$(adb shell pidof com.wearos.ancsbridge)
 - **Skip pre-existing notifications at NS event level** — prevents GATT writes which trigger system haptics
 - **Never log notification text, caller names, device names or addresses** — `LogPrivacyTest` fails the build; release strips `Log.v/d/i/w`
 - **Only `update/ReleaseServer.kt` may use the network**, and only GitHub (`NetworkUseTest`); a new permission also needs an entry in `scripts/allowed-permissions.txt`
+- **Releases**: tag `v<versionName>` + GitHub Release with a signed `.apk` via `scripts/release.sh`; the watch compares the tag with its own version. Never publish without the user's go-ahead
 - **Health data is off by default, measured by us, never labelled as Xiaomi data**, and unmeasured values stay null (`docs/HEALTH_SERVICES.md`)
 - **UI text goes in both `values/` and `values-zh-rTW/`** — `LocalizationTest` checks
 - **Notification UIDs are only valid within one ANCS session** — actions carry the session ID (`AncsSession`)
