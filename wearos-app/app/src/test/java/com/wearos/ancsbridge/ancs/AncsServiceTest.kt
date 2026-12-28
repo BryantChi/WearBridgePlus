@@ -349,27 +349,42 @@ class AncsServiceTest {
         assertEquals(pairingFailed, state)
     }
 
+    /** 1.0.2 實測，配對換位址後沿用原本的連線就訂閱得到。另外開新連線反而多一個會失敗的步驟。 */
+    @Test
+    fun `a pairing that moved goes on over the same connection`() {
+        linkInWithoutApp()
+        iPhone.movesToFixedAddress()
+        iPhone.finishesUnderFixedAddress()
+        assertTrue("$state", state is ConnectionState.Connected)
+        assertEquals(1, iPhone.connectionAttempts)
+        idleFor(Duration.ofMinutes(1))
+        assertEquals("the working link was replaced", 1, iPhone.connectionAttempts)
+    }
+
     /** 系統在最後一個使用者離開時切斷連線，會打斷剛完成的配對。 */
     @Test
     fun `the old connection is kept until the new one is requested`() {
         linkInWithoutApp()
         val old = iPhone.link
         var closedTooEarly: Boolean? = null
+        iPhone.oldLinkStopsAnswering()
         shadowOf(iPhone.fixed).setGattConnectionInterceptor { closedTooEarly = old.isClosed }
         iPhone.movesToFixedAddress()
         iPhone.finishesUnderFixedAddress()
+        idleFor(Duration.ofSeconds(21))
         assertEquals(false, closedTooEarly)
         assertTrue("the old one is let go afterwards", old.isClosed)
     }
 
-    /** 用新位址連不上時，要放掉舊連線、改等 iPhone 自己連回來，不能停在「正在連線」。 */
+    /** 新舊位址都連不上時，要放掉舊連線、改等 iPhone 自己連回來，不能停在「正在配對」。 */
     @Test
     fun `an iPhone that cannot be reached under the new address is waited for`() {
         linkInWithoutApp()
+        iPhone.oldLinkStopsAnswering()
         iPhone.movesToFixedAddress()
         iPhone.finishesUnderFixedAddress()
         assertEquals(0, iPhone.advertisements)
-        idleFor(Duration.ofSeconds(12))
+        idleFor(Duration.ofSeconds(32))
         assertEquals(1, iPhone.advertisements)
         iPhone.linkIn()
         iPhone.accept()
@@ -391,8 +406,7 @@ class AncsServiceTest {
     /** 配對時就記住位址了，但從來沒收過通知：不能當成「只是還沒解鎖」而一直等。 */
     @Test
     fun `a newly paired iPhone without notifications says so`() {
-        linkInWithoutApp()
-        iPhone.offersAncs = false
+        linkInWithoutApp { iPhone.offersAncs = false }
         iPhone.acceptPairingUnderFixedAddress()
         repeat(20) {
             idleFor(Duration.ofSeconds(1))

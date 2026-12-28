@@ -10,9 +10,10 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ams.AmsClient
 import com.wearos.ancsbridge.ams.AmsConstants
-import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
 import com.wearos.ancsbridge.model.ConnectionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +35,11 @@ import java.util.LinkedList
  * Flow: connect → bond → discover services → subscribe DS → subscribe NS → active
  */
 @SuppressLint("MissingPermission")
-class BleConnectionManager(private val context: Context) {
+class BleConnectionManager(
+    private val context: Context,
+    /** 留在診斷頁的紀錄。只能帶數字代碼，內容不會混進去。 */
+    private val record: (DiagnosticEvent, Int?) -> Unit = { _, _ -> }
+) {
 
     companion object {
         private const val TAG = "BleConnectionManager"
@@ -51,11 +56,12 @@ class BleConnectionManager(private val context: Context) {
         private const val BOND_MOVE_TIMEOUT_MS = 10_000L
         // 系統自己的連線逾時是 30 秒，超過還沒有任何回覆就是藍牙堆疊沒有回應
         private const val CONNECT_TIMEOUT_MS = 40_000L
+        // 配對完成後，探索服務加上訂閱通常只要幾秒
+        private const val SUBSCRIBE_TIMEOUT_MS = 20_000L
         // 連線還在，換用新位址應該馬上就接上
         private const val MOVED_LINK_TIMEOUT_MS = 10_000L
-
-        /** iPhone 配對前使用的隨機位址，最高兩個位元固定是 01（藍牙規格的「可解析隨機位址」）。 */
-        internal fun isRandomAddress(address: String): Boolean = address.substring(0, 2).toInt(16) shr 6 == 1
+        // iPhone 就在旁邊時幾秒內會有結果；再等下去，使用者會以為按了沒反應
+        private const val REACH_OUT_TIMEOUT_MS = 15_000L
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -108,6 +114,19 @@ class BleConnectionManager(private val context: Context) {
     private var awaitingFirstSession = false
 
     private var connectTimeout: Job? = null
+
+    /** 已經接通的連線。[gatt] 不等於它時，表示還在等 iPhone 回應。 */
+    private var linkedGatt: BluetoothGatt? = null
+    val isLinked: Boolean get() = gatt != null && gatt === linkedGatt
+
+    /** 背景嘗試中的連線。接通以前不改變畫面，否則會一直在「正在連線」和「尚未連上」之間跳動。 */
+    private var quietGatt: BluetoothGatt? = null
+    val isTryingQuietly: Boolean get() = gatt != null && gatt === quietGatt
+
+    /** 有連線，或正在進行使用者看得到的連線。背景不能插手。 */
+    val isBusy: Boolean get() = gatt != null && !isTryingQuietly
+
+    private val addressTypes = AddressTypes(context)
 
     /** 有沒有 iPhone 會自己連回來。剛配對完、還沒開始收通知就斷線時也算。 */
     val expectsIPhone: Boolean get() = bondCompleted || PairedIPhone.isKnown(context)
@@ -195,7 +214,10 @@ class BleConnectionManager(private val context: Context) {
 
     private val gattCallback = GattCallback(
         onConnected = { gatt ->
+            if (gatt !== this.gatt) return@GattCallback // 已經換成別的連線了
             connectTimeout?.cancel()
+            linkedGatt = gatt
+            quietGatt = null
             _connectionState.value = ConnectionState.Connecting(gatt.device.displayName)
 
             // Request higher MTU for less fragmentation
@@ -203,10 +225,14 @@ class BleConnectionManager(private val context: Context) {
         },
         onDisconnected = { gatt, status ->
             Log.i(TAG, "Disconnected, status=$status")
+            gatt.close()
+            if (gatt !== this.gatt) return@GattCallback
             connectTimeout?.cancel()
             clearCharacteristics()
-            gatt.close()
+            if (!isLinked) record(DiagnosticEvent.CONNECT_FAILED, status)
+            val wasQuiet = isTryingQuietly
             this.gatt = null
+            if (wasQuiet) return@GattCallback // 背景會再試，畫面不變
             // 換位址途中斷線不影響配對，等結果出來再重新連線
             if (movedTo != null) awaitMovedPairing(gatt.device) else onLinkLost()
         },
@@ -251,6 +277,7 @@ class BleConnectionManager(private val context: Context) {
             if (notificationSourceChar == null || dataSourceChar == null) {
                 Log.e(TAG, "Missing ANCS characteristics")
                 _connectionState.value = ConnectionState.Error(context.getString(R.string.error_ancs_incomplete))
+                gatt.disconnect() // 留著連線的話，之後按「重新連線」會以為還連著而沒有動作
                 return@GattCallback
             }
 
@@ -348,21 +375,10 @@ class BleConnectionManager(private val context: Context) {
         }
     )
 
-    /**
-     * 還沒配對的 iPhone 要標明是隨機位址。系統看位址類型決定配對走 BLE 還是傳統藍牙，
-     * 而連入的裝置與 getRemoteDevice() 一律標成固定位址。小米 Watch 5 因此用傳統藍牙配對：
-     * 找不到這個位址，iPhone 也不會跳出配對要求，5 秒後就失敗。
-     */
-    private fun withAddressType(device: BluetoothDevice): BluetoothDevice {
-        if (device.bondState == BluetoothDevice.BOND_BONDED || !isRandomAddress(device.address)) return device
-        val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
-        return adapter.getRemoteLeDevice(device.address, BluetoothDevice.ADDRESS_TYPE_RANDOM)
-    }
-
     /** 要求配對；完成後由 [bondStateReceiver] 重新探索服務並訂閱。 */
     private fun requestBond(device: BluetoothDevice) {
         if (_connectionState.value is ConnectionState.Bonding) return // 已經在等結果，再要求一次會打斷它
-        val isRandom = isRandomAddress(device.address)
+        val isRandom = device.hasChangingAddress
         Log.i(TAG, "Not bonded yet, pairing ${device.logId} before subscribing, random=$isRandom")
         showBonding(device)
         // iPhone 已經先開始配對時，再要求一次會被拒絕，等結果就好
@@ -395,7 +411,10 @@ class BleConnectionManager(private val context: Context) {
         }
     }
 
-    /** 配對完成。位址換過的話，改用新位址重新連線，否則沿用原本的連線。 */
+    /**
+     * 配對完成，沿用原本的連線訂閱。位址換過也一樣：iPhone 還在同一條連線上，1.0.2 實測訂閱得到。
+     * 一直沒有結果時，才用新位址另外連。
+     */
     private fun subscribeAfterBonding(device: BluetoothDevice) {
         val link = gatt
         if (link == null) {
@@ -405,9 +424,11 @@ class BleConnectionManager(private val context: Context) {
         reconnectJob = scope.launch {
             delay(1000) // Small delay after bonding before service discovery
             if (gatt !== link) return@launch // 已經斷線，由平常的重新連線接手
-            if (link.device.address == device.address) link.discoverServices()
-            // 新位址接不上時，放掉舊連線就能恢復：iPhone 會自己連回來，或由重新連線去找它
-            else open(device, autoConnect = false, MOVED_LINK_TIMEOUT_MS, ConnectionState.Disconnected())
+            link.discoverServices()
+            delay(SUBSCRIBE_TIMEOUT_MS)
+            if (gatt !== link || _connectionState.value !is ConnectionState.Bonding) return@launch
+            // 新位址也接不上時，放掉舊連線就能恢復：iPhone 會自己連回來，或由重新連線去找它
+            open(device, autoConnect = false, MOVED_LINK_TIMEOUT_MS, ConnectionState.Disconnected())
         }
     }
 
@@ -424,7 +445,7 @@ class BleConnectionManager(private val context: Context) {
 
     /** 已配對，卻看不到 ANCS。 */
     private fun retryWithoutAncs(gatt: BluetoothGatt) {
-        val device = gatt.device
+        val device = targetDevice ?: gatt.device // 連線可能還沿用配對前的位址
         if (device.address == PairedIPhone.saved(context)?.address && !awaitingFirstSession) {
             // 曾經正常使用的 iPhone 不能放棄：可能只是還沒解鎖。保持連線等它通知；
             // 等不到就斷線重來，間隔逐次拉長
@@ -465,7 +486,7 @@ class BleConnectionManager(private val context: Context) {
             return
         }
 
-        val target = withAddressType(device)
+        val target = addressTypes.forIncoming(device)
         reconnectJob?.cancel()
         this.autoReconnect = autoReconnect
         this.userDisconnected = false
@@ -474,6 +495,60 @@ class BleConnectionManager(private val context: Context) {
         this.bondCompleted = false
         this.movedTo = null
         open(target, autoConnect = false) // faster initial connection
+    }
+
+    /**
+     * 已配對的 iPhone 連進來了。還在等它回應的連線要換掉：連線已經存在，重新要求就會馬上接上。
+     */
+    fun attach(device: BluetoothDevice) {
+        if (isLinked) return
+        dropPending()
+        connect(device, autoReconnect = false)
+    }
+
+    /**
+     * 手錶主動去連已配對的 iPhone。一律用配對清單裡的位址，不會連到位址不同的陌生裝置。
+     *
+     * [quietly]：背景嘗試，接通以前不改變畫面。使用者看得到的連線正在進行時，維持顯示。
+     * [autoConnect]：由藍牙晶片一直等到 iPhone 出現，較省電；否則馬上去找，較快。
+     */
+    fun reachOut(quietly: Boolean, autoConnect: Boolean = false) {
+        if (isLinked) return
+        val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        if (adapter?.isEnabled != true) {
+            // 使用者按了「重新連線」，要說出為什麼沒有動作
+            if (!quietly) _connectionState.value = ConnectionState.Disconnected(context.getString(R.string.error_bluetooth_off))
+            return
+        }
+        val device = addressTypes.forPaired(PairedIPhone.find(context) ?: return)
+        val showsProgress = !quietly || isBusy
+        record(DiagnosticEvent.REACHED_OUT, device.kindCode)
+        dropPending()
+        targetDevice = device
+        if (showsProgress) {
+            open(device, autoConnect = false, REACH_OUT_TIMEOUT_MS, ConnectionState.Disconnected())
+        } else {
+            clearCharacteristics()
+            gatt = connectGatt(device, autoConnect)
+            quietGatt = gatt
+        }
+    }
+
+    /** 停止背景嘗試。已經接通，或使用者看得到的連線，都不受影響。 */
+    fun stopTryingQuietly() {
+        if (isTryingQuietly) dropPending()
+    }
+
+    /**
+     * 放掉還沒接通的連線。先 disconnect() 再 close()，系統才會取消這次要求；
+     * 只 close() 的話，小米 Watch 5 可能會留著連線編號，用完後藍牙就沒有回應。
+     */
+    private fun dropPending() {
+        if (isLinked) return
+        connectTimeout?.cancel()
+        gatt?.disconnect()
+        gatt?.close()
+        gatt = null
     }
 
     /** 已經連上或正在連這支 iPhone。配對後它的位址可能和連線時不同，兩個都要比對。 */
@@ -505,6 +580,8 @@ class BleConnectionManager(private val context: Context) {
             delay(timeoutMs)
             // 小米 Watch 5 的藍牙堆疊用完連線編號後，不會回覆成功也不會回覆失敗
             Log.e(TAG, "No answer to the connection request")
+            record(DiagnosticEvent.CONNECT_FAILED, null)
+            gatt?.disconnect()
             gatt?.close()
             gatt = null
             _connectionState.value = onSilence

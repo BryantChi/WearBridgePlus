@@ -66,7 +66,7 @@
 
 33. **The background advertiser must not run before the first pairing**: the iPhone links into it, is ignored as unbonded, and stays linked, so the pairing screen never sees it.
 
-34. **`createBond()` picks the transport from the address type**: `getRemoteDevice()` and `BluetoothGattServerCallback` always hand out `ADDRESS_TYPE_PUBLIC`, so an unbonded iPhone (random address) was paired over BR/EDR on Xiaomi Watch 5: connecting works, then the bond fails after 5.12 s (page timeout) and iOS never asks. Use `getRemoteLeDevice(address, ADDRESS_TYPE_RANDOM)` (`withAddressType`). In AOSP 16 that takes the `create_bond_le` path. `createBond(int)` is a system API: not used.
+34. **`createBond()` picks the transport from the address type**: `getRemoteDevice()` and `BluetoothGattServerCallback` always hand out `ADDRESS_TYPE_PUBLIC`, so an unbonded iPhone (random address) was paired over BR/EDR on Xiaomi Watch 5: connecting works, then the bond fails after 5.12 s (page timeout) and iOS never asks. Use `getRemoteLeDevice(address, ADDRESS_TYPE_RANDOM)` (`AddressTypes.forIncoming`). In AOSP 16 that takes the `create_bond_le` path. `createBond(int)` is a system API: not used.
 
 35. **Remember the bonded device, not the one we connected to**: the connection uses a rotating address. `targetDevice` switches to the device in `BOND_BONDED`, and that address is saved. The bonded list is empty while Bluetooth is off, so only then trust the saved address alone.
 
@@ -74,4 +74,12 @@
 
 37. **The Bluetooth stack may never answer `connectGatt`**: Xiaomi Watch 5 runs out of connection IDs (`conn_id=-1`), and then neither success nor failure arrives. A direct connect gives up after 40 s (`connectTimeout`) and asks the user to restart Bluetooth; `autoConnect` waits forever by design.
 
-38. **A bond can move to another address halfway through**: Xiaomi Watch 5 ends the bond on the random address (`BONDING -> NONE`, exactly what a refusal looks like) and carries on under the identity address, plus a BR/EDR bond from CTKD (cross-transport key derivation) that finishes first. `onBonding` records the new address (`movedTo`); a failure on the old one waits 2 s for such a move and 10 s for its result. Dropping the link in between breaks the bond. Only a non-`CLASSIC` device is adopted, and it is saved at once. Connect the new `BluetoothGatt` before closing the old one, or the link drops with its last user.
+38. **A bond can move to another address halfway through**: Xiaomi Watch 5 ends the bond on the random address (`BONDING -> NONE`, exactly what a refusal looks like) and carries on under the identity address, plus a BR/EDR bond from CTKD (cross-transport key derivation) that finishes first. `onBonding` records the new address (`movedTo`); a failure on the old one waits 2 s for such a move and 10 s for its result. Dropping the link in between breaks the bond. Only a non-`CLASSIC` device is adopted, and it is saved at once. The existing link is used to subscribe (worked on hardware in 1.0.2); only after 20 s without a session is the new address opened. Connect that new `BluetoothGatt` before closing the old one, or the link drops with its last user.
+
+39. **Advertising alone does not bring the iPhone back**: on Xiaomi Watch 5 the 1.0.5 watch stayed disconnected after a reboot or update with the iPhone beside it, and Reconnect did nothing in `ADVERTISE` mode because it only "started advertising" again. `IPhoneWaiter` now also reaches out by itself. Any user-triggered reconnect must change the screen at once.
+
+40. **An incoming link may carry an address the bond list does not know** (a fresh random address the stack did not resolve; not confirmed on hardware). Never accept it in the background: anyone nearby can link in. Reach out to the bonded address instead (`IPhoneWaiter.claim`), and pair with the incoming one only within 2 minutes after the user tapped Reconnect.
+
+41. **A fixed address can be public or random**, and the bond list always says public. When its top two bits are 11 both are possible, so attempts alternate (`AddressTypes.forPaired`), random first: on Xiaomi Watch 5 the iPhone's LE address differs from its classic one, so it is not the public address.
+
+42. **Release builds strip `Log.v/d/i/w`**, so a user's connection problem leaves nothing in Logcat. Record the step in `Diagnostics` with a numeric code (`kindCode`, GATT status, advertise error); codes are `Int` only, so no content can slip in.

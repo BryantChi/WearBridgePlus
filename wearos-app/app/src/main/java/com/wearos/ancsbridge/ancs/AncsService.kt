@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -27,6 +26,7 @@ import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.ble.BleConnectionManager
 import com.wearos.ancsbridge.ble.BleScanner
 import com.wearos.ancsbridge.ble.BondStateReceiver
+import com.wearos.ancsbridge.ble.IPhoneWaiter
 import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
@@ -40,10 +40,8 @@ import com.wearos.ancsbridge.notification.planNotification
 import com.wearos.ancsbridge.ui.ActiveCallActivity
 import com.wearos.ancsbridge.ui.IncomingCallActivity
 import com.wearos.ancsbridge.ui.MainActivity
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -80,19 +78,16 @@ class AncsService : Service() {
         const val ACTION_CLEAR_ALL = "com.wearos.ancsbridge.CLEAR_ALL"
         const val EXTRA_DEVICE_ADDRESS = "device_address"
         const val EXTRA_ACTION_ID = "action_id"
+        /** 使用者按了「重新連線」，不是開機或更新後自動恢復。 */
+        const val EXTRA_ASKED_BY_USER = "asked_by_user"
         const val EXTRA_QUICK_REPLY_TEXT = "quick_reply_text"
         const val NOTIFICATION_ID_CALL = 999
         private const val WRITE_ATTEMPTS = 5
         private const val WRITE_RETRY_DELAY_MS = 200L
         // App 名稱只是輔助資訊，等太久會拖慢通知，寧可先用內建名稱
         private const val APP_NAME_TIMEOUT_MS = 1_500L
+        private const val STABLE_CONNECTION_MS = 60_000L
         private const val MAX_ACTIVE_NOTIFICATIONS = 20 // Android limit is 25; keep headroom
-
-        // ReconnectMode.ADVERTISE: some watches restart Bluetooth without a STATE_CHANGED
-        // broadcast (OnePlus Watch 2's co-processor handover), silently dropping the
-        // advertising set, so restart it on this cadence while waiting for the iPhone
-        private const val ADVERTISE_REFRESH_MS = 60_000L
-        private const val ADVERTISE_RETRY_MS = 15_000L
 
         /** Shared connection state observable by the ViewModel */
         private val _sharedConnectionState = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
@@ -103,7 +98,7 @@ class AncsService : Service() {
     private lateinit var connectionManager: BleConnectionManager
     private lateinit var scanner: BleScanner
     private lateinit var advertiser: AncsAdvertiser
-    private var advertiseJob: Job? = null
+    private lateinit var waiter: IPhoneWaiter
     private lateinit var notificationManager: NotificationManager
     private lateinit var vibrator: Vibrator
     private lateinit var amsMediaSession: AmsMediaSession
@@ -143,9 +138,10 @@ class AncsService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        connectionManager = BleConnectionManager(this)
+        connectionManager = BleConnectionManager(this, diagnostics::record)
         scanner = BleScanner(this)
         advertiser = (application as AncsApplication).advertiser
+        waiter = IPhoneWaiter(this, scope, connectionManager, advertiser, diagnostics::record)
         notificationManager = getSystemService(NotificationManager::class.java)
         vibrator = getSystemService(Vibrator::class.java)
 
@@ -239,10 +235,16 @@ class AncsService : Service() {
                 // come back. Not on Idle: it's also the initial value, which can arrive after
                 // onStartCommand started advertising; user Disconnect stops it explicitly.
                 when (state) {
-                    is ConnectionState.Connected -> stopAdvertising()
+                    is ConnectionState.Connected -> {
+                        waiter.stop()
+                        // 穩定連線一陣子才算恢復。iPhone 若接通後馬上斷開，立刻歸零會變成每隔幾秒重連一次；
+                        // 這段時間內狀態一改變，collectLatest 就會取消這裡
+                        delay(STABLE_CONNECTION_MS)
+                        waiter.resetPauses()
+                    }
                     is ConnectionState.Disconnected, is ConnectionState.Error -> {
                         releaseLink()
-                        startAdvertisingForBondedIPhone()
+                        waiter.start()
                     }
                     else -> Unit
                 }
@@ -265,7 +267,7 @@ class AncsService : Service() {
                 tryReconnectBonded()
             }
             ACTION_CONNECT -> {
-                stopAdvertising() // 接下來要連的是使用者選的 iPhone，失敗或斷線後才再等原本那支
+                waiter.stop() // 接下來要連的是使用者選的 iPhone，失敗或斷線後才再等原本那支
                 advertiser.handOver()
                 val address = intent.getStringExtra(EXTRA_DEVICE_ADDRESS)
                 if (address != null) {
@@ -281,6 +283,7 @@ class AncsService : Service() {
                 connectionManager.disconnect()
             }
             ACTION_RECONNECT -> {
+                if (intent.getBooleanExtra(EXTRA_ASKED_BY_USER, false)) startWaitingOver()
                 tryReconnectBonded()
             }
             ACTION_PERFORM_NOTIFICATION_ACTION -> {
@@ -349,7 +352,7 @@ class AncsService : Service() {
                     if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, 0) == BluetoothAdapter.STATE_OFF) {
                         diagnostics.record(DiagnosticEvent.BLUETOOTH_OFF)
                     }
-                    stopAdvertising()
+                    waiter.stop()
                     advertiser.close()
                     connectionManager.onBluetoothOff()
                 }
@@ -357,8 +360,9 @@ class AncsService : Service() {
                     Log.i(TAG, "Bluetooth on: reconnecting")
                     diagnostics.record(DiagnosticEvent.BLUETOOTH_ON)
                     // ADVERTISE mode: restart on the live stack (no-op in AUTO_CONNECT)
-                    stopAdvertising()
-                    startAdvertisingForBondedIPhone()
+                    waiter.stop()
+                    waiter.resetPauses()
+                    waiter.start()
                     connectionManager.onBluetoothOn()
                 }
             }
@@ -366,60 +370,12 @@ class AncsService : Service() {
     }
 
     /**
-     * [ReconnectMode.ADVERTISE] only: advertise as an ANCS accessory until a bonded iPhone links
-     * in, then attach the GATT client to that link. No-op in the default AUTO_CONNECT mode.
-     */
-    private fun startAdvertisingForBondedIPhone() {
-        if (ReconnectMode.get(this) != ReconnectMode.ADVERTISE) return
-        if (connectionManager.isUserDisconnected) return
-        // 已經連上就不必廣播：重新開啟 App 時也會走到這裡，否則會一直廣播到下次斷線
-        if (connectionManager.connectionState.value is ConnectionState.Connected) return
-        // 還沒配對過就不廣播：連入的 iPhone 會被下面忽略，還會占住連線，讓配對畫面等不到它
-        if (!connectionManager.expectsIPhone) return
-        if (advertiseJob?.isActive == true) return
-        advertiseJob = scope.launch {
-            // 配對期間暫停，等配對結束再繼續
-            advertiser.isPairing.collectLatest { pairing -> if (!pairing) advertiseWhilePaired() }
-        }
-    }
-
-    private suspend fun advertiseWhilePaired() {
-        // 等待期間配對可能被移除，每一輪都要再確認
-        while (connectionManager.expectsIPhone) {
-            try {
-                withTimeoutOrNull(ADVERTISE_REFRESH_MS) {
-                    advertiser.advertise(background = true).collect { device ->
-                        // Unbonded devices only get in through the pairing screen
-                        if (device.bondState == BluetoothDevice.BOND_BONDED) {
-                            Log.i(TAG, "Bonded iPhone reconnected")
-                            connectionManager.connect(device, autoReconnect = false)
-                        } else {
-                            Log.i(TAG, "Ignoring incoming link from an unbonded device")
-                        }
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "Advertising unavailable: ${e.message}")
-                delay(ADVERTISE_RETRY_MS)
-            }
-        }
-        stopAdvertising()
-    }
-
-    /**
      * 放掉連入的 iPhone。失敗後不放的話，它會留在舊的連線上，重試時配對畫面等不到它。
      * 配對畫面正在等 iPhone 時不能關，那是同一個 GattServer。
      */
     private fun releaseLink() {
-        stopAdvertising()
+        waiter.stop()
         if (!advertiser.isPairing.value) advertiser.close()
-    }
-
-    private fun stopAdvertising() {
-        advertiseJob?.cancel()
-        advertiseJob = null
     }
 
     /** Dismisses the call screen, Telecom call and call notification. */
@@ -433,12 +389,19 @@ class AncsService : Service() {
         })
     }
 
+    /** 使用者按了「重新連線」。iPhone 可能已經連進來卻沒被接手，要放掉那條連線，它重新連進來時才會再收到通知。 */
+    private fun startWaitingOver() {
+        if (!connectionManager.isBusy) releaseLink()
+        waiter.askedByUser()
+    }
+
     private fun tryReconnectBonded() {
         PairedIPhone.forgetIfUnpaired(this)
-        // 廣播不需要知道是哪一台，所以不從配對清單找：配對後位址會換，類型也可能仍標示為傳統藍牙
         if (ReconnectMode.get(this) == ReconnectMode.ADVERTISE) {
             connectionManager.allowReconnect()
-            startAdvertisingForBondedIPhone()
+            waiter.start()
+            // 不能只等 iPhone 連進來：它不一定會連，按「重新連線」也要看得到動作
+            if (!connectionManager.isBusy) connectionManager.reachOut(quietly = false)
             return
         }
         val device = PairedIPhone.find(this)

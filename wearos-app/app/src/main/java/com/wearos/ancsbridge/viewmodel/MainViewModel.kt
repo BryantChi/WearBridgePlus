@@ -181,6 +181,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         context.startForegroundService(intent)
     }
 
+    /** 使用者按了「重新連線」。 */
+    fun reconnect() {
+        val context = getApplication<Application>()
+        context.startForegroundService(
+            Intent(context, AncsService::class.java)
+                .setAction(AncsService.ACTION_RECONNECT)
+                .putExtra(AncsService.EXTRA_ASKED_BY_USER, true)
+        )
+    }
+
     fun stopService() {
         val context = getApplication<Application>()
         val intent = Intent(context, AncsService::class.java).apply {

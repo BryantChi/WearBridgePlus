@@ -14,7 +14,7 @@ enum class ReconnectMode {
      * Paired from iPhone Settings -> Bluetooth with no companion app: the watch advertises as an
      * ANCS accessory and the iPhone does the reconnecting. Some iPhones never accept a
      * watch-initiated connection (GATT 133), but they reconnect to a bonded accessory that
-     * advertises.
+     * advertises. 反過來也有等不到 iPhone 連回來的手錶（小米 Watch 5），所以手錶也會主動去連，見 [IPhoneWaiter]。
      */
     ADVERTISE;
 

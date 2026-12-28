@@ -15,7 +15,7 @@
 1. Watch scans → finds iPhone (or uses bonded device)
 2. `connectGatt()` → `onConnectionStateChange(CONNECTED)`
 3. `requestMtu(512)` → `onMtuChanged` → `discoverServices()`
-4. Not bonded (whether or not ANCS is visible) → `createBond()` on a device marked `ADDRESS_TYPE_RANDOM` (otherwise it pairs over BR/EDR) → iOS pairing dialog; gives up after 60 s. The bond may finish under the identity address (gotcha 38): that device becomes the target, is saved, and gets a new connection
+4. Not bonded (whether or not ANCS is visible) → `createBond()` on a device marked `ADDRESS_TYPE_RANDOM` (otherwise it pairs over BR/EDR) → iOS pairing dialog; gives up after 60 s. The bond may finish under the identity address (gotcha 38): that device becomes the target and is saved, while the existing link is used to subscribe
 5. `BOND_BONDED` → `discoverServices()` again → ANCS visible
 6. Subscribe DS CCCD → Subscribe NS CCCD → session active (guard against double subscription)
 7. NS events → fetch attributes via CP → parse DS → post Android notification
@@ -24,8 +24,12 @@
 
 - `autoConnect=true` in `connectGatt()` for bonded devices (chipset whitelist, battery efficient)
 - **`ReconnectMode`** (SharedPreferences `wearbridge`/`reconnect_mode`) is set by the pairing path: companion-app pairing → `AUTO_CONNECT` (default, everything below); **Pair Without App** → `ADVERTISE`
-- `ADVERTISE` mode: `AncsAdvertiser` advertises ANCS service solicitation (name in the scan response) while Disconnected/Error, restarted every 60 s, never before the first pairing (`expectsIPhone`); a bonded iPhone linking into its GATT server gets `connect(autoReconnect = false)`. `scheduleReconnect()` and `onBluetoothOn()` do nothing in this mode. Paused while the pairing screen advertises (one shared `AncsAdvertiser`, one GATT server). Removing the bond on the watch forgets the saved address. User Disconnect stops advertising (`isUserDisconnected`) until the app reopens or Reconnect is tapped
-- Exponential backoff: 3s → 6s → 12s → 24s → 30s cap; resets once ANCS is subscribed, not on link-up
+- `ADVERTISE` mode (`IPhoneWaiter`), both at once while Disconnected/Error, never before the first pairing (`expectsIPhone`):
+  - **Advertise** ANCS service solicitation (`AncsAdvertiser`, name in the scan response), restarted every 60 s. A bonded iPhone linking into the GATT server gets `attach()`. An address that is not in the bond list is never accepted: the bonded address is tried instead (`claim`, at most every 1 → 15 min), and only within 2 min after the user tapped Reconnect is the incoming address paired again
+  - **Reach out** to the bonded address: 15 s direct attempt, then `autoConnect` until the next one; pauses 3 s → ×4 → 15 min, reset only after 60 s of stable connection, when Bluetooth comes back on, or when the user taps Reconnect. Quiet attempts (`quietGatt`) do not change the connection state until the link is up
+  - Service start and Reconnect also make one visible 15 s attempt (`reachOut(quietly = false)`)
+  - `scheduleReconnect()` and `onBluetoothOn()` do nothing in this mode. Paused while the pairing screen advertises (one shared `AncsAdvertiser`, one GATT server). Removing the bond on the watch forgets the saved address. User Disconnect stops everything (`isUserDisconnected`) until the app reopens or Reconnect is tapped
+- `AUTO_CONNECT` backoff: 3s → 6s → 12s → 24s → 30s cap; resets once ANCS is subscribed, not on link-up
 - Bonded but no ANCS service: a known iPhone keeps the link and waits for `onServiceChanged`, then drops it and retries with the backoff (never gives up); an unknown device gets 2 quick retries, then an error
 - `START_STICKY` service + `BootReceiver` for persistence
 - `PairedIPhone.find()` prefers the saved address, then matches device names containing "iPhone", "AncsBrid", "AncsBridge", "WearBrid", "WearBridge"

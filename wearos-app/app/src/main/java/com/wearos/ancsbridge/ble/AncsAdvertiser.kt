@@ -19,6 +19,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 
+/** 系統無法開始廣播；[errorCode] 見 [AdvertiseCallback]。 */
+class AdvertisingFailedException(val errorCode: Int) : Exception("Advertising failed: $errorCode")
+
 /**
  * Advertises the watch as an ANCS Notification Consumer (ANCS service solicitation),
  * the pairing flow Apple specifies for accessories. The watch then shows up in the
@@ -87,7 +90,7 @@ class AncsAdvertiser(private val context: Context) {
 
             override fun onStartFailure(errorCode: Int) {
                 Log.e(TAG, "Advertising failed: $errorCode")
-                close(RuntimeException("Advertising failed: $errorCode"))
+                close(AdvertisingFailedException(errorCode))
             }
         }
 
