@@ -20,6 +20,7 @@
     <string name="error_not_an_iphone">No iPhone notifications found. Check that this is an iPhone and that Share System Notifications is on.</string>
     <string name="error_ancs_incomplete">The iPhone\'s notification service is incomplete</string>
     <string name="error_bluetooth_off">Bluetooth is off</string>
+    <string name="error_bluetooth_stuck">The watch\'s Bluetooth is not responding. Turn it off and on in the watch settings, then try again.</string>
 
     <!-- 按鈕 -->
     <string name="reconnect">Reconnect</string>
@@ -42,7 +43,7 @@
     <string name="scan_found">Found iPhone! Connecting…</string>
     <string name="scan_error">Bluetooth search failed: %1$s</string>
     <string name="advertise_instructions">On iPhone: Settings →\nBluetooth → tap\n“%1$s”</string>
-    <string name="advertise_timeout">iPhone didn\'t connect.\nTap Pair Without App\nto try again.</string>
+    <string name="advertise_timeout">iPhone didn\'t connect. Tap Pair Without App to try again. If you already tapped this watch on your iPhone, turn the watch\'s Bluetooth off and on first.</string>
     <string name="advertise_connected">iPhone connected!\nAccept the pairing\nrequest on it.</string>
     <string name="advertise_error">Could not start pairing: %1$s</string>
     <string name="advertise_permission">Nearby devices permission is needed\nfor pairing without the app.</string>

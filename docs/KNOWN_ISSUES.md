@@ -27,6 +27,7 @@
 | 6 | 小米的省電機制可能停止背景服務 | 通知延遲或停止 | TEST_PLAN E5 |
 | 7 | 睡眠狀態是選配，小米 Watch 5 不一定提供 | 無法開啟「睡眠時間」 | 「健康與運動 → 感測器支援」 |
 | 8 | 背景資料多久送一次由手錶決定 | 步數與心率更新較慢 | TEST_PLAN F2、F4 |
+| 9 | 小米 Watch 5 的藍牙堆疊會用完連線編號，之後 App 收不到任何回覆。還不知道是哪個 App 占用的 | 連不上 iPhone，直到把手錶藍牙關閉再開啟。配對畫面會提示；在背景等 iPhone 回來時無法察覺，不會提示 | 發生時執行 `adb shell dumpsys bluetooth_manager`，看 GATT Client Map 與 GATT Server Map 的筆數 |
 
 ## 通知
 

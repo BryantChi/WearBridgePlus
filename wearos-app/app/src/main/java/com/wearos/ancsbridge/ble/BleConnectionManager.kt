@@ -45,6 +45,8 @@ class BleConnectionManager(private val context: Context) {
         private const val ANCS_RETRY_DELAY_MS = 2_000L
         // 藍牙規格的配對逾時是 30 秒，留一點餘裕給系統回報
         private const val BOND_TIMEOUT_MS = 60_000L
+        // 系統自己的連線逾時是 30 秒，超過還沒有任何回覆就是藍牙堆疊沒有回應
+        private const val CONNECT_TIMEOUT_MS = 40_000L
         private const val PREFS_NAME = "wearbridge"
         private const val KEY_PAIRED_IPHONE = "paired_iphone_address"
 
@@ -146,6 +148,8 @@ class BleConnectionManager(private val context: Context) {
     /** 這次要連的 iPhone 已經完成配對。連線位址是隨機的，配對後用它查 bondState 不一定查得到。 */
     private var bondCompleted = false
 
+    private var connectTimeout: Job? = null
+
     /** 有沒有 iPhone 會自己連回來。剛配對完、還沒開始收通知就斷線時也算。 */
     val expectsIPhone: Boolean get() = bondCompleted || hasKnownIPhone(context)
 
@@ -203,6 +207,7 @@ class BleConnectionManager(private val context: Context) {
 
     private val gattCallback = GattCallback(
         onConnected = { gatt ->
+            connectTimeout?.cancel()
             val displayName = if (isTruncatedBleName(gatt.device.name ?: "")) "iPhone" else (gatt.device.name ?: "iPhone")
             _connectionState.value = ConnectionState.Connecting(displayName)
 
@@ -211,6 +216,7 @@ class BleConnectionManager(private val context: Context) {
         },
         onDisconnected = { gatt, status ->
             Log.i(TAG, "Disconnected, status=$status")
+            connectTimeout?.cancel()
             _connectionState.value = ConnectionState.Disconnected()
             clearCharacteristics()
             gatt.close()
@@ -459,6 +465,7 @@ class BleConnectionManager(private val context: Context) {
             (state is ConnectionState.Connected || state is ConnectionState.Connecting)
     }
 
+    /** autoConnect 會一直等到 iPhone 回到範圍內；直接連線則應該有結果，等太久就說明原因。 */
     private fun open(device: BluetoothDevice, autoConnect: Boolean) {
         _connectionState.value = ConnectionState.Connecting(if (isTruncatedBleName(device.name ?: "")) "iPhone" else (device.name ?: "iPhone"))
 
@@ -466,6 +473,18 @@ class BleConnectionManager(private val context: Context) {
         clearCharacteristics()
         gatt?.close()
         gatt = connectGatt(device, autoConnect)
+
+        connectTimeout?.cancel()
+        if (autoConnect || gatt == null) return
+        connectTimeout = scope.launch {
+            delay(CONNECT_TIMEOUT_MS)
+            // 小米 Watch 5 的藍牙堆疊用完連線編號後，不會回覆成功也不會回覆失敗
+            Log.e(TAG, "No answer to the connection request")
+            gatt?.close()
+            gatt = null
+            _connectionState.value = ConnectionState.Error(context.getString(R.string.error_bluetooth_stuck))
+            if (autoReconnect) scheduleReconnect()
+        }
     }
 
     /**
@@ -522,6 +541,7 @@ class BleConnectionManager(private val context: Context) {
     /** The stack is gone: our BluetoothGatt is dead and no disconnect callback will come. */
     fun onBluetoothOff() {
         reconnectJob?.cancel()
+        connectTimeout?.cancel()
         clearCharacteristics()
         gatt?.close()
         gatt = null
@@ -681,6 +701,7 @@ class BleConnectionManager(private val context: Context) {
         autoReconnect = false
         userDisconnected = true
         reconnectJob?.cancel()
+        connectTimeout?.cancel()
         gatt?.disconnect()
         gatt?.close()
         gatt = null
@@ -763,6 +784,7 @@ class BleConnectionManager(private val context: Context) {
     fun destroy() {
         autoReconnect = false
         reconnectJob?.cancel()
+        connectTimeout?.cancel()
         gatt?.disconnect()
         gatt?.close()
         gatt = null

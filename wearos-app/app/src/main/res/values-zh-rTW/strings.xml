@@ -19,6 +19,7 @@
     <string name="error_not_an_iphone">看不到 iPhone 的通知。請確認這是 iPhone，而且已允許「分享系統通知」。</string>
     <string name="error_ancs_incomplete">iPhone 的通知服務不完整</string>
     <string name="error_bluetooth_off">藍牙已關閉</string>
+    <string name="error_bluetooth_stuck">手錶的藍牙沒有回應。請到手錶設定把藍牙關閉再開啟，然後再試一次。</string>
 
     <!-- 按鈕 -->
     <string name="reconnect">重新連線</string>
@@ -41,7 +42,7 @@
     <string name="scan_found">找到 iPhone，連線中…</string>
     <string name="scan_error">藍牙搜尋失敗：%1$s</string>
     <string name="advertise_instructions">在 iPhone：設定 →\n藍牙 → 點選\n「%1$s」</string>
-    <string name="advertise_timeout">iPhone 沒有連線。\n請再按一次\n「不裝 App 直接配對」。</string>
+    <string name="advertise_timeout">iPhone 沒有連線，請再試一次。如果已經在 iPhone 點選過手錶，請先到手錶設定把藍牙關閉再開啟。</string>
     <string name="advertise_connected">iPhone 已連線！\n請在 iPhone 上\n同意配對要求。</string>
     <string name="advertise_error">無法開始配對：%1$s</string>
     <string name="advertise_permission">不裝 App 直接配對\n需要「鄰近裝置」權限。</string>

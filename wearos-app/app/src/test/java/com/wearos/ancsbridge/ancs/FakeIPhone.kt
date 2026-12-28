@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothGattServer
 import android.bluetooth.BluetoothGattServerCallback
 import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
@@ -146,6 +147,12 @@ class FakeIPhone(private val app: Application) {
 
     fun dropLink() {
         link.notifyDisconnection(gatt.device.address)
+        idle()
+    }
+
+    /** 系統找不到 iPhone，回覆連線失敗。 */
+    fun cannotBeReached() {
+        link.gattCallback.onConnectionStateChange(gatt, 133, BluetoothProfile.STATE_DISCONNECTED)
         idle()
     }
 

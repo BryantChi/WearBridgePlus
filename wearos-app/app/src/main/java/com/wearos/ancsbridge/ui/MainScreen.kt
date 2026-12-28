@@ -317,8 +317,11 @@ fun PairNewDeviceScreen(
                 } else {
                     item {
                         Text(
-                            (connectionState as? ConnectionState.Error)?.message
-                                ?: scanStatus.ifEmpty { stringResource(R.string.pair_instructions) },
+                            // 開始連線時會清掉 scanStatus，所以有內容就一定比連線錯誤新
+                            scanStatus.ifEmpty {
+                                (connectionState as? ConnectionState.Error)?.message
+                                    ?: stringResource(R.string.pair_instructions)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,

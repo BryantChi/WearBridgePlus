@@ -71,3 +71,5 @@
 35. **Remember the bonded device, not the one we connected to**: the connection uses a rotating address. `targetDevice` switches to the device in `BOND_BONDED`, and that address is saved. The bonded list is empty while Bluetooth is off, so only then trust the saved address alone.
 
 36. **One GATT server per process** (`AncsApplication.advertiser`): every open server gets every incoming link and keeps it alive. Close it when pairing fails, but not between the iPhone linking in and `ACTION_CONNECT`. Inside `callbackFlow`, a bare `close()` closes the flow, not the server.
+
+37. **The Bluetooth stack may never answer `connectGatt`**: Xiaomi Watch 5 runs out of connection IDs (`conn_id=-1`), and then neither success nor failure arrives. A direct connect gives up after 40 s (`connectTimeout`) and asks the user to restart Bluetooth; `autoConnect` waits forever by design.

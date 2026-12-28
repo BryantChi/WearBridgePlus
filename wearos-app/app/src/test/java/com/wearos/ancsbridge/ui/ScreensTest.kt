@@ -36,10 +36,12 @@ import com.wearos.ancsbridge.update.Release
 import com.wearos.ancsbridge.update.UpdateMode
 import com.wearos.ancsbridge.update.UpdateState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -141,6 +143,16 @@ class ScreensTest {
         save("pair_failed")
         compose.onNodeWithText("配對失敗").assertIsDisplayed()
         scrollTo("不裝 App 直接配對")
+    }
+
+    /** 上次失敗的說明還在時再試一次，要看得到這次的結果，不是上次的。 */
+    @Test
+    fun `pairing shows what happened last`() {
+        val timeout = RuntimeEnvironment.getApplication().getString(R.string.advertise_timeout)
+        assertTrue("the way out must be mentioned: $timeout", "關閉再開啟" in timeout)
+        show { PairNewDeviceScreen(ConnectionState.Error("配對失敗"), false, timeout, {}, {}, {}) }
+        save("pair_timeout")
+        compose.onNodeWithText(timeout).assertIsDisplayed()
     }
 
     @Test

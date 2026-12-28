@@ -16,6 +16,7 @@ import com.wearos.ancsbridge.notification.AppRule
 import com.wearos.ancsbridge.viewmodel.MainViewModel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -256,6 +257,60 @@ class AncsServiceTest {
         send(AncsService.ACTION_START)
         assertEquals(iPhone.paired.address, savedAddress)
         assertTrue(BleConnectionManager.hasKnownIPhone(app))
+    }
+
+    // endregion
+
+    // region 手錶藍牙沒有回應
+
+    private val bluetoothStuck get() = ConnectionState.Error(app.getString(R.string.error_bluetooth_stuck))
+
+    /** 小米 Watch 5 的連線編號用完後，App 收不到任何回覆，只有重開藍牙才會恢復。 */
+    @Test
+    fun `a connection without any answer asks to restart Bluetooth`() {
+        val screen = screenWithoutPairing()
+        screen.pairWithoutApp()
+        idle()
+        iPhone.linkIn()
+        shadowOf(app).nextStartedService.let { service.get().onStartCommand(it, 0, 0) }
+        idleFor(Duration.ofSeconds(30))
+        assertTrue("$state", state is ConnectionState.Connecting)
+        idleFor(Duration.ofSeconds(15))
+        assertEquals(bluetoothStuck, state)
+        assertEquals("the next try starts clean", 0, openGattServers.size)
+    }
+
+    /** 自動重連會等到 iPhone 回到範圍內，等再久都不代表藍牙壞了。 */
+    @Test
+    fun `waiting for an iPhone out of range is not a Bluetooth problem`() {
+        connect()
+        iPhone.dropLink()
+        repeat(600) {
+            idleFor(Duration.ofSeconds(1))
+            assertFalse("$state", state is ConnectionState.Error)
+        }
+    }
+
+    @Test
+    fun `a connection that succeeded is not interrupted later`() {
+        linkInWithoutApp()
+        iPhone.acceptPairing()
+        idleFor(Duration.ofMinutes(2))
+        assertTrue("$state", state is ConnectionState.Connected)
+    }
+
+    /** 系統已經回覆連不上，就不是藍牙沒有回應。 */
+    @Test
+    fun `an iPhone that cannot be reached is not a Bluetooth problem`() {
+        val screen = screenWithoutPairing()
+        screen.pairWithoutApp()
+        idle()
+        iPhone.linkIn()
+        shadowOf(app).nextStartedService.let { service.get().onStartCommand(it, 0, 0) }
+        idle()
+        iPhone.cannotBeReached()
+        idleFor(Duration.ofMinutes(1))
+        assertEquals(ConnectionState.Disconnected(), state)
     }
 
     // endregion
