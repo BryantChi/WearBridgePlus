@@ -97,6 +97,7 @@ class IncomingCallActivity : ComponentActivity() {
                     if (!name.isNullOrEmpty()) {
                         callerNameState.value = name
                     }
+                    intent.getStringExtra(EXTRA_APP_NAME)?.let { appNameState.value = it }
                 }
             }
         }

@@ -740,6 +740,8 @@ class AncsService : Service() {
                 sendBroadcast(Intent(IncomingCallActivity.ACTION_CALLER_NAME_UPDATED).apply {
                     setPackage(packageName)
                     putExtra(IncomingCallActivity.EXTRA_CALLER_NAME, callerName)
+                    // 收到事件時只知道是來電；讀到內容後才知道是電話還是 LINE 之類的 App
+                    putExtra(IncomingCallActivity.EXTRA_APP_NAME, appName)
                 })
                 Log.i(TAG, "Updated caller for uid=${notification.uid}")
             }
@@ -994,10 +996,12 @@ class AncsService : Service() {
         // Messaging
         "net.whatsapp.WhatsApp" to "WhatsApp",
         "net.whatsapp.WhatsAppSMB" to "WhatsApp Business",
-        "org.telegram.Telegram" to "Telegram",
+        "ph.telegra.Telegraph" to "Telegram",
+        "jp.naver.line" to "LINE",
+        "com.tencent.xin" to "WeChat",
         "com.facebook.Messenger" to "Messenger",
         "org.whispersystems.signal" to "Signal",
-        "com.slack.Slack" to "Slack",
+        "com.tinyspeck.chatlyio" to "Slack",
         "com.hammerandchisel.discord" to "Discord",
 
         // Social
@@ -1023,7 +1027,7 @@ class AncsService : Service() {
         "com.google.Drive" to "Google Drive",
         "com.google.Photos" to "Google Photos",
         "com.google.photos" to "Google Photos",
-        "com.google.Home" to "Google Home",
+        "com.google.Chromecast" to "Google Home",
         "com.google.chrome.ios" to "Chrome",
         "com.google.ios.youtube" to "YouTube",
 
@@ -1069,6 +1073,6 @@ class AncsService : Service() {
 
         // Other
         "com.producthunt.ProductHuntApp" to "Product Hunt",
-        "com.github.stormcrow" to "GitHub",
+        "com.github.stormbreaker.prod" to "GitHub",
     )
 }

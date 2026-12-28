@@ -43,10 +43,12 @@ object AppIconMapper {
         // Messaging
         "net.whatsapp.WhatsApp" to R.drawable.ic_whatsapp,
         "net.whatsapp.WhatsAppSMB" to R.drawable.ic_whatsapp,
-        "org.telegram.Telegram" to R.drawable.ic_telegram,
+        "ph.telegra.Telegraph" to R.drawable.ic_telegram,
+        "jp.naver.line" to R.drawable.ic_messages,
+        "com.tencent.xin" to R.drawable.ic_messages,
         "com.facebook.Messenger" to R.drawable.ic_messenger,
         "org.whispersystems.signal" to R.drawable.ic_signal,
-        "com.slack.Slack" to R.drawable.ic_slack,
+        "com.tinyspeck.chatlyio" to R.drawable.ic_slack,
         "com.hammerandchisel.discord" to R.drawable.ic_discord,
 
         // Social
@@ -72,7 +74,7 @@ object AppIconMapper {
         "com.google.Drive" to R.drawable.ic_business,
         "com.google.Photos" to R.drawable.ic_camera,
         "com.google.photos" to R.drawable.ic_camera,
-        "com.google.Home" to R.drawable.ic_notification_default,
+        "com.google.Chromecast" to R.drawable.ic_notification_default,
         "com.google.chrome.ios" to R.drawable.ic_browser,
         "com.google.ios.youtube" to R.drawable.ic_youtube,
 
@@ -118,7 +120,7 @@ object AppIconMapper {
 
         // Other
         "com.producthunt.ProductHuntApp" to R.drawable.ic_social,
-        "com.github.stormcrow" to R.drawable.ic_notification_default,
+        "com.github.stormbreaker.prod" to R.drawable.ic_notification_default,
     )
 
     // Category-based fallback icons
