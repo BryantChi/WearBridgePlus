@@ -60,6 +60,16 @@ class BleConnectionManager(private val context: Context) {
             return adapter?.bondedDevices?.firstOrNull { it.address == address }
         }
 
+        /**
+         * 配對在 App 沒有執行時被移除，就收不到通知，所以啟動時要再核對一次。
+         * 藍牙關閉時系統回報的清單是空的，不能當成配對被移除。
+         */
+        fun forgetIfUnpaired(context: Context) {
+            val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+            if (adapter?.isEnabled != true || savedIPhone(context) != null) return
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().remove(KEY_PAIRED_IPHONE).apply()
+        }
+
         /** 刪除記住的 iPhone 位址與重新連線方式。 */
         fun forgetIPhone(context: Context) =
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
@@ -80,12 +90,14 @@ class BleConnectionManager(private val context: Context) {
         }
 
         /**
-         * 曾經成功連線過，或目前有配對的 iPhone。不能只看配對清單：
-         * 藍牙關閉時系統回報的清單是空的，開機時藍牙若是關的，就會誤判成沒配對過。
+         * 目前有配對的 iPhone。藍牙關閉時系統回報的清單是空的，只能看有沒有記住的位址，
+         * 否則開機時藍牙若是關的，就會誤判成沒配對過。
          */
-        fun hasKnownIPhone(context: Context): Boolean =
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).contains(KEY_PAIRED_IPHONE) ||
-                bondedIPhone(context) != null
+        fun hasKnownIPhone(context: Context): Boolean {
+            val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+            if (adapter?.isEnabled == true) return bondedIPhone(context) != null
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).contains(KEY_PAIRED_IPHONE)
+        }
 
         /** iPhone 配對前使用的隨機位址，最高兩個位元固定是 01（藍牙規格的「可解析隨機位址」）。 */
         internal fun isRandomAddress(address: String): Boolean = address.substring(0, 2).toInt(16) shr 6 == 1
@@ -154,6 +166,8 @@ class BleConnectionManager(private val context: Context) {
             // 系統可能改用 iPhone 的固定位址回報，和連線時的隨機位址不同；正在等配對時就當成是它
             if (!isTarget(device) && _connectionState.value !is ConnectionState.Bonding) return@BondStateReceiver
             bondCompleted = true
+            // 之後都用配對清單裡的位址。連線時的隨機位址過一陣子就會換掉，用它重連會永遠等不到 iPhone
+            targetDevice = device
             reconnectJob?.cancel()
             // When the iPhone starts the pairing (no-app pairing), ANCS is visible and gets
             // subscribed before the bond completes, and iOS drops those subscriptions: no
@@ -175,6 +189,15 @@ class BleConnectionManager(private val context: Context) {
         onBondFailed = { device ->
             if (!isTarget(device)) return@BondStateReceiver
             failPairing("refused or failed")
+        },
+        onBondRemoved = { device ->
+            forgetIfUnpaired(context)
+            // 重新配對時，系統會先移除舊的配對，這時不能中斷
+            if (isTarget(device) && _connectionState.value !is ConnectionState.Bonding) {
+                Log.i(TAG, "Pairing removed, disconnecting")
+                bondCompleted = false
+                disconnect()
+            }
         }
     )
 
@@ -272,10 +295,7 @@ class BleConnectionManager(private val context: Context) {
                 }
                 AncsConstants.NOTIFICATION_SOURCE_UUID -> {
                     Log.i(TAG, "Subscribed to Notification Source — ANCS session active!")
-                    gatt?.device?.address?.let { address ->
-                        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                            .edit().putString(KEY_PAIRED_IPHONE, address).apply()
-                    }
+                    targetDevice?.let(::remember)
                     // The bonded-but-no-ANCS retry connects with autoReconnect off; a working
                     // session should reconnect on its own again.
                     if (targetDevice != null) autoReconnect = true
@@ -336,6 +356,14 @@ class BleConnectionManager(private val context: Context) {
             if (notificationSourceChar == null) gatt.discoverServices()
         }
     )
+
+    private fun remember(device: BluetoothDevice) {
+        val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        // 已經記住的還在配對清單裡，就不要換成清單裡沒有的位址
+        if (savedIPhone(context) != null && adapter.bondedDevices.none { it.address == device.address }) return
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putString(KEY_PAIRED_IPHONE, device.address).apply()
+    }
 
     /**
      * 還沒配對的 iPhone 要標明是隨機位址。系統看位址類型決定配對走 BLE 還是傳統藍牙，
@@ -409,10 +437,7 @@ class BleConnectionManager(private val context: Context) {
      * Connect to a BLE device (iPhone).
      */
     fun connect(device: BluetoothDevice, autoReconnect: Boolean = true) {
-        // Guard: skip if already connected or connecting to this device
-        val currentState = _connectionState.value
-        if (gatt != null && gatt?.device?.address == device.address &&
-            (currentState is ConnectionState.Connected || currentState is ConnectionState.Connecting)) {
+        if (isActive(device)) {
             Log.d(TAG, "Already connected/connecting, skipping")
             return
         }
@@ -425,6 +450,13 @@ class BleConnectionManager(private val context: Context) {
         this.serviceDiscoveryRetries = 0
         this.bondCompleted = false
         open(target, autoConnect = false) // faster initial connection
+    }
+
+    /** 已經連上或正在連這支 iPhone。配對後它的位址可能和連線時不同，兩個都要比對。 */
+    private fun isActive(device: BluetoothDevice): Boolean {
+        val state = _connectionState.value
+        return gatt != null && (gatt?.device?.address == device.address || isTarget(device)) &&
+            (state is ConnectionState.Connected || state is ConnectionState.Connecting)
     }
 
     private fun open(device: BluetoothDevice, autoConnect: Boolean) {
@@ -440,10 +472,7 @@ class BleConnectionManager(private val context: Context) {
      * Reconnect to a previously bonded device using autoConnect.
      */
     fun reconnect(device: BluetoothDevice) {
-        // Guard: skip if already connected or connecting to this device
-        val currentState = _connectionState.value
-        if (gatt != null && gatt?.device?.address == device.address &&
-            (currentState is ConnectionState.Connected || currentState is ConnectionState.Connecting)) {
+        if (isActive(device)) {
             Log.d(TAG, "Already connected/connecting, skipping reconnect")
             return
         }

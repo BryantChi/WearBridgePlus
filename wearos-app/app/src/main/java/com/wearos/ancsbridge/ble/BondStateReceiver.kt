@@ -12,7 +12,8 @@ import android.util.Log
  */
 class BondStateReceiver(
     private val onBonded: (BluetoothDevice) -> Unit,
-    private val onBondFailed: (BluetoothDevice) -> Unit
+    private val onBondFailed: (BluetoothDevice) -> Unit,
+    private val onBondRemoved: (BluetoothDevice) -> Unit
 ) : BroadcastReceiver() {
 
     companion object {
@@ -40,6 +41,8 @@ class BondStateReceiver(
                 if (prevState == BluetoothDevice.BOND_BONDING) {
                     Log.w(TAG, "Bond failed")
                     onBondFailed(device)
+                } else if (prevState == BluetoothDevice.BOND_BONDED) {
+                    onBondRemoved(device)
                 }
             }
         }

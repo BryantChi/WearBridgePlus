@@ -24,7 +24,7 @@
 
 - `autoConnect=true` in `connectGatt()` for bonded devices (chipset whitelist, battery efficient)
 - **`ReconnectMode`** (SharedPreferences `wearbridge`/`reconnect_mode`) is set by the pairing path: companion-app pairing → `AUTO_CONNECT` (default, everything below); **Pair Without App** → `ADVERTISE`
-- `ADVERTISE` mode: `AncsAdvertiser` advertises ANCS service solicitation (name in the scan response) while Disconnected/Error, restarted every 60 s, never before the first pairing (`expectsIPhone`); a bonded iPhone linking into its GATT server gets `connect(autoReconnect = false)`. `scheduleReconnect()` and `onBluetoothOn()` do nothing in this mode. User Disconnect stops advertising (`isUserDisconnected`) until the app reopens or Reconnect is tapped
+- `ADVERTISE` mode: `AncsAdvertiser` advertises ANCS service solicitation (name in the scan response) while Disconnected/Error, restarted every 60 s, never before the first pairing (`expectsIPhone`); a bonded iPhone linking into its GATT server gets `connect(autoReconnect = false)`. `scheduleReconnect()` and `onBluetoothOn()` do nothing in this mode. Removing the bond on the watch forgets the saved address. User Disconnect stops advertising (`isUserDisconnected`) until the app reopens or Reconnect is tapped
 - Exponential backoff: 3s → 6s → 12s → 24s → 30s cap; resets once ANCS is subscribed, not on link-up
 - Bonded but no ANCS service: a known iPhone keeps the link and waits for `onServiceChanged`, then drops it and retries with the backoff (never gives up); an unknown device gets 2 quick retries, then an error
 - `START_STICKY` service + `BootReceiver` for persistence

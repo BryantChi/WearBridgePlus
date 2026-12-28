@@ -196,6 +196,68 @@ class AncsServiceTest {
         restarted.destroy()
     }
 
+    private val adapter get() = app.getSystemService(BluetoothManager::class.java).adapter
+    private val fixedAddress get() = adapter.getRemoteDevice("00:11:22:33:CC:DD")
+    private val savedAddress get() = app.getSharedPreferences("wearbridge", 0).getString("paired_iphone_address", null)
+
+    /** 連線時的隨機位址過一陣子就會換掉。記住它的話，重新開機後就再也找不到這支 iPhone。 */
+    @Test
+    fun `the paired iPhone is remembered under the address the watch lists it with`() {
+        linkInWithoutApp()
+        iPhone.acceptPairing(fixedAddress)
+        assertEquals(fixedAddress.address, savedAddress)
+    }
+
+    @Test
+    fun `reconnecting uses the address the watch lists the iPhone with`() {
+        linkInWithoutApp()
+        iPhone.acceptPairing(fixedAddress)
+        ReconnectMode.set(app, ReconnectMode.AUTO_CONNECT)
+        send(AncsService.ACTION_START)
+        assertEquals("the working link was replaced", 0, shadowOf(fixedAddress).bluetoothGatts.size)
+        iPhone.dropLink()
+        idleFor(Duration.ofSeconds(4))
+        assertEquals(1, shadowOf(fixedAddress).bluetoothGatts.size)
+    }
+
+    /** 留著舊位址的話，App 會以為還有配對，在背景廣播並搶走 iPhone 重新配對的連線。 */
+    @Test
+    fun `removing the pairing on the watch forgets the iPhone`() {
+        linkInWithoutApp()
+        iPhone.acceptPairing()
+        assertTrue(BleConnectionManager.hasKnownIPhone(app))
+        iPhone.removePairing()
+        iPhone.dropLink()
+        idleFor(Duration.ofSeconds(1))
+        assertNull(savedAddress)
+        assertEquals(ConnectionState.Idle, state)
+        assertEquals(0, iPhone.advertisements)
+    }
+
+    /** App 沒有執行時移除配對，收不到通知；1.0.1 以前留下的舊位址也是這種情況。 */
+    @Test
+    fun `an iPhone that is no longer paired is forgotten at the next start`() {
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_ADVERTISE)
+        iPhone.notPairedYet()
+        app.getSharedPreferences("wearbridge", 0).edit().putString("paired_iphone_address", iPhone.device.address).commit()
+        ReconnectMode.set(app, ReconnectMode.ADVERTISE)
+        service.create()
+        send(AncsService.ACTION_START)
+        assertNull(savedAddress)
+        assertEquals(0, iPhone.advertisements)
+    }
+
+    /** 藍牙關閉時系統回報的配對清單是空的，不代表配對被移除了。 */
+    @Test
+    fun `the iPhone is not forgotten while Bluetooth is off`() {
+        connect()
+        shadowOf(adapter).setEnabled(false)
+        shadowOf(adapter).setBondedDevices(emptySet())
+        send(AncsService.ACTION_START)
+        assertEquals(iPhone.paired.address, savedAddress)
+        assertTrue(BleConnectionManager.hasKnownIPhone(app))
+    }
+
     @Test
     fun `opening the app while connected does not start advertising`() {
         linkInWithoutApp()

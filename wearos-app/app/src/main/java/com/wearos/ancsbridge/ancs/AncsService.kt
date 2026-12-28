@@ -372,7 +372,8 @@ class AncsService : Service() {
         if (!connectionManager.expectsIPhone) return
         if (advertiseJob?.isActive == true) return
         advertiseJob = scope.launch {
-            while (isActive) {
+            // 等待期間配對可能被移除，每一輪都要再確認
+            while (isActive && connectionManager.expectsIPhone) {
                 try {
                     withTimeoutOrNull(ADVERTISE_REFRESH_MS) {
                         advertiser.advertise(background = true).collect { device ->
@@ -412,6 +413,7 @@ class AncsService : Service() {
     }
 
     private fun tryReconnectBonded() {
+        BleConnectionManager.forgetIfUnpaired(this)
         // 廣播不需要知道是哪一台，所以不從配對清單找：配對後位址會換，類型也可能仍標示為傳統藍牙
         if (ReconnectMode.get(this) == ReconnectMode.ADVERTISE) {
             connectionManager.allowReconnect()

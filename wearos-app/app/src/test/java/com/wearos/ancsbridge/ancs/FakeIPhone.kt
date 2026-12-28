@@ -98,12 +98,20 @@ class FakeIPhone(private val app: Application) {
 
     fun refusePairing() = reportBond(device, BluetoothDevice.BOND_NONE)
 
-    private fun reportBond(device: BluetoothDevice, state: Int) {
+    /** 使用者在手錶的系統設定移除配對。 */
+    fun removePairing() {
+        val removed = adapter.bondedDevices.single()
+        shadowOf(removed).setBondState(BluetoothDevice.BOND_NONE)
+        shadowOf(adapter).setBondedDevices(emptySet())
+        reportBond(removed, BluetoothDevice.BOND_NONE, previous = BluetoothDevice.BOND_BONDED)
+    }
+
+    private fun reportBond(device: BluetoothDevice, state: Int, previous: Int = BluetoothDevice.BOND_BONDING) {
         app.sendBroadcast(
             Intent(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
                 .putExtra(BluetoothDevice.EXTRA_DEVICE, device)
                 .putExtra(BluetoothDevice.EXTRA_BOND_STATE, state)
-                .putExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.BOND_BONDING)
+                .putExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, previous)
         )
         idle()
     }
