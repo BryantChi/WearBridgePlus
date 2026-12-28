@@ -43,6 +43,8 @@ class BleConnectionManager(private val context: Context) {
         private const val TARGET_MTU = 512
         private const val MAX_SERVICE_DISCOVERY_RETRIES = 2
         private const val ANCS_RETRY_DELAY_MS = 2_000L
+        // 藍牙規格的配對逾時是 30 秒，留一點餘裕給系統回報
+        private const val BOND_TIMEOUT_MS = 60_000L
         private const val PREFS_NAME = "wearbridge"
         private const val KEY_PAIRED_IPHONE = "paired_iphone_address"
 
@@ -126,6 +128,9 @@ class BleConnectionManager(private val context: Context) {
         userDisconnected = false
     }
 
+    /** 這次要連的 iPhone 已經完成配對。連線位址是隨機的，配對後用它查 bondState 不一定查得到。 */
+    private var bondCompleted = false
+
     // CCCD write queue — must serialize descriptor writes
     private val descriptorWriteQueue = LinkedList<Pair<BluetoothGattCharacteristic, BluetoothGattDescriptor>>()
     private var isWritingDescriptor = false
@@ -140,7 +145,10 @@ class BleConnectionManager(private val context: Context) {
 
     val bondStateReceiver = BondStateReceiver(
         onBonded = { device ->
-            if (!isTarget(device)) return@BondStateReceiver
+            // 系統可能改用 iPhone 的固定位址回報，和連線時的隨機位址不同；正在等配對時就當成是它
+            if (!isTarget(device) && _connectionState.value !is ConnectionState.Bonding) return@BondStateReceiver
+            bondCompleted = true
+            reconnectJob?.cancel()
             // When the iPhone starts the pairing (no-app pairing), ANCS is visible and gets
             // subscribed before the bond completes, and iOS drops those subscriptions: no
             // notifications arrive until the next connection. Forget them so the rediscovery
@@ -160,9 +168,7 @@ class BleConnectionManager(private val context: Context) {
         },
         onBondFailed = { device ->
             if (!isTarget(device)) return@BondStateReceiver
-            Log.e(TAG, "Bond failed")
-            _connectionState.value = ConnectionState.Error(context.getString(R.string.error_pairing_failed))
-            disconnect()
+            failPairing("refused or failed")
         }
     )
 
@@ -195,17 +201,16 @@ class BleConnectionManager(private val context: Context) {
                 return@GattCallback
             }
 
+            // 看得到 ANCS 也要先配對才能訂閱。不能靠系統在訂閱失敗時自動配對：
+            // 小米 Watch 5 的藍牙堆疊只回覆籠統的失敗（status 1），不會開始配對
+            if (!bondCompleted && gatt.device.bondState != BluetoothDevice.BOND_BONDED) {
+                requestBond(gatt.device)
+                return@GattCallback
+            }
+
             val ancsService = gatt.getService(AncsConstants.ANCS_SERVICE_UUID)
             if (ancsService == null) {
-                // ANCS not visible — likely not bonded yet
-                if (gatt.device.bondState != BluetoothDevice.BOND_BONDED) {
-                    Log.i(TAG, "ANCS not found, initiating bonding")
-                    val bondDisplayName = if (isTruncatedBleName(gatt.device.name ?: "")) "iPhone" else (gatt.device.name ?: "iPhone")
-                    _connectionState.value = ConnectionState.Bonding(bondDisplayName)
-                    gatt.device.createBond()
-                } else {
-                    retryWithoutAncs(gatt)
-                }
+                retryWithoutAncs(gatt)
                 return@GattCallback
             }
 
@@ -243,7 +248,7 @@ class BleConnectionManager(private val context: Context) {
         onDescriptorWritten = { descriptor, status ->
             isWritingDescriptor = false
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                Log.e(TAG, "Descriptor write failed: $status for ${descriptor.characteristic.uuid}")
+                Log.e(TAG, "Descriptor write failed: $status for ${descriptor.characteristic.uuid}, bond=${gatt?.device?.bondState}")
                 when (descriptor.characteristic.uuid) {
                     // Without these there is no ANCS session: start over.
                     AncsConstants.DATA_SOURCE_UUID, AncsConstants.NOTIFICATION_SOURCE_UUID -> gatt?.disconnect()
@@ -326,6 +331,28 @@ class BleConnectionManager(private val context: Context) {
         }
     )
 
+    /** 要求配對；完成後由 [bondStateReceiver] 重新探索服務並訂閱。 */
+    private fun requestBond(device: BluetoothDevice) {
+        Log.i(TAG, "Not bonded yet, pairing before subscribing")
+        _connectionState.value = ConnectionState.Bonding(if (isTruncatedBleName(device.name ?: "")) "iPhone" else (device.name ?: "iPhone"))
+        // iPhone 已經先開始配對時，再要求一次會被拒絕，等結果就好
+        if (device.bondState != BluetoothDevice.BOND_BONDING && !device.createBond()) {
+            failPairing("createBond rejected")
+            return
+        }
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            delay(BOND_TIMEOUT_MS)
+            if (_connectionState.value is ConnectionState.Bonding) failPairing("no answer")
+        }
+    }
+
+    private fun failPairing(reason: String) {
+        Log.e(TAG, "Pairing failed: $reason")
+        disconnect() // 會把狀態設為 Idle，所以原因要在它之後才顯示
+        _connectionState.value = ConnectionState.Error(context.getString(R.string.error_pairing_failed))
+    }
+
     /** 已配對，卻看不到 ANCS。 */
     private fun retryWithoutAncs(gatt: BluetoothGatt) {
         val device = gatt.device
@@ -377,6 +404,7 @@ class BleConnectionManager(private val context: Context) {
         this.userDisconnected = false
         this.targetDevice = device
         this.serviceDiscoveryRetries = 0
+        this.bondCompleted = false
         open(device, autoConnect = false) // faster initial connection
     }
 

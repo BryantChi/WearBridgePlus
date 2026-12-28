@@ -15,7 +15,7 @@
     <string name="iphone_not_in_range">iPhone not in range</string>
     <string name="no_iphone_paired">No iPhone paired</string>
     <string name="pair_prompt">Pair your iPhone here to receive notifications. Pairing in the watch\'s Bluetooth settings is not enough.</string>
-    <string name="error_pairing_failed">Pairing failed</string>
+    <string name="error_pairing_failed">Pairing was not completed. Forget this watch on your iPhone, then try again.</string>
     <string name="error_service_discovery">Could not read the iPhone\'s Bluetooth services</string>
     <string name="error_not_an_iphone">No iPhone notifications found. Check that this is an iPhone and that Share System Notifications is on.</string>
     <string name="error_ancs_incomplete">The iPhone\'s notification service is incomplete</string>
@@ -33,7 +33,7 @@
     <!-- 配對 -->
     <string name="pair_new_device">Pair New Device</string>
     <string name="pair_instructions">Open the WearBridge app on your iPhone, or pair without it from iPhone Settings → Bluetooth</string>
-    <string name="accept_pairing">Accept the pairing dialog on your iPhone</string>
+    <string name="accept_pairing">Accept the pairing on your iPhone. If the watch asks too, accept it there as well.</string>
     <string name="start_scanning">Start Scanning</string>
     <string name="stop_scanning">Stop Scanning</string>
     <string name="pair_without_app">Pair Without App</string>

@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothManager
+import android.content.Intent
 import android.os.Looper
 import com.wearos.ancsbridge.ble.AncsConstants
 import org.robolectric.Shadows.shadowOf
@@ -18,7 +19,7 @@ import java.util.UUID
  * 依 ANCS 規格回應的假 iPhone，只模擬藍牙這一層。
  * 連線、訂閱、讀取、顯示都由真正的 AncsService 執行，測到的才是實際流程。
  */
-class FakeIPhone(app: Application, private val address: String = "00:11:22:33:AA:BB") {
+class FakeIPhone(private val app: Application, private val address: String = "00:11:22:33:AA:BB") {
 
     private val adapter = app.getSystemService(BluetoothManager::class.java).adapter
     val device: BluetoothDevice = adapter.getRemoteDevice(address)
@@ -52,6 +53,33 @@ class FakeIPhone(app: Application, private val address: String = "00:11:22:33:AA
 
     /** 從手錶系統設定配對時，可能只建立傳統藍牙的配對。 */
     fun pairedOverClassicOnly() = shadowOf(device).setType(BluetoothDevice.DEVICE_TYPE_CLASSIC)
+
+    /** 從 iPhone 連入、還沒配對：看得到 ANCS，但不能訂閱。 */
+    fun notPairedYet() {
+        shadowOf(device).setBondState(BluetoothDevice.BOND_NONE)
+        shadowOf(device).setCreatedBond(true)
+        shadowOf(adapter).setBondedDevices(emptySet())
+    }
+
+    /** 使用者同意配對。系統可能改用 iPhone 的固定位址回報，和連線時的隨機位址不同。 */
+    fun acceptPairing(reportedAs: BluetoothDevice = device) {
+        shadowOf(reportedAs).setBondState(BluetoothDevice.BOND_BONDED)
+        shadowOf(adapter).setBondedDevices(setOf(reportedAs))
+        reportBond(reportedAs, BluetoothDevice.BOND_BONDED)
+        idleFor(Duration.ofSeconds(1))
+    }
+
+    fun refusePairing() = reportBond(device, BluetoothDevice.BOND_NONE)
+
+    private fun reportBond(device: BluetoothDevice, state: Int) {
+        app.sendBroadcast(
+            Intent(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+                .putExtra(BluetoothDevice.EXTRA_DEVICE, device)
+                .putExtra(BluetoothDevice.EXTRA_BOND_STATE, state)
+                .putExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.BOND_BONDING)
+        )
+        idle()
+    }
 
     private fun offerServices(link: ShadowBluetoothGatt) {
         link.addDiscoverableService(unrelated)

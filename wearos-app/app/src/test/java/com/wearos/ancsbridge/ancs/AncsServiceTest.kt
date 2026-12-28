@@ -3,11 +3,14 @@ package com.wearos.ancsbridge.ancs
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.content.Intent
 import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.ble.BleConnectionManager
+import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.notification.AppRule
 import org.junit.After
@@ -88,6 +91,67 @@ class AncsServiceTest {
         assertEquals(ConnectionState.Idle, AncsService.sharedConnectionState.value)
         assertNull(BleConnectionManager.bondedIPhone(app))
     }
+
+    // region 不裝 App 直接配對
+
+    private val state get() = AncsService.sharedConnectionState.value
+    private val pairingFailed get() = ConnectionState.Error(app.getString(R.string.error_pairing_failed))
+
+    /** 使用者在 iPhone 點選手錶，iPhone 連入，配對畫面把它交給服務。 */
+    private fun linkInWithoutApp(prepare: () -> Unit = {}) {
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_ADVERTISE)
+        iPhone.notPairedYet()
+        prepare()
+        ReconnectMode.set(app, ReconnectMode.ADVERTISE)
+        service.create()
+        send(AncsService.ACTION_CONNECT) { putExtra(AncsService.EXTRA_DEVICE_ADDRESS, iPhone.device.address) }
+        iPhone.accept()
+    }
+
+    /**
+     * 小米 Watch 5 實測：未配對時就訂閱，藍牙堆疊只回覆失敗，不會自動開始配對。
+     * 所以看得到 ANCS 也要先配對。
+     */
+    @Test
+    fun `an iPhone that shows its notifications before pairing is paired first`() {
+        linkInWithoutApp()
+        assertTrue("$state", state is ConnectionState.Bonding)
+        iPhone.acceptPairing()
+        assertTrue("$state", state is ConnectionState.Connected)
+    }
+
+    @Test
+    fun `pairing is recognised when it is reported under the iPhone's fixed address`() {
+        linkInWithoutApp()
+        iPhone.acceptPairing(app.getSystemService(BluetoothManager::class.java).adapter.getRemoteDevice("00:11:22:33:CC:DD"))
+        assertTrue("$state", state is ConnectionState.Connected)
+    }
+
+    @Test
+    fun `pairing already started by the iPhone is waited for`() {
+        linkInWithoutApp {
+            shadowOf(iPhone.device).setBondState(BluetoothDevice.BOND_BONDING)
+            shadowOf(iPhone.device).setCreatedBond(false) // 配對進行中時，再要求一次會被系統拒絕
+        }
+        assertTrue("$state", state is ConnectionState.Bonding)
+    }
+
+    @Test
+    fun `a refused pairing says so`() {
+        linkInWithoutApp()
+        iPhone.refusePairing()
+        assertEquals(pairingFailed, state)
+    }
+
+    /** 藍牙堆疊沒有回報結果時，不能永遠停在「請同意配對」。 */
+    @Test
+    fun `a pairing without any answer is given up`() {
+        linkInWithoutApp()
+        idleFor(Duration.ofMinutes(2))
+        assertEquals(pairingFailed, state)
+    }
+
+    // endregion
 
     // region 處理途中就失效的通知
 

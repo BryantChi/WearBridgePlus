@@ -15,7 +15,7 @@
 1. Watch scans → finds iPhone (or uses bonded device)
 2. `connectGatt()` → `onConnectionStateChange(CONNECTED)`
 3. `requestMtu(512)` → `onMtuChanged` → `discoverServices()`
-4. ANCS not visible (not bonded) → `createBond()` → iOS pairing dialog
+4. Not bonded (whether or not ANCS is visible) → `createBond()` → iOS pairing dialog; gives up after 60 s
 5. `BOND_BONDED` → `discoverServices()` again → ANCS visible
 6. Subscribe DS CCCD → Subscribe NS CCCD → session active (guard against double subscription)
 7. NS events → fetch attributes via CP → parse DS → post Android notification

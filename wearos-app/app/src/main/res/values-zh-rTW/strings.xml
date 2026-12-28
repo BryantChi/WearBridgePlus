@@ -14,7 +14,7 @@
     <string name="iphone_not_in_range">iPhone 不在範圍內</string>
     <string name="no_iphone_paired">尚未配對 iPhone</string>
     <string name="pair_prompt">從這裡配對 iPhone 才能收到通知，只在手錶的藍牙設定配對不夠</string>
-    <string name="error_pairing_failed">配對失敗</string>
+    <string name="error_pairing_failed">配對沒有完成。請先在 iPhone 忘記這支手錶，再試一次。</string>
     <string name="error_service_discovery">無法讀取 iPhone 的藍牙服務</string>
     <string name="error_not_an_iphone">看不到 iPhone 的通知。請確認這是 iPhone，而且已允許「分享系統通知」。</string>
     <string name="error_ancs_incomplete">iPhone 的通知服務不完整</string>
@@ -32,7 +32,7 @@
     <!-- 配對 -->
     <string name="pair_new_device">配對新裝置</string>
     <string name="pair_instructions">在 iPhone 開啟 WearBridge，或不裝 App，直接從 iPhone「設定 → 藍牙」配對</string>
-    <string name="accept_pairing">請在 iPhone 上同意配對</string>
+    <string name="accept_pairing">請在 iPhone 上同意配對。手錶若也詢問，請一併同意。</string>
     <string name="start_scanning">開始搜尋</string>
     <string name="stop_scanning">停止搜尋</string>
     <string name="pair_without_app">不裝 App 直接配對</string>
