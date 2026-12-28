@@ -2,7 +2,7 @@
 
 iPhone → Wear OS notification mirroring via BLE/ANCS. All local, no cloud relay.
 
-This is **WearBridge Plus**, a fork of [k97/WearBridge](https://github.com/k97/WearBridge) (MIT). Primary target: Xiaomi Watch 5. **Nothing in the fork has been verified on hardware yet** — see `docs/DEVELOPMENT_PROGRESS.md`. User-facing docs are in Traditional Chinese under `docs/`.
+This is **WearBridge Plus**, a fork of [k97/WearBridge](https://github.com/k97/WearBridge) (MIT). Primary target: Xiaomi Watch 5. **On hardware only pairing, reconnecting and message notifications have been verified** — see `docs/TEST_RESULTS.md`. User-facing docs are in Traditional Chinese under `docs/`.
 
 **Display Name**: WearBridge (package names unchanged: `com.wearos.ancsbridge`)
 **iOS Bundle ID**: `com.wearos.ancsbridge.companion`
@@ -10,10 +10,10 @@ This is **WearBridge Plus**, a fork of [k97/WearBridge](https://github.com/k97/W
 ## Commands
 
 ```bash
-# Build + test Wear OS (JDK 17: Homebrew openjdk@17 or Android Studio's JBR; SDK via ANDROID_HOME)
+# Build + test Wear OS (JDK 17; SDK via ANDROID_HOME)
 cd wearos-app
-export JAVA_HOME="$(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents/Home"
-export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
+export ANDROID_HOME="$HOME/Library/Android/sdk"
 ./gradlew testDebugUnitTest lintDebug detekt assembleDebug assembleRelease
 ../scripts/verify-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk --release
 

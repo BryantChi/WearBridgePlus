@@ -15,7 +15,7 @@
 1. Watch scans → finds iPhone (or uses bonded device)
 2. `connectGatt()` → `onConnectionStateChange(CONNECTED)`
 3. `requestMtu(512)` → `onMtuChanged` → `discoverServices()`
-4. Not bonded (whether or not ANCS is visible) → `createBond()` on a device marked `ADDRESS_TYPE_RANDOM` (otherwise it pairs over BR/EDR) → iOS pairing dialog; gives up after 60 s. The bond may finish under the identity address (gotcha 38): that device becomes the target and is saved, while the existing link is used to subscribe
+4. Not bonded (whether or not ANCS is visible) → `createBond()` on a device marked `ADDRESS_TYPE_RANDOM` (otherwise it pairs over BR/EDR) → iOS pairing dialog; gives up after 60 s. The bond may finish under another address (gotcha 38): that device becomes the target and is saved, while the existing link is used to subscribe
 5. `BOND_BONDED` → `discoverServices()` again → ANCS visible
 6. Subscribe DS CCCD → Subscribe NS CCCD → session active (guard against double subscription)
 7. NS events → fetch attributes via CP → parse DS → post Android notification
@@ -24,11 +24,12 @@
 
 - `autoConnect=true` in `connectGatt()` for bonded devices (chipset whitelist, battery efficient)
 - **`ReconnectMode`** (SharedPreferences `wearbridge`/`reconnect_mode`) is set by the pairing path: companion-app pairing → `AUTO_CONNECT` (default, everything below); **Pair Without App** → `ADVERTISE`
-- `ADVERTISE` mode (`IPhoneWaiter`), both at once while Disconnected/Error, never before the first pairing (`expectsIPhone`):
-  - **Advertise** ANCS service solicitation (`AncsAdvertiser`, name in the scan response), restarted every 60 s. A bonded iPhone linking into the GATT server gets `attach()`. An address that is not in the bond list is never accepted: the bonded address is tried instead (`claim`, at most every 1 → 15 min), and only within 2 min after the user tapped Reconnect is the incoming address paired again
-  - **Reach out** to the bonded address: 15 s direct attempt, then `autoConnect` until the next one; pauses 3 s → ×4 → 15 min, reset only after 60 s of stable connection, when Bluetooth comes back on, or when the user taps Reconnect. Quiet attempts (`quietGatt`) do not change the connection state until the link is up
+- `ADVERTISE` mode (`IPhoneWaiter`), while Disconnected/Error, never before the first pairing (`expectsIPhone`):
+  - **Advertise** ANCS service solicitation (`AncsAdvertiser`, name in the scan response), restarted every 60 s; no answer from the stack within 5 s counts as a failure. The iPhone links into the GATT server by itself and gets `attach()` when its address is the saved one or is bonded. Any other address is never accepted: that link is released and the saved address is tried instead (`claim`, at most every 1 → 15 min), and only within 2 min after the user tapped Reconnect is the incoming address paired again
+  - **Reach out** to the saved address as a backup, 15 s per attempt, after 10 s, 40 s, 160 s, then every 15 min. Xiaomi Watch 5 stops after 3 attempts per absence and 5 `claim`s (gotcha 43); other watches never stop and leave `autoConnect` running in between. Counts and pauses are reset only after 60 s of stable connection or when Bluetooth comes back on; Reconnect only shortens the pause. Quiet attempts (`quietGatt`) do not change the connection state until the link is up, and never cut in while a dropped link is being retried (`isGettingThrough`)
   - Service start and Reconnect also make one visible 15 s attempt (`reachOut(quietly = false)`)
   - `scheduleReconnect()` and `onBluetoothOn()` do nothing in this mode. Paused while the pairing screen advertises (one shared `AncsAdvertiser`, one GATT server). Removing the bond on the watch forgets the saved address. User Disconnect stops everything (`isUserDisconnected`) until the app reopens or Reconnect is tapped
+- **Xiaomi Watch 5** (`isXiaomiWatch5`, gotchas 35, 40, 41, 45): random addresses are marked as random; the saved address stays valid while any BLE bond exists that is not a headset or keyboard; when the stack renames the iPhone, `LinkWatcher` finds the new address and the last two are remembered; when the iPhone is already linked to the system, the address in use is taken from there (`linkedToSystem`); after a pairing the stack reports as failed, the app keeps waiting for the iPhone when the system does hold a BLE bond. The first pairing is the same as on other watches: iPhone Settings → Bluetooth → Other Devices, once
 - `AUTO_CONNECT` backoff: 3s → 6s → 12s → 24s → 30s cap; resets once ANCS is subscribed, not on link-up
 - Bonded but no ANCS service: a known iPhone keeps the link and waits for `onServiceChanged`, then drops it and retries with the backoff (never gives up); an unknown device gets 2 quick retries, then an error
 - `START_STICKY` service + `BootReceiver` for persistence
@@ -98,4 +99,4 @@ ANCS never sends icons, so they are bundled: `AppIconTable.kt` maps icon + color
 
 Small icons are white 24dp vectors (viewport 32, translate 4) that the system tints, so color goes into the avatar (`Avatar.kt`): sender initial + app badge, or the app icon alone. It is set both as the `Person` icon and as `largeIcon`. SVG arc flags must be separated when converting (`a1 1 0 0 1 …`), or Android cannot parse the path. Icons with their own licence terms are left out (`THIRD_PARTY_NOTICES.md`). `AppIconMapperTest` and `AvatarTest` save overview PNGs to `app/build/reports/screens/`.
 
-Text is tidied in `planNotification` **after** codes are masked, never before. Call screen uses 3 Lucide stroke icons. Watch UI uses Material Icons Extended.
+Text is tidied in `planNotification` **after** codes are masked, never before. Title, subtitle and text are clues for each other: the word "code" may be in one and the digits in another. The subtitle is the group name for chats, otherwise the first line of the text (gotcha 47). Call screen uses 3 Lucide stroke icons. Watch UI uses Material Icons Extended.
