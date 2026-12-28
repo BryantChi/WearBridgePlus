@@ -27,6 +27,7 @@ import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.ble.BleConnectionManager
 import com.wearos.ancsbridge.ble.BleScanner
 import com.wearos.ancsbridge.ble.BondStateReceiver
+import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
 import com.wearos.ancsbridge.model.AncsEvent
@@ -433,14 +434,14 @@ class AncsService : Service() {
     }
 
     private fun tryReconnectBonded() {
-        BleConnectionManager.forgetIfUnpaired(this)
+        PairedIPhone.forgetIfUnpaired(this)
         // 廣播不需要知道是哪一台，所以不從配對清單找：配對後位址會換，類型也可能仍標示為傳統藍牙
         if (ReconnectMode.get(this) == ReconnectMode.ADVERTISE) {
             connectionManager.allowReconnect()
             startAdvertisingForBondedIPhone()
             return
         }
-        val device = connectionManager.getBondedIPhone()
+        val device = PairedIPhone.find(this)
         if (device != null) {
             Log.i(TAG, "Found bonded device")
             connectionManager.reconnect(device)

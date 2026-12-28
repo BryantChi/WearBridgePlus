@@ -14,8 +14,8 @@ import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ams.AmsMediaSession
 import com.wearos.ancsbridge.ancs.AncsService
-import com.wearos.ancsbridge.ble.BleConnectionManager
 import com.wearos.ancsbridge.ble.BleScanner
+import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.health.WorkoutService
 import com.wearos.ancsbridge.model.ConnectionState
@@ -201,7 +201,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun hasBondedIPhone(): Boolean {
         val context = getApplication<Application>()
         return context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
-            PackageManager.PERMISSION_GRANTED && BleConnectionManager.bondedIPhone(context) != null
+            PackageManager.PERMISSION_GRANTED && PairedIPhone.find(context) != null
     }
 
     /**

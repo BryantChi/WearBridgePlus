@@ -2,7 +2,6 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>ComplexCondition:BleConnectionManager.kt$BleConnectionManager$gatt != null &amp;&amp; gatt?.device?.address == device.address &amp;&amp; (currentState is ConnectionState.Connected || currentState is ConnectionState.Connecting)</ID>
     <ID>CyclomaticComplexMethod:AmsClient.kt$internal fun AmsState.withEntityUpdate(entity: Int, attribute: Int, value: String, now: Long): AmsState</ID>
     <ID>CyclomaticComplexMethod:AncsService.kt$AncsService$override fun onCreate()</ID>
     <ID>CyclomaticComplexMethod:AncsService.kt$AncsService$override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int</ID>
@@ -23,9 +22,7 @@
     <ID>LongParameterList:GattCallback.kt$GattCallback$( private val onConnected: (BluetoothGatt) -> Unit, private val onDisconnected: (BluetoothGatt, Int) -> Unit, private val onServicesDiscoveredCallback: (BluetoothGatt, Int) -> Unit, private val onNotificationSourceChanged: (ByteArray) -> Unit, private val onDataSourceChanged: (ByteArray) -> Unit, private val onDescriptorWritten: (BluetoothGattDescriptor, Int) -> Unit, private val onCharacteristicWritten: (BluetoothGattCharacteristic, Int) -> Unit, private val onMtuChanged: (Int, Int) -> Unit, private val onCharacteristicReadCallback: ((BluetoothGattCharacteristic, ByteArray) -> Unit)? = null, private val onCallStateChanged: ((ByteArray) -> Unit)? = null, /** Characteristics that aren't ANCS/companion (uppercase UUID, value). Returns true if handled. */ private val onOtherCharacteristicChanged: ((String, ByteArray) -> Boolean)? = null, private val onServicesChanged: ((BluetoothGatt) -> Unit)? = null )</ID>
     <ID>LoopWithTooManyJumpStatements:AncsService.kt$AncsService$for</ID>
     <ID>MaxLineLength:AmsMediaSession.kt$AmsMediaSession$ExtraAction("wearbridge.DISLIKE", context.getString(R.string.media_dislike), R.drawable.ic_thumb_down, AmsConstants.CMD_DISLIKE_TRACK)</ID>
-    <ID>MaxLineLength:BleConnectionManager.kt$BleConnectionManager$_connectionState.value = ConnectionState.Connecting(if (isTruncatedBleName(device.name ?: "")) "iPhone" else (device.name ?: "iPhone"))</ID>
     <ID>MaximumLineLength:AmsMediaSession.kt$AmsMediaSession$ </ID>
-    <ID>MaximumLineLength:BleConnectionManager.kt$BleConnectionManager$ </ID>
     <ID>NoConsecutiveBlankLines:AncsService.kt$AncsService$ </ID>
     <ID>NoMultipleSpaces:DataSourceAssemblerTest.kt$DataSourceAssemblerTest$ </ID>
     <ID>NoUnusedImports:DataSourceAssembler.kt$com.wearos.ancsbridge.ancs.DataSourceAssembler.kt</ID>

@@ -53,59 +53,6 @@ class BleConnectionManager(private val context: Context) {
         private const val CONNECT_TIMEOUT_MS = 40_000L
         // 連線還在，換用新位址應該馬上就接上
         private const val MOVED_LINK_TIMEOUT_MS = 10_000L
-        private const val PREFS_NAME = "wearbridge"
-        private const val KEY_PAIRED_IPHONE = "paired_iphone_address"
-
-        /**
-         * The bonded device that last gave us an ANCS session. Name matching alone misses
-         * iPhones that were renamed, or that bonded without a name (paired from iPhone
-         * Settings -> Bluetooth), so getBondedIPhone() returned null after a reboot.
-         */
-        fun savedIPhone(context: Context): BluetoothDevice? {
-            val address = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(KEY_PAIRED_IPHONE, null) ?: return null
-            val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
-            return adapter?.bondedDevices?.firstOrNull { it.address == address }
-        }
-
-        /**
-         * 配對在 App 沒有執行時被移除，就收不到通知，所以啟動時要再核對一次。
-         * 藍牙關閉時系統回報的清單是空的，不能當成配對被移除。
-         */
-        fun forgetIfUnpaired(context: Context) {
-            val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
-            if (adapter?.isEnabled != true || savedIPhone(context) != null) return
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().remove(KEY_PAIRED_IPHONE).apply()
-        }
-
-        /** 刪除記住的 iPhone 位址與重新連線方式。 */
-        fun forgetIPhone(context: Context) =
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
-
-        private val IPHONE_NAMES = listOf("iPhone", "AncsBrid", "AppleToWe", "WearBrid")
-
-        /**
-         * 只有傳統藍牙配對的 iPhone 不算：ANCS 走 BLE，少了 BLE 配對就認不出 iPhone 隨機更換的位址。
-         * autoConnect 又不會逾時，去連它就會永遠停在「正在連線」。從手錶系統設定配對就可能是這種。
-         */
-        fun bondedIPhone(context: Context): BluetoothDevice? {
-            savedIPhone(context)?.let { return it }
-            val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
-            return adapter?.bondedDevices?.firstOrNull { device ->
-                device.type != BluetoothDevice.DEVICE_TYPE_CLASSIC &&
-                    IPHONE_NAMES.any { device.name.orEmpty().contains(it, ignoreCase = true) }
-            }
-        }
-
-        /**
-         * 目前有配對的 iPhone。藍牙關閉時系統回報的清單是空的，只能看有沒有記住的位址，
-         * 否則開機時藍牙若是關的，就會誤判成沒配對過。
-         */
-        fun hasKnownIPhone(context: Context): Boolean {
-            val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
-            if (adapter?.isEnabled == true) return bondedIPhone(context) != null
-            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).contains(KEY_PAIRED_IPHONE)
-        }
 
         /** iPhone 配對前使用的隨機位址，最高兩個位元固定是 01（藍牙規格的「可解析隨機位址」）。 */
         internal fun isRandomAddress(address: String): Boolean = address.substring(0, 2).toInt(16) shr 6 == 1
@@ -163,7 +110,7 @@ class BleConnectionManager(private val context: Context) {
     private var connectTimeout: Job? = null
 
     /** 有沒有 iPhone 會自己連回來。剛配對完、還沒開始收通知就斷線時也算。 */
-    val expectsIPhone: Boolean get() = bondCompleted || hasKnownIPhone(context)
+    val expectsIPhone: Boolean get() = bondCompleted || PairedIPhone.isKnown(context)
 
     // CCCD write queue — must serialize descriptor writes
     private val descriptorWriteQueue = LinkedList<Pair<BluetoothGattCharacteristic, BluetoothGattDescriptor>>()
@@ -211,8 +158,8 @@ class BleConnectionManager(private val context: Context) {
             // 之後都用配對清單裡的位址。連線時的隨機位址過一陣子就會換掉，用它重連會永遠等不到 iPhone
             targetDevice = device
             // 現在就記住：等到開始收通知才記的話，中途斷線就認不得這支 iPhone 了
-            if (savedIPhone(context)?.address != device.address) awaitingFirstSession = true
-            remember(device)
+            if (PairedIPhone.saved(context)?.address != device.address) awaitingFirstSession = true
+            PairedIPhone.remember(context, device)
             reconnectJob?.cancel()
             // When the iPhone starts the pairing (no-app pairing), ANCS is visible and gets
             // subscribed before the bond completes, and iOS drops those subscriptions: no
@@ -236,7 +183,7 @@ class BleConnectionManager(private val context: Context) {
             }
         },
         onBondRemoved = { device ->
-            forgetIfUnpaired(context)
+            PairedIPhone.forgetIfUnpaired(context)
             // 重新配對時，系統會先移除舊的配對，這時不能中斷
             if (isTarget(device) && _connectionState.value !is ConnectionState.Bonding) {
                 Log.i(TAG, "Pairing removed, disconnecting")
@@ -249,8 +196,7 @@ class BleConnectionManager(private val context: Context) {
     private val gattCallback = GattCallback(
         onConnected = { gatt ->
             connectTimeout?.cancel()
-            val displayName = if (isTruncatedBleName(gatt.device.name ?: "")) "iPhone" else (gatt.device.name ?: "iPhone")
-            _connectionState.value = ConnectionState.Connecting(displayName)
+            _connectionState.value = ConnectionState.Connecting(gatt.device.displayName)
 
             // Request higher MTU for less fragmentation
             gatt.requestMtu(TARGET_MTU)
@@ -339,7 +285,7 @@ class BleConnectionManager(private val context: Context) {
                 }
                 AncsConstants.NOTIFICATION_SOURCE_UUID -> {
                     Log.i(TAG, "Subscribed to Notification Source — ANCS session active!")
-                    targetDevice?.let(::remember)
+                    targetDevice?.let { PairedIPhone.remember(context, it) }
                     awaitingFirstSession = false
                     // The bonded-but-no-ANCS retry connects with autoReconnect off; a working
                     // session should reconnect on its own again.
@@ -402,14 +348,6 @@ class BleConnectionManager(private val context: Context) {
         }
     )
 
-    private fun remember(device: BluetoothDevice) {
-        val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
-        // 已經記住的還在配對清單裡，就不要換成清單裡沒有的位址
-        if (savedIPhone(context) != null && adapter.bondedDevices.none { it.address == device.address }) return
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putString(KEY_PAIRED_IPHONE, device.address).apply()
-    }
-
     /**
      * 還沒配對的 iPhone 要標明是隨機位址。系統看位址類型決定配對走 BLE 還是傳統藍牙，
      * 而連入的裝置與 getRemoteDevice() 一律標成固定位址。小米 Watch 5 因此用傳統藍牙配對：
@@ -440,7 +378,7 @@ class BleConnectionManager(private val context: Context) {
     }
 
     private fun showBonding(device: BluetoothDevice) {
-        _connectionState.value = ConnectionState.Bonding(if (isTruncatedBleName(device.name ?: "")) "iPhone" else (device.name ?: "iPhone"))
+        _connectionState.value = ConnectionState.Bonding(device.displayName)
     }
 
     /**
@@ -487,7 +425,7 @@ class BleConnectionManager(private val context: Context) {
     /** 已配對，卻看不到 ANCS。 */
     private fun retryWithoutAncs(gatt: BluetoothGatt) {
         val device = gatt.device
-        if (device.address == savedIPhone(context)?.address && !awaitingFirstSession) {
+        if (device.address == PairedIPhone.saved(context)?.address && !awaitingFirstSession) {
             // 曾經正常使用的 iPhone 不能放棄：可能只是還沒解鎖。保持連線等它通知；
             // 等不到就斷線重來，間隔逐次拉長
             Log.w(TAG, "ANCS not offered by the known iPhone, waiting")
@@ -552,7 +490,7 @@ class BleConnectionManager(private val context: Context) {
         timeoutMs: Long = CONNECT_TIMEOUT_MS,
         onSilence: ConnectionState = ConnectionState.Error(context.getString(R.string.error_bluetooth_stuck))
     ) {
-        _connectionState.value = ConnectionState.Connecting(if (isTruncatedBleName(device.name ?: "")) "iPhone" else (device.name ?: "iPhone"))
+        _connectionState.value = ConnectionState.Connecting(device.displayName)
 
         // A new link starts from scratch: stale characteristics would make it skip the ANCS subscription.
         clearCharacteristics()
@@ -620,7 +558,7 @@ class BleConnectionManager(private val context: Context) {
      */
     fun onBluetoothOn() {
         if (userDisconnected || reconnectsByAdvertising) return
-        val device = targetDevice ?: getBondedIPhone() ?: return
+        val device = targetDevice ?: PairedIPhone.find(context) ?: return
         reconnectDelay = INITIAL_RECONNECT_DELAY_MS
         reconnect(device)
     }
@@ -654,34 +592,8 @@ class BleConnectionManager(private val context: Context) {
     /** Cached real device name read from GAP characteristic */
     private var cachedDeviceName: String? = null
 
-    /**
-     * Resolve a user-friendly device name from the bonded device list or GATT connection.
-     * BLE advertised names are often truncated (e.g., "AncsBrid" instead of "iPhone").
-     */
-    private fun resolveDeviceName(): String {
-        // Return cached GAP name if available
-        cachedDeviceName?.let { return it }
-
-        // Check bonded devices for a full name
-        val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-        val adapter = bluetoothManager.adapter
-        val bondedName = adapter?.bondedDevices?.firstOrNull { device ->
-            device.address == gatt?.device?.address
-        }?.name
-
-        // Prefer the bonded name, fall back to GATT device name
-        val rawName = bondedName ?: gatt?.device?.name ?: "iPhone"
-
-        // If the name is a truncated BLE name, show "iPhone" instead
-        return if (isTruncatedBleName(rawName)) "iPhone" else rawName
-    }
-
-    private fun isTruncatedBleName(name: String): Boolean {
-        return name.startsWith("AncsBrid", ignoreCase = true) ||
-            name.startsWith("AppleToWe", ignoreCase = true) ||
-            name.startsWith("WearBrid", ignoreCase = true) ||
-            name.startsWith("WearBridge", ignoreCase = true)
-    }
+    private fun resolveDeviceName(): String =
+        cachedDeviceName ?: (targetDevice ?: gatt?.device)?.displayName ?: "iPhone"
 
     /**
      * Read the real device name from the GAP (Generic Access Profile) service.
@@ -798,11 +710,6 @@ class BleConnectionManager(private val context: Context) {
         targetDevice = null
         _connectionState.value = ConnectionState.Idle
     }
-
-    /**
-     * Get the bonded iPhone device if one exists.
-     */
-    fun getBondedIPhone(): BluetoothDevice? = bondedIPhone(context)
 
     private fun subscribeToCharacteristic(characteristic: BluetoothGattCharacteristic) {
         val gatt = this.gatt ?: return

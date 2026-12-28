@@ -11,7 +11,7 @@ import android.content.res.Configuration
 import com.wearos.ancsbridge.ancs.AncsService
 import com.wearos.ancsbridge.ble.AncsAdvertiser
 import com.wearos.ancsbridge.ble.AncsConstants
-import com.wearos.ancsbridge.ble.BleConnectionManager
+import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.diagnostics.Diagnostics
 import com.wearos.ancsbridge.health.BackgroundRecording
 import com.wearos.ancsbridge.health.HealthDatabase
@@ -143,7 +143,7 @@ open class AncsApplication : Application() {
         }
         history.clear()
         notificationSettings.clear()
-        BleConnectionManager.forgetIPhone(this)
+        PairedIPhone.forget(this)
         updater.clear()
         UpdateJob.sync(this, updater.mode.value)
         scope.launch {

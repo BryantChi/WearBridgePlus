@@ -9,7 +9,7 @@ import android.content.Intent
 import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ble.AncsConstants
-import com.wearos.ancsbridge.ble.BleConnectionManager
+import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.notification.AppRule
@@ -93,7 +93,7 @@ class AncsServiceTest {
         send(AncsService.ACTION_START)
         assertEquals(0, iPhone.connectionAttempts)
         assertEquals(ConnectionState.Idle, AncsService.sharedConnectionState.value)
-        assertNull(BleConnectionManager.bondedIPhone(app))
+        assertNull(PairedIPhone.find(app))
     }
 
     // region 不裝 App 直接配對
@@ -218,7 +218,7 @@ class AncsServiceTest {
     fun `removing the pairing on the watch forgets the iPhone`() {
         linkInWithoutApp()
         iPhone.acceptPairing()
-        assertTrue(BleConnectionManager.hasKnownIPhone(app))
+        assertTrue(PairedIPhone.isKnown(app))
         iPhone.removePairing()
         iPhone.dropLink()
         idleFor(Duration.ofSeconds(1))
@@ -248,7 +248,7 @@ class AncsServiceTest {
         shadowOf(adapter).setBondedDevices(emptySet())
         send(AncsService.ACTION_START)
         assertEquals(iPhone.paired.address, savedAddress)
-        assertTrue(BleConnectionManager.hasKnownIPhone(app))
+        assertTrue(PairedIPhone.isKnown(app))
     }
 
     // endregion

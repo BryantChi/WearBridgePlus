@@ -28,7 +28,7 @@
 - Exponential backoff: 3s → 6s → 12s → 24s → 30s cap; resets once ANCS is subscribed, not on link-up
 - Bonded but no ANCS service: a known iPhone keeps the link and waits for `onServiceChanged`, then drops it and retries with the backoff (never gives up); an unknown device gets 2 quick retries, then an error
 - `START_STICKY` service + `BootReceiver` for persistence
-- `getBondedIPhone()` matches device names containing "iPhone", "AncsBrid", "AncsBridge", "WearBrid", "WearBridge"
+- `PairedIPhone.find()` prefers the saved address, then matches device names containing "iPhone", "AncsBrid", "AncsBridge", "WearBrid", "WearBridge"
 - GAP Device Name characteristic (0x2A00) read after ANCS connects for real iPhone name
 - GATT callbacks run on the main thread (`connectGatt` with a main-looper `Handler`), like the coroutines sharing the connection state
 - Bluetooth turned back on → immediate reconnect (`ACTION_STATE_CHANGED`); a failed service discovery or ANCS CCCD write drops the link so the normal reconnect starts over; bond events for other devices are ignored

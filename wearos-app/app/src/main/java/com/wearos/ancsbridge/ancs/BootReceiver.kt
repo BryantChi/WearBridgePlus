@@ -6,7 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.Log
-import com.wearos.ancsbridge.ble.BleConnectionManager
+import com.wearos.ancsbridge.ble.PairedIPhone
 
 /**
  * Restarts AncsService after device boot or an app update if an iPhone has been paired before.
@@ -33,7 +33,7 @@ class BootReceiver : BroadcastReceiver() {
 
         val canConnect = context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
             PackageManager.PERMISSION_GRANTED
-        if (!shouldStart(canConnect) { BleConnectionManager.hasKnownIPhone(context) }) {
+        if (!shouldStart(canConnect) { PairedIPhone.isKnown(context) }) {
             Log.i(TAG, "No permission or no known iPhone, not starting")
             return
         }

@@ -8,7 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ancs.AncsConnectionService
-import com.wearos.ancsbridge.ble.BleConnectionManager
+import com.wearos.ancsbridge.ble.PairedIPhone
 
 enum class CheckResult { OK, PROBLEM, UNAVAILABLE }
 
@@ -35,7 +35,7 @@ fun runSystemChecks(context: Context, isConnected: Boolean): List<SystemCheck> {
             R.string.diag_telecom,
             if (AncsConnectionService.isTelecomSupported(context)) CheckResult.OK else CheckResult.UNAVAILABLE
         ),
-        check(R.string.diag_bonded, canUseBluetooth && BleConnectionManager.hasKnownIPhone(context)),
+        check(R.string.diag_bonded, canUseBluetooth && PairedIPhone.isKnown(context)),
         check(R.string.diag_ancs, isConnected)
     )
 }
