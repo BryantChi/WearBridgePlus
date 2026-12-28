@@ -255,7 +255,7 @@ class AncsService : Service() {
                 val replyText = intent.getStringExtra(EXTRA_QUICK_REPLY_TEXT) ?: return START_STICKY
                 val callerName = intent.getStringExtra("caller_name") ?: "Unknown"
                 val payload = "$callerName|$replyText"
-                Log.i(TAG, "Sending quick reply via BLE: $payload")
+                Log.i(TAG, "Sending quick reply via BLE")
                 connectionManager.writeQuickReply(payload)
             }
             ACTION_CLEAR_ALL -> {
@@ -333,10 +333,10 @@ class AncsService : Service() {
                         advertiser.advertise(background = true).collect { device ->
                             // Unbonded devices only get in through the pairing screen
                             if (device.bondState == BluetoothDevice.BOND_BONDED) {
-                                Log.i(TAG, "Bonded iPhone reconnected: ${device.address}")
+                                Log.i(TAG, "Bonded iPhone reconnected")
                                 connectionManager.connect(device, autoReconnect = false)
                             } else {
-                                Log.i(TAG, "Ignoring incoming link from unbonded ${device.address}")
+                                Log.i(TAG, "Ignoring incoming link from an unbonded device")
                             }
                         }
                     }
@@ -369,11 +369,11 @@ class AncsService : Service() {
     private fun tryReconnectBonded() {
         val device = connectionManager.getBondedIPhone()
         if (device != null && ReconnectMode.get(this) == ReconnectMode.ADVERTISE) {
-            Log.i(TAG, "Found bonded device: ${device.name ?: device.address}, advertising for it")
+            Log.i(TAG, "Found bonded device, advertising for it")
             connectionManager.allowReconnect()
             startAdvertisingForBondedIPhone()
         } else if (device != null) {
-            Log.i(TAG, "Found bonded device: ${device.name ?: device.address}")
+            Log.i(TAG, "Found bonded device")
             connectionManager.reconnect(device)
         } else {
             Log.i(TAG, "No bonded iPhone found")
@@ -524,7 +524,7 @@ class AncsService : Service() {
     private fun handleDataSourceEvent(data: ByteArray) {
         val notification = dataSourceAssembler.onDataReceived(data)
         if (notification != null) {
-            Log.i(TAG, "Notification complete: ${notification.title} - ${notification.message}")
+            Log.i(TAG, "Notification complete uid=${notification.uid}")
             scope.launch {
                 postNotification(notification)
             }
@@ -572,8 +572,7 @@ class AncsService : Service() {
         val isPreExisting = notification.eventFlags and AncsConstants.EVENT_FLAG_PRE_EXISTING != 0
 
         Log.d(TAG, "postNotification: uid=${notification.uid} cat=${notification.categoryId} " +
-            "flags=0x${notification.eventFlags.toString(16)} app=${notification.appIdentifier} " +
-            "title=${notification.title} preExisting=$isPreExisting")
+            "flags=0x${notification.eventFlags.toString(16)} preExisting=$isPreExisting")
 
         // Resolve app display name if not cached
         val appName = resolveAppName(notification.appIdentifier)
@@ -596,7 +595,7 @@ class AncsService : Service() {
         )
 
         if (isIncomingCall) {
-            Log.i(TAG, "Showing incoming call screen for ${notification.title}")
+            Log.i(TAG, "Showing incoming call screen uid=${notification.uid}")
             showIncomingCall(updatedNotification)
             return
         }
@@ -625,7 +624,6 @@ class AncsService : Service() {
             AncsApplication.channelForCategory(notification.categoryId)
         }
         val iconResId = AppIconMapper.getIconResId(notification.appIdentifier, notification.categoryId)
-        Log.d(TAG, "Icon mapping: app='${notification.appIdentifier}' cat=${notification.categoryId} -> resId=$iconResId (default=${R.drawable.ic_notification_default})")
         val notifId = notificationIdForUid(notification.uid)
 
         val contentIntent = PendingIntent.getActivity(
@@ -743,7 +741,7 @@ class AncsService : Service() {
                     setPackage(packageName)
                     putExtra(IncomingCallActivity.EXTRA_CALLER_NAME, callerName)
                 })
-                Log.i(TAG, "Updated caller name to '$callerName' for uid=${notification.uid}")
+                Log.i(TAG, "Updated caller for uid=${notification.uid}")
             }
             return
         }
@@ -768,7 +766,7 @@ class AncsService : Service() {
         }
         try {
             startActivity(callIntent)
-            Log.i(TAG, "Started IncomingCallActivity directly for '$callerName'")
+            Log.i(TAG, "Started IncomingCallActivity directly")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start IncomingCallActivity: ${e.message}")
         }
@@ -806,7 +804,7 @@ class AncsService : Service() {
             )
             .build()
         notificationManager.notify(NOTIFICATION_ID_CALL, callNotification)
-        Log.i(TAG, "Posted CallStyle notification for '$callerName'")
+        Log.i(TAG, "Posted CallStyle notification")
     }
 
 

@@ -154,7 +154,7 @@ class AmsClient(
         val entity = data[0].toInt() and 0xFF
         val attribute = data[1].toInt() and 0xFF
         val value = String(data, 3, data.size - 3, Charsets.UTF_8)
-        Log.d(TAG, "Entity update: entity=$entity attr=$attribute flags=${data[2]} value=\"$value\"")
+        Log.d(TAG, "Entity update: entity=$entity attr=$attribute flags=${data[2]} (${data.size - 3} bytes)")
 
         val now = SystemClock.elapsedRealtime()
         _state.update { current -> (current ?: AmsState()).withEntityUpdate(entity, attribute, value, now) }

@@ -164,7 +164,7 @@ class DataSourceAssembler {
                 // Attribute complete
                 val value = currentAttrData.toString(Charsets.UTF_8.name())
                 attributes[currentAttrId] = value
-                Log.d(TAG, "Attribute $currentAttrId = \"$value\" (${currentAttrLength} bytes)")
+                Log.d(TAG, "Attribute $currentAttrId complete ($currentAttrLength bytes)")
 
                 currentAttrId = -1
                 currentAttrLength = -1

@@ -303,7 +303,7 @@ class BleConnectionManager(private val context: Context) {
         val currentState = _connectionState.value
         if (gatt != null && gatt?.device?.address == device.address &&
             (currentState is ConnectionState.Connected || currentState is ConnectionState.Connecting)) {
-            Log.d(TAG, "Already connected/connecting to ${device.address}, skipping")
+            Log.d(TAG, "Already connected/connecting, skipping")
             return
         }
 
@@ -329,7 +329,7 @@ class BleConnectionManager(private val context: Context) {
         val currentState = _connectionState.value
         if (gatt != null && gatt?.device?.address == device.address &&
             (currentState is ConnectionState.Connected || currentState is ConnectionState.Connecting)) {
-            Log.d(TAG, "Already connected/connecting to ${device.address}, skipping reconnect")
+            Log.d(TAG, "Already connected/connecting, skipping reconnect")
             return
         }
 
@@ -458,7 +458,7 @@ class BleConnectionManager(private val context: Context) {
             val name = String(value, Charsets.UTF_8)
             if (name.isNotBlank() && !isTruncatedBleName(name)) {
                 cachedDeviceName = name
-                Log.i(TAG, "GAP Device Name: $name")
+                Log.i(TAG, "GAP Device Name received")
                 _connectionState.value = ConnectionState.Connected(name)
                 onDeviceNameResolved?.invoke(name)
             }
