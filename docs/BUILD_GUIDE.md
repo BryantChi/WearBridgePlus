@@ -20,7 +20,7 @@ export ANDROID_HOME=$HOME/Library/Android/sdk     # 依你的安裝位置調整
 ../scripts/verify-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk --release
 ```
 
-檢查權限是否超出允許清單、有沒有 INTERNET、備份是否關閉、有沒有殘留除錯訊息，並印出 SHA-256。
+檢查權限是否超出允許清單、備份是否關閉、有沒有殘留除錯訊息，並印出 SHA-256。
 
 ### 簽章
 

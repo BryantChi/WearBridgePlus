@@ -83,6 +83,26 @@ adb shell appops set com.wearos.ancsbridge USE_FULL_SCREEN_INTENT allow
 
 App 不在前景時，iPhone 會先顯示一則通知，點一下才會傳送。這是 iOS 的限制。
 
+## 更新
+
+手錶 App →「設定 → 更新」。手錶要連上 Wi‑Fi。
+
+| 自動檢查 | 作用 |
+|---|---|
+| 自動安裝 | 有新版本時自己下載並安裝 |
+| 有新版本時通知我（預設） | 只通知，由你決定何時安裝 |
+| 關閉 | App 不會自己連網，要更新時再按「檢查更新」 |
+
+自動檢查每天一次，只在充電並連上 Wi‑Fi 時進行。運動進行中不會安裝。
+
+第一次安裝時，手錶會要求開啟「允許這個來源」。如果手錶沒有這個設定頁，用電腦執行一次：
+
+```bash
+adb shell appops set com.wearos.ancsbridge REQUEST_INSTALL_PACKAGES allow
+```
+
+安裝時 App 會關閉幾秒鐘，完成後自動恢復與 iPhone 的連線，設定與紀錄都會保留。
+
 ## 移除
 
 ```bash

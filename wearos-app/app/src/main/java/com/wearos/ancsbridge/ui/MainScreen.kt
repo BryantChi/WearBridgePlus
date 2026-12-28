@@ -53,8 +53,9 @@ private object Routes {
 }
 
 @Composable
-fun MainScreen(viewModel: MainViewModel, onPairWithoutApp: () -> Unit, onFixPermissions: () -> Unit) {
+fun MainScreen(viewModel: MainViewModel, startRoute: String?, onPairWithoutApp: () -> Unit, onFixPermissions: () -> Unit) {
     val navController = rememberSwipeDismissableNavController()
+    LaunchedEffect(Unit) { startRoute?.let(navController::navigate) }
     val connectionState by viewModel.connectionState.collectAsState()
     val missingPermissions by viewModel.missingPermissions.collectAsState()
     val liveWorkout by app().workouts.live.collectAsState()
@@ -94,6 +95,7 @@ fun MainScreen(viewModel: MainViewModel, onPairWithoutApp: () -> Unit, onFixPerm
             }
             healthScreens(navController)
             settingsScreens(navController)
+            updateScreen()
         }
     }
 }

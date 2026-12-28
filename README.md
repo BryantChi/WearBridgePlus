@@ -4,13 +4,13 @@
 
 # WearBridge Plus
 
-讓 Wear OS 手錶接收 iPhone 的通知、來電與音樂控制，並可在手錶上記錄睡眠、心率與運動。資料只在 iPhone 與手錶之間以藍牙傳輸，沒有雲端、帳號、廣告或訂閱。
+讓 Wear OS 手錶接收 iPhone 的通知、來電與音樂控制，並可在手錶上記錄睡眠、心率與運動。資料只在 iPhone 與手錶之間以藍牙傳輸，沒有雲端、帳號、廣告或訂閱。網路只用來從 GitHub 檢查與下載新版本，可以關閉。
 
 修改自 [k97/WearBridge](https://github.com/k97/WearBridge)（MIT 授權，作者 Karthik Rajendran），主要目標是小米 Watch 5 國際版搭配 iPhone。
 
 > **開發中，尚未在任何實體手錶上驗證。** 程式可以編譯，自動化測試也通過，但藍牙連線與通知的實際表現仍待測試。小米官方不支援 Watch 5 搭配 iPhone，手錶首次設定需要 Android 手機。
 
-*English: A fork of WearBridge that mirrors iPhone notifications, calls and media controls to Wear OS watches over Bluetooth (ANCS/AMS), and can record sleep times, heart rate and workouts on the watch (off by default, stored on the watch only). No cloud, no accounts, no internet permission. The UI is available in English and Traditional Chinese. This version has **not** been verified on real hardware yet.*
+*English: A fork of WearBridge that mirrors iPhone notifications, calls and media controls to Wear OS watches over Bluetooth (ANCS/AMS), and can record sleep times, heart rate and workouts on the watch (off by default, stored on the watch only). No cloud, no accounts; the network is only used to check GitHub for app updates. The UI is available in English and Traditional Chinese. This version has **not** been verified on real hardware yet.*
 
 ## 功能
 
@@ -23,6 +23,7 @@
 | 音樂 | 歌名、播放、切歌、音量 |
 | 健康（預設關閉） | 步數、睡眠時間、心率、11 種運動紀錄。由手錶自行量測，只存在手錶上；能用哪些項目由手錶決定 |
 | 連線 | 自動重連、開機啟動、診斷頁 |
+| 更新 | 手錶直接檢查、下載並安裝新版本；可設為自動安裝、只通知或關閉 |
 
 **做不到的事**：在手錶上輸入文字回覆 LINE 等訊息、用手錶講電話、讀取小米原廠的睡眠與血氧紀錄、顯示深睡或 REM。原因見 [已知問題](docs/KNOWN_ISSUES.md)。
 
@@ -58,7 +59,7 @@ iPhone                                   Wear OS 手錶
 ┌──────────────────────┐                ┌──────────────────────┐
 │ ANCS（通知服務）      │── 已配對的藍牙 ─→│ 接收、過濾、顯示      │
 │ AMS（音樂服務）       │←── 接聽、切歌 ──│                      │
-│ iPhone App（選用）    │                │ 沒有網路權限          │
+│ iPhone App（選用）    │                │ 資料不上網            │
 └──────────────────────┘                └──────────────────────┘
 ```
 

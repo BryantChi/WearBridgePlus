@@ -43,7 +43,7 @@ adb logcat --pid=$(adb shell pidof com.wearos.ancsbridge)
 - **Subscribe Data Source BEFORE Notification Source** — Apple ANCS requirement
 - **Skip pre-existing notifications at NS event level** — prevents GATT writes which trigger system haptics
 - **Never log notification text, caller names, device names or addresses** — `LogPrivacyTest` fails the build; release strips `Log.v/d/i/w`
-- **No INTERNET permission**; a new permission also needs an entry in `scripts/allowed-permissions.txt`
+- **Only `update/ReleaseServer.kt` may use the network**, and only GitHub (`NetworkUseTest`); a new permission also needs an entry in `scripts/allowed-permissions.txt`
 - **Health data is off by default, measured by us, never labelled as Xiaomi data**, and unmeasured values stay null (`docs/HEALTH_SERVICES.md`)
 - **UI text goes in both `values/` and `values-zh-rTW/`** — `LocalizationTest` checks
 - **Notification UIDs are only valid within one ANCS session** — actions carry the session ID (`AncsSession`)

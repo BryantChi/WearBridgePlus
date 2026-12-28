@@ -45,7 +45,7 @@ jobs:
       - name: Lint and static analysis (Android Lint, Detekt, ktlint rules)
         run: ./gradlew lintDebug detekt
 
-      # 權限允許清單、INTERNET、備份、除錯訊息；新增權限時這一步會失敗，提醒重新審查
+      # 權限允許清單、備份、除錯訊息；新增權限時這一步會失敗，提醒重新審查
       - name: Verify release APK and report permissions
         run: |
           set -euo pipefail

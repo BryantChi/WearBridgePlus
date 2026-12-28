@@ -271,9 +271,36 @@
     <string name="workout_delete">Delete this workout</string>
     <string name="workout_delete_confirm">Tap again to delete</string>
 
+    <!-- Updates -->
+    <string name="settings_update">Updates</string>
+    <string name="update_installed">Installed</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_up_to_date">Up to date</string>
+    <string name="update_available">Version %1$s is available</string>
+    <string name="update_size">Download size</string>
+    <string name="update_install">Download and install</string>
+    <string name="update_downloading">Downloading %1$d%%</string>
+    <string name="update_installing">Installing. The app closes when done and then reconnects to your iPhone by itself.</string>
+    <string name="update_retry">Try again</string>
+    <string name="update_needs_permission">This app may not install updates yet. Turn on “Allow from this source” on the next page, then come back.</string>
+    <string name="update_allow">Open settings</string>
+    <string name="update_wifi">Wi‑Fi settings</string>
+    <string name="update_no_connection">Can’t reach the update server. Check that the watch is on Wi‑Fi.</string>
+    <string name="update_damaged">The download was incomplete and has been deleted.</string>
+    <string name="update_rejected">The watch refused this file. The installed version may be signed with another key.</string>
+    <string name="update_no_space">The watch is out of storage space.</string>
+    <string name="update_workout_running">A workout is running. Update when it is finished.</string>
+    <string name="update_mode">Automatic check</string>
+    <string name="update_mode_automatic">Install by itself</string>
+    <string name="update_mode_notify">Tell me about new versions</string>
+    <string name="update_mode_off">Off</string>
+    <string name="update_mode_note">Checks once a day while charging on Wi‑Fi. It only contacts GitHub to download new versions and never sends notifications, calls or health data.</string>
+    <string name="update_notification">Tap to view and install</string>
+
     <!-- 關於 -->
     <string name="about_version">Version %1$s</string>
-    <string name="about_privacy">Everything stays on your watch and iPhone. This app has no internet permission.</string>
+    <string name="about_privacy">Everything stays on your watch and iPhone. This app only goes online to check for and download updates.</string>
     <string name="about_license">Based on WearBridge by k97 (MIT License)</string>
 
     <!-- 會原文傳給來電者 -->

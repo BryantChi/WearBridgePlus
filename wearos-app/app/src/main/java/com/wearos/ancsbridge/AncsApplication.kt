@@ -23,6 +23,11 @@ import com.wearos.ancsbridge.notification.NotificationHistory
 import com.wearos.ancsbridge.notification.NotificationSettings
 import com.wearos.ancsbridge.notification.NotificationSettingsStore
 import com.wearos.ancsbridge.notification.VibrationStyle
+import com.wearos.ancsbridge.update.ReleaseServer
+import com.wearos.ancsbridge.update.UpdateJob
+import com.wearos.ancsbridge.update.UpdateMode
+import com.wearos.ancsbridge.update.Updater
+import com.wearos.ancsbridge.update.installApk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -59,6 +64,17 @@ open class AncsApplication : Application() {
     }
     val workouts by lazy { WorkoutController(healthProvider, healthDatabase, scope, healthDispatcher) }
 
+    val updater by lazy {
+        Updater(
+            this,
+            ReleaseServer(),
+            Dispatchers.IO,
+            install = { installApk(this, it) },
+            mayInstall = { packageManager.canRequestPackageInstalls() },
+            isBusy = { workouts.live.value != null }
+        )
+    }
+
     /** 健康資料的來源只在這裡決定，換成其他來源時不必改畫面與儲存。 */
     protected open fun createHealthProvider(): HealthProvider = HealthServicesProvider(this)
 
@@ -68,6 +84,17 @@ open class AncsApplication : Application() {
         // 開機時 BootReceiver 也會讓這裡執行一次
         scope.launch { backgroundRecording.restore() }
         scope.launch { workouts.recover() }
+        UpdateJob.sync(this, updater.mode.value)
+    }
+
+    /** 離開更新頁之後，檢查與下載仍然要繼續，所以不跟著畫面結束。 */
+    fun update(action: suspend Updater.() -> Unit) {
+        scope.launch { updater.action() }
+    }
+
+    fun setUpdateMode(mode: UpdateMode) {
+        updater.setMode(mode)
+        UpdateJob.sync(this, mode)
     }
 
     fun onHealthThread(block: () -> Unit) {
@@ -117,6 +144,8 @@ open class AncsApplication : Application() {
         history.clear()
         notificationSettings.clear()
         BleConnectionManager.forgetIPhone(this)
+        updater.clear()
+        UpdateJob.sync(this, updater.mode.value)
         scope.launch {
             // 先停止量測再刪除，否則剛刪完又寫進新的一筆
             backgroundRecording.disable(Recording.entries.toSet())

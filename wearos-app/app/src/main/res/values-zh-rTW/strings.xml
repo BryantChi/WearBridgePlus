@@ -270,9 +270,36 @@
     <string name="workout_delete">刪除這筆紀錄</string>
     <string name="workout_delete_confirm">再按一次刪除</string>
 
+    <!-- 更新 -->
+    <string name="settings_update">更新</string>
+    <string name="update_installed">目前版本</string>
+    <string name="update_check">檢查更新</string>
+    <string name="update_checking">檢查中…</string>
+    <string name="update_up_to_date">已經是最新版</string>
+    <string name="update_available">有新版本 %1$s</string>
+    <string name="update_size">下載大小</string>
+    <string name="update_install">下載並安裝</string>
+    <string name="update_downloading">下載中 %1$d%%</string>
+    <string name="update_installing">安裝中。完成後 App 會關閉，並自動恢復與 iPhone 的連線。</string>
+    <string name="update_retry">再試一次</string>
+    <string name="update_needs_permission">手錶還沒有允許這個 App 安裝更新。請在下一頁開啟「允許這個來源」，再回到這裡。</string>
+    <string name="update_allow">開啟設定</string>
+    <string name="update_wifi">Wi‑Fi 設定</string>
+    <string name="update_no_connection">連不上更新伺服器。請確認手錶已連上 Wi‑Fi。</string>
+    <string name="update_damaged">下載的檔案不完整，已經刪除。</string>
+    <string name="update_rejected">手錶拒絕安裝這個檔案。目前安裝的版本可能是用另一把金鑰簽章。</string>
+    <string name="update_no_space">手錶的儲存空間不足。</string>
+    <string name="update_workout_running">運動進行中，結束後再更新。</string>
+    <string name="update_mode">自動檢查</string>
+    <string name="update_mode_automatic">自動安裝</string>
+    <string name="update_mode_notify">有新版本時通知我</string>
+    <string name="update_mode_off">關閉</string>
+    <string name="update_mode_note">每天在充電並連上 Wi‑Fi 時檢查一次。只會連到 GitHub 下載新版本，不會送出通知、來電或健康資料。</string>
+    <string name="update_notification">點一下查看並安裝</string>
+
     <!-- 關於 -->
     <string name="about_version">版本 %1$s</string>
-    <string name="about_privacy">所有資料只留在手錶和 iPhone。這個 App 沒有網路權限。</string>
+    <string name="about_privacy">所有資料只留在手錶和 iPhone。這個 App 只有檢查和下載更新時會使用網路。</string>
     <string name="about_license">以 k97 的 WearBridge 為基礎（MIT 授權）</string>
 
     <!-- 會原文傳給來電者 -->

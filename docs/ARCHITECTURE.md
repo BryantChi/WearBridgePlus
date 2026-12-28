@@ -23,6 +23,7 @@ iPhone ──ANCS、AMS──► BleConnectionManager ──► AncsService ─�
 | `health/` | 感測器資料來源、背景記錄、運動、睡眠整理、資料庫 | 規則與流程可以，感測器需要實機 |
 | `ams/` | 音樂狀態解析與系統媒體控制 | 解析可以 |
 | `notification/` | 過濾規則、驗證碼遮蔽、顯示內容、設定儲存、歷史 | 全部可以 |
+| `update/` | 檢查、下載、安裝新版本。唯一會用到網路的地方 | 檢查與下載可以（本機的假伺服器），系統安裝需要實機 |
 | `diagnostics/` | 事件計數、連線紀錄、系統檢查 | 紀錄可以 |
 | `ui/`、`viewmodel/` | 畫面 | 可以（Robolectric，圓形 480×480） |
 

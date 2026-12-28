@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
             AncsBridgeTheme {
                 MainScreen(
                     viewModel = viewModel,
+                    startRoute = UPDATE_ROUTE.takeIf { intent.action == ACTION_SHOW_UPDATE && savedInstanceState == null },
                     onPairWithoutApp = ::requestAdvertisePermissionAndPair,
                     onFixPermissions = ::openAppSettings
                 )
@@ -118,5 +119,10 @@ class MainActivity : ComponentActivity() {
         } else {
             advertisePermissionLauncher.launch(Manifest.permission.BLUETOOTH_ADVERTISE)
         }
+    }
+
+    companion object {
+        /** 點「有新版本」通知時直接打開更新頁。 */
+        const val ACTION_SHOW_UPDATE = "com.wearos.ancsbridge.SHOW_UPDATE"
     }
 }

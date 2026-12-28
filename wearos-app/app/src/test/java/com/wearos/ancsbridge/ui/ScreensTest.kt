@@ -31,6 +31,10 @@ import com.wearos.ancsbridge.notification.NotificationSettings
 import com.wearos.ancsbridge.notification.QuietHours
 import com.wearos.ancsbridge.notification.SeenApp
 import com.wearos.ancsbridge.ui.theme.AncsBridgeTheme
+import com.wearos.ancsbridge.update.AppVersion
+import com.wearos.ancsbridge.update.Release
+import com.wearos.ancsbridge.update.UpdateMode
+import com.wearos.ancsbridge.update.UpdateState
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -239,7 +243,7 @@ class ScreensTest {
     fun `settings menu lists every page`() {
         show { SettingsMenu {} }
         save("settings")
-        listOf("通知", "App 過濾", "靜音時段", "最近的通知", "隱私與資料", "診斷", "關於").forEach { scrollTo(it) }
+        listOf("通知", "App 過濾", "靜音時段", "最近的通知", "隱私與資料", "診斷", "更新", "關於").forEach { scrollTo(it) }
     }
 
     @Test
@@ -259,9 +263,76 @@ class ScreensTest {
     fun `about states the privacy promise and the original author`() {
         show { AboutScreen("1.0") }
         save("about")
-        compose.onNodeWithText("所有資料只留在手錶和 iPhone。這個 App 沒有網路權限。").assertIsDisplayed()
+        compose.onNodeWithText("所有資料只留在手錶和 iPhone。這個 App 只有檢查和下載更新時會使用網路。").assertIsDisplayed()
         scrollTo("以 k97 的 WearBridge 為基礎（MIT 授權）")
         scrollTo("版本 1.0")
+    }
+
+    private val release = Release(AppVersion.parse("1.2.0")!!, "・修正配對問題\n・新增自動更新", "", 4_200_000, null)
+
+    private fun updates(
+        state: UpdateState,
+        mode: UpdateMode = UpdateMode.NOTIFY,
+        mayInstall: Boolean = true,
+        tapped: MutableList<String> = mutableListOf()
+    ) = show {
+        UpdateScreen(
+            installed = "1.0.2",
+            state = state,
+            mode = mode,
+            mayInstall = mayInstall,
+            onCheck = { tapped += "check" },
+            onInstall = { tapped += "install" },
+            onAllow = { tapped += "allow" },
+            onWifi = { tapped += "wifi" },
+            onMode = { tapped += it.name }
+        )
+    }
+
+    @Test
+    fun `a new version shows what changed and can be installed`() {
+        val tapped = mutableListOf<String>()
+        updates(UpdateState.Available(release), tapped = tapped)
+        save("update_available")
+        scrollTo("有新版本 1.2.0")
+        scrollTo("・修正配對問題\n・新增自動更新")
+        scrollTo("下載並安裝")
+        compose.onNodeWithText("下載並安裝").performClick()
+        assertEquals(listOf("install"), tapped)
+        scrollTo("自動安裝")
+        save("update_modes")
+        compose.onNodeWithText("自動安裝").performClick()
+        assertEquals("AUTOMATIC", tapped.last())
+    }
+
+    @Test
+    fun `download progress is visible`() {
+        updates(UpdateState.Downloading(release, 45))
+        save("update_downloading")
+        scrollTo("下載中 45%")
+    }
+
+    @Test
+    fun `without a connection the Wi-Fi settings are one tap away`() {
+        val tapped = mutableListOf<String>()
+        updates(UpdateState.Failed(R.string.update_no_connection), tapped = tapped)
+        save("update_no_connection")
+        scrollTo("Wi‑Fi 設定")
+        compose.onNodeWithText("Wi‑Fi 設定").performClick()
+        scrollTo("再試一次")
+        compose.onNodeWithText("再試一次").performClick()
+        assertEquals(listOf("wifi", "check"), tapped)
+    }
+
+    /** 選了自動安裝卻沒有權限時，永遠不會自動安裝，要當場講清楚。 */
+    @Test
+    fun `automatic updates point out the missing permission`() {
+        val tapped = mutableListOf<String>()
+        updates(UpdateState.UpToDate, UpdateMode.AUTOMATIC, mayInstall = false, tapped = tapped)
+        scrollTo("開啟設定")
+        save("update_permission")
+        compose.onNodeWithText("開啟設定").performClick()
+        assertEquals(listOf("allow"), tapped)
     }
 
     @Test

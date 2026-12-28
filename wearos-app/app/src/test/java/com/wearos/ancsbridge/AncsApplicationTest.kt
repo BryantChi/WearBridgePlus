@@ -1,12 +1,16 @@
 package com.wearos.ancsbridge
 
 import android.Manifest
+import android.app.job.JobScheduler
 import com.wearos.ancsbridge.ancs.AncsService
 import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.notification.ContentPrivacy
 import com.wearos.ancsbridge.notification.HistoryItem
 import com.wearos.ancsbridge.notification.NotificationSettings
+import com.wearos.ancsbridge.update.UpdateJob
+import com.wearos.ancsbridge.update.UpdateMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,6 +40,14 @@ class AncsApplicationTest {
         app.clearAllData()
         assertEquals(AncsService.ACTION_DISCONNECT, shadowOf(app).nextStartedService?.action)
         assertEquals(ReconnectMode.AUTO_CONNECT, ReconnectMode.get(app))
+    }
+
+    @Test
+    fun `clearing all data also resets automatic updates`() {
+        app.setUpdateMode(UpdateMode.OFF)
+        app.clearAllData()
+        assertEquals(UpdateMode.NOTIFY, app.updater.mode.value)
+        assertNotNull(app.getSystemService(JobScheduler::class.java).getPendingJob(UpdateJob.ID))
     }
 
     private fun recordMessage() = app.history.record(HistoryItem(1, "LINE", "小明", "驗證碼 482913", 0), enabled = true)

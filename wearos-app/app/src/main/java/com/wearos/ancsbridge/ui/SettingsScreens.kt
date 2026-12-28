@@ -188,6 +188,7 @@ fun SettingsMenu(onOpen: (String) -> Unit) {
         R.string.settings_history to HISTORY,
         R.string.settings_privacy to PRIVACY,
         R.string.settings_diagnostics to DIAGNOSTICS,
+        R.string.settings_update to UPDATE_ROUTE,
         R.string.settings_about to ABOUT
     )
     WearList(stringResource(R.string.settings)) {
@@ -506,7 +507,7 @@ internal fun ScalingLazyListScope.message(text: Int) = item {
     )
 }
 
-private fun <T> ScalingLazyListScope.choices(options: List<Pair<T, Int>>, selected: T, onSelect: (T) -> Unit) =
+internal fun <T> ScalingLazyListScope.choices(options: List<Pair<T, Int>>, selected: T, onSelect: (T) -> Unit) =
     items(options) { (option, label) ->
         RadioButton(
             selected = option == selected,

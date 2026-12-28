@@ -21,7 +21,6 @@ allowed="$(grep -vE '^\s*(#|$)' "$here/allowed-permissions.txt" | sort -u)"
 extra="$(comm -23 <(echo "$actual") <(echo "$allowed"))"
 [ -z "$extra" ] || problem "未列入允許清單的權限：
 $extra"
-if grep -qx 'android.permission.INTERNET' <<<"$actual"; then problem "宣告了 INTERNET 權限"; fi
 
 manifest="$("$aapt2" dump xmltree --file AndroidManifest.xml "$apk")"
 grep -qE 'allowBackup\(0x[0-9a-f]+\)=false' <<<"$manifest" || problem "allowBackup 不是 false"
