@@ -60,4 +60,4 @@
 
 30. **Never start the health foreground service without a sensor permission**: Android 14+ throws, and stopping before `startForeground` crashes the app too. `WorkoutService.start` checks first.
 
-31. **A bonded iPhone may be BR/EDR only** (paired from the watch's system Bluetooth settings; `[BR/EDR]` in `dumpsys bluetooth_manager`). ANCS needs a BLE bond, and `connectGatt(autoConnect = true)` never times out, so the app stayed in Connecting forever. `bondedIPhone()` skips `DEVICE_TYPE_CLASSIC`.
+31. **A bonded iPhone may be BR/EDR only** (paired from the watch's system Bluetooth settings; `[BR/EDR]` in `dumpsys bluetooth_manager`). ANCS needs a BLE bond, and `connectGatt(autoConnect = true)` never times out, so the app stayed in Connecting forever with no way to the pairing screen. `bondedIPhone()` skips `DEVICE_TYPE_CLASSIC`, and Connecting always offers a stop button.

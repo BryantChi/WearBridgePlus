@@ -215,8 +215,14 @@ fun HomeScreen(
                 }
             }
 
-            is ConnectionState.Connecting -> item {
-                BusyBlock(stringResource(R.string.connecting_to, connectionState.deviceName ?: "iPhone"))
+            is ConnectionState.Connecting -> {
+                item { BusyBlock(stringResource(R.string.connecting_to, connectionState.deviceName ?: "iPhone")) }
+                // iPhone 那邊若已解除配對，連線會一直等下去；要能停下來，才看得到配對按鈕
+                item {
+                    FilledTonalButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.stop_connecting))
+                    }
+                }
             }
 
             is ConnectionState.Bonding -> item {

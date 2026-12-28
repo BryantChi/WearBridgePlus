@@ -94,6 +94,19 @@ class ScreensTest {
         scrollTo("配對新裝置")
     }
 
+    /** iPhone 已經忘記這支手錶時，連線會一直等下去；沒有這個按鈕就到不了重新配對。 */
+    @Test
+    fun `home offers a way out while connecting`() {
+        var stopped = false
+        show {
+            HomeScreen(ConnectionState.Connecting("iPhone"), true, emptyList(), {}, {}, { stopped = true }, {}, {}, false, {}, {})
+        }
+        save("home_connecting")
+        scrollTo("停止連線")
+        compose.onNodeWithText("停止連線").performClick()
+        assertEquals(true, stopped)
+    }
+
     @Test
     fun `home shows the reason for an error`() {
         home(ConnectionState.Error("無法讀取 iPhone 的藍牙服務"))

@@ -24,6 +24,7 @@
     <!-- 按鈕 -->
     <string name="reconnect">Reconnect</string>
     <string name="disconnect">Disconnect</string>
+    <string name="stop_connecting">Stop Connecting</string>
     <string name="clear_notifications">Clear Notifications</string>
     <string name="settings">Settings</string>
     <string name="back">Back</string>
