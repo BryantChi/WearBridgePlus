@@ -54,7 +54,7 @@ adb logcat --pid=$(adb shell pidof com.wearos.ancsbridge)
 
 - [BLE & ANCS Protocol](/.claude/rules/ble-ancs-protocol.md) — connection flow, Telecom calls, channels, icon mapping
 - [Gotchas & Past Bugs](/.claude/rules/gotchas.md) — documented footguns
-- [Future Work](/.claude/rules/future-work.md) — full-color icons, multi-device, health data
+- [Future Work](/.claude/rules/future-work.md) — multi-device, health data
 
 ## Verification
 

@@ -10,7 +10,8 @@
 |---|---|---|
 | 標題、傳送者、內文、時間 | 有 | 完成 |
 | App 名稱 | 只有內建英文清單 | 完成（部分測試）：向 iPhone 查詢，語言與 iPhone 相同 |
-| LINE、Messenger、WeChat 等 App 的通知 | 有（ANCS 不分 App） | 完成；新增 LINE 與微信圖示 |
+| LINE、Messenger、WeChat 等 App 的通知 | 有（ANCS 不分 App） | 完成 |
+| App 圖示 | 37 種單色圖示，常用的台灣 App 大多顯示鈴鐺 | 完成：305 種，涵蓋 2,106 個 App；彩色頭像含 App 圖示。ANCS 不提供 App 圖示，所以是內建的，不是從 iPhone 讀取 |
 | 繁體中文介面 | 沒有 | 完成（手錶與 iPhone App） |
 | 中文、Emoji 內文 | 有，但封包切斷時結尾可能出現亂碼 | 完成 |
 | 長訊息 | 最多 255 bytes，中文約 85 字 | 完成：1024 bytes，中文約 340 字；超過時以「…」標示 |

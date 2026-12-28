@@ -1,9 +1,5 @@
 # Future Work
 
-## App Icon Support
-- Currently 24dp white Material Design vector drawables with 25% padding
-- Upgrade to Play Store PNGs as `largeIcon` for full-color icons
-
 ## Multi-Device Pairing
 - Support pairing with multiple Wear OS watches
 - Persist bonded device list and per-watch notification category preferences

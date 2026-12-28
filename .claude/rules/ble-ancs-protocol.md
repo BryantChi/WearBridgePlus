@@ -90,4 +90,8 @@ The iPhone can't detect ANCS connections (system-level). Instead, `CBCentralMana
 
 ## App Icon Mapping
 
-Icons are mapped by iOS bundle ID in `AppIconMapper.kt`; app names come from the iPhone (`GetAppAttributes`, cached per process) with the built-in list as fallback. 37 notification icons with 25% padding (viewport 32, translate 4). Call screen uses 3 Lucide stroke icons. Watch UI uses Material Icons Extended.
+ANCS never sends icons, so they are bundled: `AppIconTable.kt` maps icon + color + optional multicolor logo (`drawable-nodpi/logo_*.png`) to iOS bundle IDs. Verify every new bundle ID with `itunes.apple.com/lookup?bundleId=` first: a wrong one fails silently. Unknown apps use the ANCS category icon, then the first character of the app name. App names come from the iPhone (`GetAppAttributes`, cached per process) with the built-in list as fallback.
+
+Small icons are white 24dp vectors (viewport 32, translate 4) that the system tints, so color goes into the avatar (`Avatar.kt`): sender initial + app badge, or the app icon alone. It is set both as the `Person` icon and as `largeIcon`. SVG arc flags must be separated when converting (`a1 1 0 0 1 …`), or Android cannot parse the path. Icons with their own licence terms are left out (`THIRD_PARTY_NOTICES.md`). `AppIconMapperTest` and `AvatarTest` save overview PNGs to `app/build/reports/screens/`.
+
+Text is tidied in `planNotification` **after** codes are masked, never before. Call screen uses 3 Lucide stroke icons. Watch UI uses Material Icons Extended.

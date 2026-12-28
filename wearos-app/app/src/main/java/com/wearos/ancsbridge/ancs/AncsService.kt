@@ -17,11 +17,11 @@ import android.os.Vibrator
 import android.util.Log
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
-import com.wearos.ancsbridge.ams.AmsMediaSession
 import androidx.wear.ongoing.OngoingActivity
 import androidx.wear.ongoing.Status
 import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.ams.AmsMediaSession
 import com.wearos.ancsbridge.ble.AncsAdvertiser
 import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.ble.BleConnectionManager
@@ -32,6 +32,7 @@ import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
 import com.wearos.ancsbridge.model.AncsEvent
 import com.wearos.ancsbridge.model.AncsNotification
 import com.wearos.ancsbridge.model.ConnectionState
+import com.wearos.ancsbridge.notification.Avatar
 import com.wearos.ancsbridge.notification.Delivery
 import com.wearos.ancsbridge.notification.HistoryItem
 import com.wearos.ancsbridge.notification.planNotification
@@ -646,7 +647,10 @@ class AncsService : Service() {
         val plan = planNotification(
             notification, settings, delivery, appLabel, hiddenText = getString(R.string.new_notification)
         )
-        val iconResId = AppIconMapper.getIconResId(notification.appIdentifier, notification.categoryId)
+        val icon = AppIconMapper.getIcon(this, notification.appIdentifier, notification.categoryId, appName)
+        val color = AppIconMapper.getColor(notification.appIdentifier)
+        val appAvatar = Avatar.ofApp(this, icon, color, AppIconMapper.getLogo(notification.appIdentifier))
+        val avatar = Avatar.of(plan.sender, this, appAvatar)
         val notifId = notificationIdForUid(notification.uid)
 
         val contentIntent = PendingIntent.getActivity(
@@ -661,7 +665,10 @@ class AncsService : Service() {
         val notifTime = AncsSession.parseDate(notification.date) ?: System.currentTimeMillis()
 
         val builder = NotificationCompat.Builder(this, plan.channelId)
-            .setSmallIcon(iconResId)
+            .setSmallIcon(icon)
+            .setColor(color)
+            // 有的手錶顯示這張、有的顯示 MessagingStyle 裡的頭像，兩邊都給同一張
+            .setLargeIcon(avatar.toIcon(this))
             .setContentTitle(senderName)
             .setContentText(messagePreview)
             .setSubText(appLabel)
@@ -687,6 +694,7 @@ class AncsService : Service() {
         if (messagePreview.isNotEmpty()) {
             val person = androidx.core.app.Person.Builder()
                 .setName(senderName)
+                .setIcon(avatar)
                 .build()
             builder.setStyle(
                 NotificationCompat.MessagingStyle(person)

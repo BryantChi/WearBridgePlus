@@ -38,14 +38,14 @@ Gradle Wrapper（`wearos-app/gradlew`、`gradle-wrapper.jar`）採用 Apache Lic
 
 ### 通知圖示
 
-其餘通知圖示沿用上游。上游說明為 Material Design 圖示（Apache License 2.0），但比對後發現部分品牌圖示來自 [Simple Icons](https://simpleicons.org)（CC0 1.0）：
+| 來源 | 授權 | 用在 |
+|---|---|---|
+| [Simple Icons](https://simpleicons.org) 16.42.0 | CC0 1.0 | 228 個品牌圖示（`ic_line`、`ic_wechat` 等），以及圖示的顏色。Slack 沿用上游，路徑與 12.0.0 相同 |
+| [gilbarbara/logos](https://github.com/gilbarbara/logos)（`@iconify-json/logos` 1.2.21） | CC0 1.0 | 31 個多色標誌（`logo_*.png`）。其中 Instagram 的形狀取自 Simple Icons，另外加上漸層色 |
+| [Material Design Icons](https://fonts.google.com/icons)（`@material-design-icons/svg` 0.14.15 與上游沿用的圖示） | Apache License 2.0 | 用途圖示（`ic_bank`、`ic_train` 等）與類別圖示。改成 Android 向量格式，並加上留白 |
 
-| 圖示 | 比對結果（Simple Icons 12.0.0） |
-|---|---|
-| Gmail、Slack | 路徑完全相同 |
-| Instagram、Telegram、WhatsApp | 開頭相同，應為不同版本 |
-| Discord、Messenger、Signal、Threads、YouTube | 不相同，來源未確認 |
+Simple Icons 裡另有使用條款的圖示（豆瓣、Webex）沒有採用。CC0 只放棄著作權，不包含商標權，見下一節。
 
 ## 商標
 
-WhatsApp、Gmail、Slack、LINE、iPhone、Apple Health、Wear OS、Xiaomi 等名稱與標誌屬於各自的所有者，本專案只用來標示通知來源或相容性，與這些公司沒有關係，也未獲其背書。
+WhatsApp、Gmail、Slack、LINE、iPhone、Apple Health、Wear OS、Xiaomi 等名稱，以及所有品牌圖示與標誌，都屬於各自的所有者。本專案只用來標示通知來自哪個 App 或說明相容性，與這些公司沒有關係，也未獲其背書。
