@@ -34,6 +34,7 @@ out/
 captures/
 
 # Kotlin
+.kotlin/
 *.kotlin_module
 
 # iOS / Xcode
