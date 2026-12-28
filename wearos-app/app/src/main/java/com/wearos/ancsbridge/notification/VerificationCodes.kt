@@ -8,11 +8,16 @@ package com.wearos.ancsbridge.notification
  */
 object VerificationCodes {
 
+    // 不用 \b 判斷英文字的邊界：Android 把中文也算成文字，「您的OTP為」就會認不出來
+    private const val START = "(?<![a-z])"
+    private const val END = "(?![a-z])"
     private val keyword = Regex(
-        """驗證碼|验证码|認證碼|认证码|確認碼|确认码|校驗碼|校验码|動態密碼|动态密码|动态码|一次性密[碼码]|""" +
+        """(驗證|验证|認證|认证)(碼|码|號碼|号码|代碼|代码)|確認碼|确认码|校驗碼|校验码|""" +
+            """(登入|登录|安全|一次性)(碼|码|代碼|代码)|动态码|(動態|动态|簡訊|短信|一次性)密[碼码]|""" +
             """認証コード|確認コード|인증번호|""" +
-            """\b(verification|security|login|sign-?in|confirmation|authentication|one-time|access)\s+(code|password|pin)\b|""" +
-            """\bpasscode\b|\bOTP\b|\bcode\s*(is\b|:|：)""",
+            """$START(verification|security|login|sign-?in|confirmation|authentication|one-time|access)\s+(code|password|pin)$END|""" +
+            """[0-9]\s+(is|as)\s+your\s.{0,30}${START}code$END|""" +
+            """${START}passcode$END|${START}OTP$END|${START}code\s*(is$END|:|：)""",
         RegexOption.IGNORE_CASE
     )
 
