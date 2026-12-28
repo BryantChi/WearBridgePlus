@@ -10,10 +10,10 @@ import android.content.pm.PackageManager
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ams.AmsMediaSession
 import com.wearos.ancsbridge.ancs.AncsService
-import com.wearos.ancsbridge.ble.AncsAdvertiser
 import com.wearos.ancsbridge.ble.BleConnectionManager
 import com.wearos.ancsbridge.ble.BleScanner
 import com.wearos.ancsbridge.ble.ReconnectMode
@@ -38,7 +38,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val scanner = BleScanner(application)
-    private val advertiser = AncsAdvertiser(application)
+    private val advertiser = (application as AncsApplication).advertiser
 
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
@@ -227,8 +227,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
-        stopScan()
-        // The GATT server holds the iPhone's incoming link until AncsService attaches
-        advertiser.close()
+        stopScan() // iPhone 已經連入的話，GattServer 由服務接手，不能在這裡關
     }
 }

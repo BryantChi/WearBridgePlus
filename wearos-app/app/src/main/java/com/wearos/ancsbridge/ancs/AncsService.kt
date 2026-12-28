@@ -50,7 +50,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalTime
@@ -144,7 +143,7 @@ class AncsService : Service() {
         super.onCreate()
         connectionManager = BleConnectionManager(this)
         scanner = BleScanner(this)
-        advertiser = AncsAdvertiser(this)
+        advertiser = (application as AncsApplication).advertiser
         notificationManager = getSystemService(NotificationManager::class.java)
         vibrator = getSystemService(Vibrator::class.java)
 
@@ -239,7 +238,10 @@ class AncsService : Service() {
                 // onStartCommand started advertising; user Disconnect stops it explicitly.
                 when (state) {
                     is ConnectionState.Connected -> stopAdvertising()
-                    is ConnectionState.Disconnected, is ConnectionState.Error -> startAdvertisingForBondedIPhone()
+                    is ConnectionState.Disconnected, is ConnectionState.Error -> {
+                        releaseLink()
+                        startAdvertisingForBondedIPhone()
+                    }
                     else -> Unit
                 }
             }
@@ -261,6 +263,8 @@ class AncsService : Service() {
                 tryReconnectBonded()
             }
             ACTION_CONNECT -> {
+                stopAdvertising() // 接下來要連的是使用者選的 iPhone，失敗或斷線後才再等原本那支
+                advertiser.handOver()
                 val address = intent.getStringExtra(EXTRA_DEVICE_ADDRESS)
                 if (address != null) {
                     val device = scanner.let {
@@ -271,7 +275,7 @@ class AncsService : Service() {
                 }
             }
             ACTION_DISCONNECT -> {
-                stopAdvertising()
+                releaseLink()
                 connectionManager.disconnect()
             }
             ACTION_RECONNECT -> {
@@ -304,7 +308,7 @@ class AncsService : Service() {
                 notificationManager.cancel(NOTIFICATION_ID_CALL)
             }
             ACTION_STOP -> {
-                stopAdvertising()
+                releaseLink()
                 connectionManager.disconnect()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -372,28 +376,43 @@ class AncsService : Service() {
         if (!connectionManager.expectsIPhone) return
         if (advertiseJob?.isActive == true) return
         advertiseJob = scope.launch {
-            // 等待期間配對可能被移除，每一輪都要再確認
-            while (isActive && connectionManager.expectsIPhone) {
-                try {
-                    withTimeoutOrNull(ADVERTISE_REFRESH_MS) {
-                        advertiser.advertise(background = true).collect { device ->
-                            // Unbonded devices only get in through the pairing screen
-                            if (device.bondState == BluetoothDevice.BOND_BONDED) {
-                                Log.i(TAG, "Bonded iPhone reconnected")
-                                connectionManager.connect(device, autoReconnect = false)
-                            } else {
-                                Log.i(TAG, "Ignoring incoming link from an unbonded device")
-                            }
+            // 配對期間暫停，等配對結束再繼續
+            advertiser.isPairing.collectLatest { pairing -> if (!pairing) advertiseWhilePaired() }
+        }
+    }
+
+    private suspend fun advertiseWhilePaired() {
+        // 等待期間配對可能被移除，每一輪都要再確認
+        while (connectionManager.expectsIPhone) {
+            try {
+                withTimeoutOrNull(ADVERTISE_REFRESH_MS) {
+                    advertiser.advertise(background = true).collect { device ->
+                        // Unbonded devices only get in through the pairing screen
+                        if (device.bondState == BluetoothDevice.BOND_BONDED) {
+                            Log.i(TAG, "Bonded iPhone reconnected")
+                            connectionManager.connect(device, autoReconnect = false)
+                        } else {
+                            Log.i(TAG, "Ignoring incoming link from an unbonded device")
                         }
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "Advertising unavailable: ${e.message}")
-                    delay(ADVERTISE_RETRY_MS)
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Advertising unavailable: ${e.message}")
+                delay(ADVERTISE_RETRY_MS)
             }
         }
+        stopAdvertising()
+    }
+
+    /**
+     * 放掉連入的 iPhone。失敗後不放的話，它會留在舊的連線上，重試時配對畫面等不到它。
+     * 配對畫面正在等 iPhone 時不能關，那是同一個 GattServer。
+     */
+    private fun releaseLink() {
+        stopAdvertising()
+        if (!advertiser.isPairing.value) advertiser.close()
     }
 
     private fun stopAdvertising() {

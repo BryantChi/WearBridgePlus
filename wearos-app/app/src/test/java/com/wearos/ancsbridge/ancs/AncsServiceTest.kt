@@ -34,7 +34,7 @@ private const val LINE = "jp.naver.line"
 private const val WHATSAPP = "net.whatsapp.WhatsApp"
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], shadows = [TrackingBluetoothManager::class])
 class AncsServiceTest {
 
     private val app = RuntimeEnvironment.getApplication() as AncsApplication
@@ -257,6 +257,79 @@ class AncsServiceTest {
         assertEquals(iPhone.paired.address, savedAddress)
         assertTrue(BleConnectionManager.hasKnownIPhone(app))
     }
+
+    // endregion
+
+    // region GattServer：同一時間只能有一個，否則 iPhone 會留在舊的連線上
+
+    /** 從配對畫面開始走完整個流程。 */
+    private fun pairFromScreen(viewModel: MainViewModel) {
+        viewModel.pairWithoutApp()
+        idle()
+        iPhone.linkIn()
+        shadowOf(app).nextStartedService.let { service.get().onStartCommand(it, 0, 0) }
+        idle()
+        iPhone.accept()
+    }
+
+    private fun screenWithoutPairing(): MainViewModel {
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_ADVERTISE)
+        iPhone.notPairedYet()
+        service.create()
+        idle()
+        return MainViewModel(app)
+    }
+
+    @Test
+    fun `a failed pairing closes its GattServer so that the next try starts clean`() {
+        val screen = screenWithoutPairing()
+        pairFromScreen(screen)
+        assertEquals("the link must survive until the watch is connected", 1, openGattServers.size)
+        iPhone.refusePairing()
+        assertEquals(pairingFailed, state)
+        assertEquals(0, openGattServers.size)
+
+        pairFromScreen(screen)
+        assertEquals(1, openGattServers.size)
+        iPhone.acceptPairing()
+        assertTrue("$state", state is ConnectionState.Connected)
+    }
+
+    @Test
+    fun `leaving the pairing screen without an iPhone closes the GattServer`() {
+        val screen = screenWithoutPairing()
+        screen.pairWithoutApp()
+        idle()
+        assertEquals(1, openGattServers.size)
+        screen.stopScan()
+        idle()
+        assertEquals(0, openGattServers.size)
+    }
+
+    /** 背景廣播會忽略沒配對過的 iPhone。它和配對畫面同時開著時，新的 iPhone 可能被背景那邊接走。 */
+    @Test
+    fun `the pairing screen pauses waiting for the other iPhone`() {
+        linkInWithoutApp()
+        iPhone.acceptPairing()
+        iPhone.dropLink()
+        idle()
+        assertEquals(1, openGattServers.size)
+
+        val screen = MainViewModel(app)
+        screen.pairWithoutApp()
+        idle()
+        assertEquals(1, openGattServers.size)
+        assertEquals(1, iPhone.advertisements)
+
+        screen.stopScan()
+        idle()
+        assertEquals("waits for the paired iPhone again", 1, iPhone.advertisements)
+        assertEquals(1, openGattServers.size)
+    }
+
+    // endregion
+
+    // region 連線
 
     @Test
     fun `opening the app while connected does not start advertising`() {

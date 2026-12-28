@@ -69,3 +69,5 @@
 34. **`createBond()` picks the transport from the address type**: `getRemoteDevice()` and `BluetoothGattServerCallback` always hand out `ADDRESS_TYPE_PUBLIC`, so an unbonded iPhone (random address) was paired over BR/EDR on Xiaomi Watch 5: connecting works, then the bond fails after 5.12 s (page timeout) and iOS never asks. Use `getRemoteLeDevice(address, ADDRESS_TYPE_RANDOM)` (`withAddressType`). In AOSP 16 that takes the `create_bond_le` path. `createBond(int)` is a system API: not used.
 
 35. **Remember the bonded device, not the one we connected to**: the connection uses a rotating address. `targetDevice` switches to the device in `BOND_BONDED`, and that address is saved. The bonded list is empty while Bluetooth is off, so only then trust the saved address alone.
+
+36. **One GATT server per process** (`AncsApplication.advertiser`): every open server gets every incoming link and keeps it alive. Close it when pairing fails, but not between the iPhone linking in and `ACTION_CONNECT`. Inside `callbackFlow`, a bare `close()` closes the flow, not the server.

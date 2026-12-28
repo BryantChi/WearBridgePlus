@@ -14,6 +14,9 @@ import android.os.ParcelUuid
 import android.util.Log
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 
 /**
@@ -21,9 +24,12 @@ import kotlinx.coroutines.flow.callbackFlow
  * the pairing flow Apple specifies for accessories. The watch then shows up in the
  * iPhone's Settings → Bluetooth list; tapping it makes the iPhone connect to the watch.
  *
- * The GATT server only exists to hold the iPhone's incoming link and report it. It stays
- * open after advertising stops so the link survives until AncsService attaches its GATT
- * client; call [close] when the pairing screen goes away.
+ * The GATT server only exists to hold the iPhone's incoming link and report it. Once an iPhone
+ * linked in, it stays open after advertising stops so the link survives until AncsService
+ * attaches its GATT client.
+ *
+ * 配對畫面與背景服務共用一個（見 [com.wearos.ancsbridge.AncsApplication.advertiser]）：各開各的 GattServer 時，
+ * iPhone 連入會同時通知每一個，配對失敗後也會留在沒關掉的那個連線上，重試時就等不到它。
  */
 @SuppressLint("MissingPermission")
 class AncsAdvertiser(private val context: Context) {
@@ -36,6 +42,15 @@ class AncsAdvertiser(private val context: Context) {
         context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
 
     private var gattServer: BluetoothGattServer? = null
+
+    private val _isPairing = MutableStateFlow(false)
+
+    /** 配對畫面正在等 iPhone 連入。從 iPhone 連入到服務接手（[handOver]）之前也算。 */
+    val isPairing: StateFlow<Boolean> = _isPairing.asStateFlow()
+
+    fun handOver() {
+        _isPairing.value = false
+    }
 
     /** The name the iPhone will list the watch under. */
     val advertisedName: String get() = bluetoothManager.adapter?.name ?: "this watch"
@@ -51,15 +66,19 @@ class AncsAdvertiser(private val context: Context) {
             return@callbackFlow
         }
 
+        if (!background) _isPairing.value = true
         gattServer?.close()
-        gattServer = bluetoothManager.openGattServer(context, object : BluetoothGattServerCallback() {
+        var linkedIn = false
+        val server = bluetoothManager.openGattServer(context, object : BluetoothGattServerCallback() {
             override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
                 Log.i(TAG, "Incoming link status=$status newState=$newState")
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    linkedIn = true
                     trySend(device)
                 }
             }
         })
+        gattServer = server
 
         val callback = object : AdvertiseCallback() {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
@@ -98,9 +117,14 @@ class AncsAdvertiser(private val context: Context) {
         awaitClose {
             Log.d(TAG, "Stopping advertising")
             advertiser.stopAdvertising(callback)
+            if (!linkedIn) {
+                if (!background) handOver()
+                if (gattServer === server) this@AncsAdvertiser.close() // 只寫 close() 會變成關閉這個 Flow
+            }
         }
     }
 
+    /** 放掉連入的 iPhone。 */
     fun close() {
         gattServer?.close()
         gattServer = null

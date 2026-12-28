@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import com.wearos.ancsbridge.ancs.AncsService
+import com.wearos.ancsbridge.ble.AncsAdvertiser
 import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.ble.BleConnectionManager
 import com.wearos.ancsbridge.diagnostics.Diagnostics
@@ -43,6 +44,8 @@ open class AncsApplication : Application() {
     /** 健康資料庫的讀寫一次只跑一件，寫入順序才不會顛倒。 */
     @OptIn(ExperimentalCoroutinesApi::class)
     val healthDispatcher = Dispatchers.IO.limitedParallelism(1)
+
+    val advertiser by lazy { AncsAdvertiser(this) }
 
     val healthProvider: HealthProvider by lazy { createHealthProvider() }
     val healthDatabase by lazy { HealthDatabase(this) }

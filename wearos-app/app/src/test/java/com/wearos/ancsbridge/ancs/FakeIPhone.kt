@@ -5,13 +5,19 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothGattServer
+import android.bluetooth.BluetoothGattServerCallback
 import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothManager
+import android.content.Context
 import android.content.Intent
 import android.os.Looper
 import com.wearos.ancsbridge.ble.AncsConstants
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowBluetoothGatt
+import org.robolectric.shadows.ShadowBluetoothManager
 import java.time.Duration
 import java.util.UUID
 
@@ -56,6 +62,7 @@ class FakeIPhone(private val app: Application) {
     val link: ShadowBluetoothGatt get() = shadowOf(gatt)
 
     init {
+        gattServers.clear()
         listOf(paired, overLe, overClassic).forEach {
             shadowOf(it).setName("iPhone")
             shadowOf(it).setGattConnectionInterceptor { gatt -> offerServices(shadowOf(gatt)) }
@@ -104,6 +111,12 @@ class FakeIPhone(private val app: Application) {
         shadowOf(removed).setBondState(BluetoothDevice.BOND_NONE)
         shadowOf(adapter).setBondedDevices(emptySet())
         reportBond(removed, BluetoothDevice.BOND_NONE, previous = BluetoothDevice.BOND_BONDED)
+    }
+
+    /** iPhone 主動連到手錶。系統只告訴 App 位址，沒有標明類型。 */
+    fun linkIn() {
+        shadowOf(openGattServers.last()).notifyConnection(adapter.getRemoteDevice(device.address))
+        idle()
     }
 
     private fun reportBond(device: BluetoothDevice, state: Int, previous: Int = BluetoothDevice.BOND_BONDING) {
@@ -204,6 +217,21 @@ class FakeIPhone(private val app: Application) {
             characteristics.forEach(::addCharacteristic)
         }
 }
+
+/** 記下 App 開過的 GattServer，才能檢查有沒有忘記關。 */
+@Implements(BluetoothManager::class)
+class TrackingBluetoothManager : ShadowBluetoothManager() {
+    @Implementation
+    public override fun openGattServer(
+        context: Context,
+        callback: BluetoothGattServerCallback,
+        transport: Int,
+        eattSupport: Boolean
+    ): BluetoothGattServer = super.openGattServer(context, callback, transport, eattSupport).also { gattServers += it }
+}
+
+private val gattServers = mutableListOf<BluetoothGattServer>()
+internal val openGattServers get() = gattServers.filterNot { shadowOf(it).isClosed }
 
 internal fun idle() = shadowOf(Looper.getMainLooper()).idle()
 internal fun idleFor(duration: Duration) = shadowOf(Looper.getMainLooper()).idleFor(duration)
