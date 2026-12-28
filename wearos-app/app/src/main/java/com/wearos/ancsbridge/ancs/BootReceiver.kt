@@ -9,7 +9,7 @@ import android.util.Log
 import com.wearos.ancsbridge.ble.BleConnectionManager
 
 /**
- * Restarts AncsService after device boot if an iPhone has been paired before.
+ * Restarts AncsService after device boot or an app update if an iPhone has been paired before.
  */
 class BootReceiver : BroadcastReceiver() {
 
@@ -22,18 +22,22 @@ class BootReceiver : BroadcastReceiver() {
          */
         internal fun shouldStart(canConnect: Boolean, hasKnownIPhone: () -> Boolean): Boolean =
             canConnect && hasKnownIPhone()
+
+        /** 更新 App 時系統會關閉服務，跟重新開機一樣要自己恢復，否則會悄悄停止收通知。 */
+        internal fun isRestart(action: String?): Boolean =
+            action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        if (!isRestart(intent.action)) return
 
         val canConnect = context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
             PackageManager.PERMISSION_GRANTED
         if (!shouldStart(canConnect) { BleConnectionManager.hasKnownIPhone(context) }) {
-            Log.i(TAG, "Boot completed: no permission or no known iPhone, not starting")
+            Log.i(TAG, "No permission or no known iPhone, not starting")
             return
         }
-        Log.i(TAG, "Boot completed, starting AncsService")
+        Log.i(TAG, "Restarting AncsService")
         context.startForegroundService(
             Intent(context, AncsService::class.java).setAction(AncsService.ACTION_RECONNECT)
         )
