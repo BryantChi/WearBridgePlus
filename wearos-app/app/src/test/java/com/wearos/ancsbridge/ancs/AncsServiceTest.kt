@@ -8,6 +8,7 @@ import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.model.ConnectionState
+import com.wearos.ancsbridge.notification.AppRule
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -24,6 +25,7 @@ import org.robolectric.shadows.ShadowToast
 import java.time.Duration
 
 private const val LINE = "jp.naver.line"
+private const val WHATSAPP = "net.whatsapp.WhatsApp"
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -151,6 +153,32 @@ class AncsServiceTest {
         iPhone.remove(uid = 1, category = AncsConstants.CATEGORY_ACTIVE_CALL)
         iPhone.answerAppName("com.apple.mobilephone", "電話")
         assertNull(shown(1))
+    }
+
+    // endregion
+
+    // region App 規則與來電
+
+    private fun whatsAppCall(uid: Int) {
+        iPhone.notify(uid, flags = AncsConstants.EVENT_FLAG_POSITIVE_ACTION)
+        iPhone.answer(uid, WHATSAPP, "小明", "Incoming voice call", actions = listOf("Answer"))
+        iPhone.answerAppName(WHATSAPP, "WhatsApp")
+    }
+
+    @Test
+    fun `a call from an app rings`() {
+        connect()
+        whatsAppCall(uid = 1)
+        assertNotNull(ringing)
+    }
+
+    @Test
+    fun `a call from an app set to Quiet is listed instead of ringing`() {
+        app.notificationSettings.setRule(WHATSAPP, AppRule.QUIET)
+        connect()
+        whatsAppCall(uid = 1)
+        assertNull(ringing)
+        assertEquals(AncsApplication.CHANNEL_QUIET, shown(1)?.channelId)
     }
 
     // endregion

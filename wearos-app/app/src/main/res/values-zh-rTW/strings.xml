@@ -66,6 +66,7 @@
     <!-- 通知 -->
     <string name="action_expired">這則通知已失效，請改用 iPhone 操作。</string>
     <string name="action_failed">沒有送出，請檢查與 iPhone 的連線。</string>
+    <string name="new_notification">新通知</string>
 
     <!-- 通知頻道 -->
     <string name="channel_service">連線服務</string>
@@ -84,6 +85,8 @@
     <string name="channel_media_desc">iPhone 正在播放的音樂</string>
     <string name="channel_other">其他</string>
     <string name="channel_other_desc">其他通知</string>
+    <string name="channel_quiet">靜音通知</string>
+    <string name="channel_quiet_desc">設為靜音的 App，以及靜音時段內的通知</string>
 
     <!-- 音樂 -->
     <string name="media_like">喜歡</string>
@@ -91,7 +94,41 @@
     <string name="media_save">儲存</string>
 
     <!-- 設定 -->
+    <string name="settings_notifications">通知</string>
+    <string name="settings_apps">App 過濾</string>
+    <string name="settings_quiet_hours">靜音時段</string>
+    <string name="settings_history">最近的通知</string>
     <string name="settings_about">關於</string>
+    <string name="privacy_title">顯示內容</string>
+    <string name="privacy_show_all">全部顯示</string>
+    <string name="privacy_hide_codes">隱藏驗證碼</string>
+    <string name="privacy_hide_content">只顯示 App 名稱</string>
+    <string name="privacy_calls_note">來電畫面一律會顯示來電者。</string>
+    <string name="vibration_title">震動</string>
+    <string name="vibration_system">手錶預設</string>
+    <string name="vibration_short">短</string>
+    <string name="vibration_long">長</string>
+    <string name="vibration_double">兩下</string>
+    <string name="follow_silence">跟隨 iPhone 靜音</string>
+    <string name="follow_silence_desc">iPhone 標示為靜音的通知不提醒</string>
+    <string name="keep_history">保留最近通知</string>
+    <string name="keep_history_desc">最多 50 則，只放在記憶體，重新開機就會消失</string>
+    <string name="block_new_apps">只允許選取的 App</string>
+    <string name="block_new_apps_desc">沒設定過的 App 不顯示</string>
+    <string name="apps_empty">App 傳來第一則通知後，就會列在這裡。</string>
+    <string name="rule_normal">正常提醒</string>
+    <string name="rule_priority">一律提醒</string>
+    <string name="rule_priority_desc">靜音時段也會提醒</string>
+    <string name="rule_quiet">靜音</string>
+    <string name="rule_quiet_desc">放進列表，不震動</string>
+    <string name="rule_blocked">不顯示</string>
+    <string name="quiet_hours_enable">啟用靜音時段</string>
+    <string name="quiet_hours_start">開始</string>
+    <string name="quiet_hours_end">結束</string>
+    <string name="quiet_hours_calls">允許來電</string>
+    <string name="history_empty">還沒有通知。</string>
+    <string name="history_off">請先到「通知」開啟「保留最近通知」。</string>
+    <string name="history_clear">清除列表</string>
 
     <!-- 關於 -->
     <string name="about_version">版本 %1$s</string>

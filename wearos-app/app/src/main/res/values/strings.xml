@@ -68,6 +68,7 @@
     <!-- 通知 -->
     <string name="action_expired">This notification is out of date. Use your iPhone instead.</string>
     <string name="action_failed">Not sent. Check the connection to your iPhone.</string>
+    <string name="new_notification">New notification</string>
 
     <!-- 通知頻道 -->
     <string name="channel_service">Connection</string>
@@ -86,6 +87,8 @@
     <string name="channel_media_desc">Music playing on iPhone</string>
     <string name="channel_other">Other</string>
     <string name="channel_other_desc">Other notifications</string>
+    <string name="channel_quiet">Quiet</string>
+    <string name="channel_quiet_desc">Apps set to quiet, and notifications during quiet hours</string>
 
     <!-- 音樂 -->
     <string name="media_like">Like</string>
@@ -93,7 +96,41 @@
     <string name="media_save">Save</string>
 
     <!-- 設定 -->
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_apps">Apps</string>
+    <string name="settings_quiet_hours">Quiet hours</string>
+    <string name="settings_history">Recent notifications</string>
     <string name="settings_about">About</string>
+    <string name="privacy_title">On-screen content</string>
+    <string name="privacy_show_all">Show everything</string>
+    <string name="privacy_hide_codes">Hide verification codes</string>
+    <string name="privacy_hide_content">App name only</string>
+    <string name="privacy_calls_note">The call screen always shows who is calling.</string>
+    <string name="vibration_title">Vibration</string>
+    <string name="vibration_system">Watch default</string>
+    <string name="vibration_short">Short</string>
+    <string name="vibration_long">Long</string>
+    <string name="vibration_double">Double</string>
+    <string name="follow_silence">Follow iPhone silence</string>
+    <string name="follow_silence_desc">No alert for notifications the iPhone marks as silent</string>
+    <string name="keep_history">Keep recent list</string>
+    <string name="keep_history_desc">Up to 50, in memory only. Gone after a restart.</string>
+    <string name="block_new_apps">Chosen apps only</string>
+    <string name="block_new_apps_desc">Hide apps you have not set up</string>
+    <string name="apps_empty">Apps appear here after their first notification.</string>
+    <string name="rule_normal">Normal</string>
+    <string name="rule_priority">Always alert</string>
+    <string name="rule_priority_desc">Even during quiet hours</string>
+    <string name="rule_quiet">Quiet</string>
+    <string name="rule_quiet_desc">In the list, no vibration</string>
+    <string name="rule_blocked">Blocked</string>
+    <string name="quiet_hours_enable">Use quiet hours</string>
+    <string name="quiet_hours_start">Start</string>
+    <string name="quiet_hours_end">End</string>
+    <string name="quiet_hours_calls">Allow calls</string>
+    <string name="history_empty">No notifications yet.</string>
+    <string name="history_off">Turn on “Keep recent list” under Notifications.</string>
+    <string name="history_clear">Clear list</string>
 
     <!-- 關於 -->
     <string name="about_version">Version %1$s</string>

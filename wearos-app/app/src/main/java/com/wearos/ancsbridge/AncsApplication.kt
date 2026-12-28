@@ -6,8 +6,18 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.res.Configuration
 import com.wearos.ancsbridge.ble.AncsConstants
+import com.wearos.ancsbridge.notification.NotificationHistory
+import com.wearos.ancsbridge.notification.NotificationSettings
+import com.wearos.ancsbridge.notification.NotificationSettingsStore
+import com.wearos.ancsbridge.notification.VibrationStyle
 
+/** 整個 App 共用的狀態放在這裡，服務與畫面看到的才會是同一份。 */
 class AncsApplication : Application() {
+
+    val notificationSettings by lazy {
+        NotificationSettingsStore(getSharedPreferences(NotificationSettingsStore.PREFS_NAME, MODE_PRIVATE))
+    }
+    val history = NotificationHistory()
 
     override fun onCreate() {
         super.onCreate()
@@ -18,6 +28,18 @@ class AncsApplication : Application() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         createNotificationChannels()
+    }
+
+    fun setVibration(style: VibrationStyle) {
+        notificationSettings.update { it.copy(vibration = style) }
+        createNotificationChannels()
+    }
+
+    fun changeNotificationSettings(changed: NotificationSettings) {
+        // 隱藏得比原本多時，已經以完整內容記下的通知也要清掉，不能還留在「最近的通知」裡
+        val hidesMore = changed.privacy > notificationSettings.settings.value.privacy
+        notificationSettings.update { changed }
+        if (hidesMore || !changed.keepHistory) history.clear()
     }
 
     private fun createNotificationChannels() {
@@ -54,10 +76,15 @@ class AncsApplication : Application() {
         manager.createNotificationChannel(
             channel(CHANNEL_MEDIA, R.string.channel_media, R.string.channel_media_desc, low)
         )
+        manager.createNotificationChannel(
+            channel(CHANNEL_QUIET, R.string.channel_quiet, R.string.channel_quiet_desc, low)
+        )
 
         // Channels use system defaults for vibration and sound — this ensures
         // the app respects the user's watch-level vibration/sound settings and
-        // gets proper heads-up/overlay display. No manual overrides.
+        // gets proper heads-up/overlay display.
+        // 只有使用者選了自訂震動時才指定節奏。頻道建立後震動就不能改，所以每種節奏用不同的頻道 ID。
+        val selected = notificationSettings.settings.value.vibration
         val alerting = listOf(
             Triple(CHANNEL_MESSAGES, R.string.channel_messages, R.string.channel_messages_desc),
             Triple(CHANNEL_EMAIL, R.string.channel_email, R.string.channel_email_desc),
@@ -65,10 +92,17 @@ class AncsApplication : Application() {
             Triple(CHANNEL_SCHEDULE, R.string.channel_schedule, R.string.channel_schedule_desc),
             Triple(CHANNEL_OTHER, R.string.channel_other, R.string.channel_other_desc)
         )
-        for ((id, name, description) in alerting) {
+        for ((base, name, description) in alerting) {
+            VibrationStyle.entries.filter { it != selected }.forEach { other ->
+                manager.deleteNotificationChannel(alertChannelId(base, other))
+            }
             manager.createNotificationChannel(
-                channel(id, name, description, high).apply {
-                    if (id == CHANNEL_SCHEDULE) setBypassDnd(true)
+                channel(alertChannelId(base, selected), name, description, high).apply {
+                    if (base == CHANNEL_SCHEDULE) setBypassDnd(true)
+                    selected.pattern?.let {
+                        enableVibration(true)
+                        vibrationPattern = it
+                    }
                 }
             )
         }
@@ -86,6 +120,10 @@ class AncsApplication : Application() {
         const val CHANNEL_SCHEDULE = "ancs_schedule_$CHANNEL_VERSION"
         const val CHANNEL_OTHER = "ancs_other_$CHANNEL_VERSION"
         const val CHANNEL_MEDIA = "ancs_media_$CHANNEL_VERSION"
+        const val CHANNEL_QUIET = "ancs_quiet_$CHANNEL_VERSION"
+
+        fun alertChannelId(base: String, vibration: VibrationStyle): String =
+            if (vibration == VibrationStyle.SYSTEM) base else "${base}_${vibration.name.lowercase()}"
 
         fun channelForCategory(categoryId: Int): String = when (categoryId) {
             AncsConstants.CATEGORY_INCOMING_CALL -> CHANNEL_INCOMING_CALL

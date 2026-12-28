@@ -30,6 +30,9 @@ import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.model.AncsEvent
 import com.wearos.ancsbridge.model.AncsNotification
 import com.wearos.ancsbridge.model.ConnectionState
+import com.wearos.ancsbridge.notification.Delivery
+import com.wearos.ancsbridge.notification.HistoryItem
+import com.wearos.ancsbridge.notification.planNotification
 import com.wearos.ancsbridge.ui.ActiveCallActivity
 import com.wearos.ancsbridge.ui.IncomingCallActivity
 import com.wearos.ancsbridge.ui.MainActivity
@@ -48,6 +51,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.LocalTime
 
 /**
  * Foreground service that manages the BLE connection to iPhone and ANCS notification pipeline.
@@ -103,6 +107,8 @@ class AncsService : Service() {
 
     private val requester = AncsRequester { data -> writeControlPointWithRetry(data) }
     private val redeliveryFilter = RedeliveryFilter()
+    private val app get() = application as AncsApplication
+    private val settings get() = app.notificationSettings.settings.value
 
     // Track active notification IDs in posting order (oldest first) for auto-cleanup
     private val activeNotificationIds = ArrayDeque<Int>()
@@ -433,6 +439,11 @@ class AncsService : Service() {
                     return
                 }
 
+                if (event.isIncomingCall && !settings.allowsCall(minuteOfDay())) {
+                    Log.i(TAG, "Quiet hours: not ringing for uid=${event.notificationUid}")
+                    return
+                }
+
                 if (event.isIncomingCall) {
                     // IMMEDIATELY show call screen — don't wait for attribute fetch.
                     // The NS payload already tells us it's a call. We'll update
@@ -556,6 +567,12 @@ class AncsService : Service() {
             return
         }
 
+        val delivery = settings.delivery(
+            notification.appIdentifier,
+            isSilentOnIPhone = notification.eventFlags and AncsConstants.EVENT_FLAG_SILENT != 0,
+            minuteOfDay = minuteOfDay()
+        )
+
         // Skip pre-existing notifications — they're already on the phone.
         if (isPreExisting) {
             Log.d(TAG, "Skipping pre-existing notification uid=${notification.uid}")
@@ -569,16 +586,19 @@ class AncsService : Service() {
             return
         }
 
-        val appLabel = resolveAppName(notification.appIdentifier) ?: notification.appIdentifier
+        val appName = resolveAppName(notification.appIdentifier)
         if (isStale(queued)) return
-
-        // Route alarm/timer apps to the schedule channel regardless of ANCS category
-        val alarmApps = setOf("com.apple.mobiletimer", "com.apple.reminders", "com.apple.mobilecal")
-        val channelId = if (notification.appIdentifier in alarmApps) {
-            AncsApplication.CHANNEL_SCHEDULE
-        } else {
-            AncsApplication.channelForCategory(notification.categoryId)
+        // 被過濾的 App 也要記下來，使用者才能在設定裡找到它並改回來
+        app.notificationSettings.recordApp(notification.appIdentifier, appName ?: notification.appIdentifier)
+        if (delivery == Delivery.DROP) {
+            Log.d(TAG, "Filtered out by app rule uid=${notification.uid}")
+            return
         }
+
+        val appLabel = appName ?: notification.appIdentifier
+        val plan = planNotification(
+            notification, settings, delivery, appLabel, hiddenText = getString(R.string.new_notification)
+        )
         val iconResId = AppIconMapper.getIconResId(notification.appIdentifier, notification.categoryId)
         val notifId = notificationIdForUid(notification.uid)
 
@@ -589,11 +609,11 @@ class AncsService : Service() {
         )
 
         // Layout: contentTitle = sender, contentText = message preview, subText = app name
-        val senderName = notification.title.ifEmpty { appLabel }
-        val messagePreview = notification.message.ifEmpty { notification.subtitle ?: "" }
+        val senderName = plan.title
+        val messagePreview = plan.text
         val notifTime = AncsSession.parseDate(notification.date) ?: System.currentTimeMillis()
 
-        val builder = NotificationCompat.Builder(this, channelId)
+        val builder = NotificationCompat.Builder(this, plan.channelId)
             .setSmallIcon(iconResId)
             .setContentTitle(senderName)
             .setContentText(messagePreview)
@@ -603,7 +623,9 @@ class AncsService : Service() {
             .setShowWhen(true)
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(
+                if (delivery == Delivery.QUIET) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH
+            )
             .setCategory(androidCategory(notification.categoryId))
             // Each notification gets a unique group key to prevent Android's auto-grouping.
             // Auto-grouping adds SILENT flag via GROUP_ALERT_SUMMARY which kills
@@ -622,7 +644,7 @@ class AncsService : Service() {
             builder.setStyle(
                 NotificationCompat.MessagingStyle(person)
                     // Without a conversation title, OnePlus's watch UI prints "null" in the header
-                    .setConversationTitle(appLabel)
+                    .setConversationTitle(plan.conversationTitle)
                     .addMessage(messagePreview, notifTime, person)
             )
         }
@@ -662,6 +684,10 @@ class AncsService : Service() {
         // An update (MODIFIED) re-posts the same ID: keep one entry per notification.
         activeNotificationIds.remove(notifId)
         activeNotificationIds.addLast(notifId)
+        app.history.record(
+            HistoryItem(notification.uid, appLabel, senderName, messagePreview, notifTime),
+            enabled = settings.keepHistory
+        )
     }
 
     private fun ringsAsCall(notification: AncsNotification): Boolean {
@@ -672,7 +698,7 @@ class AncsService : Service() {
             "net.whatsapp.WhatsApp", "net.whatsapp.WhatsAppSMB",
             "com.apple.mobilephone", "com.apple.facetime"
         )
-        return CallDetection.isIncomingCall(
+        val isIncomingCall = CallDetection.isIncomingCall(
             categoryId = notification.categoryId,
             appIdentifier = notification.appIdentifier,
             title = notification.title,
@@ -680,7 +706,17 @@ class AncsService : Service() {
             hasPositiveAction = notification.positiveActionLabel != null,
             callApps = callApps
         )
+        if (!isIncomingCall) return false
+        // category 1 的來電一收到就響鈴了，那時還不知道是哪個 App，所以不看 App 規則。
+        // 其他類別是讀到內容才認出是來電，跟著該 App 的設定；不響鈴的照一般通知處理。
+        return if (notification.categoryId == AncsConstants.CATEGORY_INCOMING_CALL) {
+            settings.allowsCall(minuteOfDay())
+        } else {
+            settings.ringsFor(notification.appIdentifier, minuteOfDay())
+        }
     }
+
+    private fun minuteOfDay(): Int = LocalTime.now().toSecondOfDay() / 60
 
     /**
      * Evict the oldest notifications to stay under the system limit.
