@@ -17,11 +17,6 @@ import java.nio.ByteOrder
  *   [0]    CommandID = 0x00
  *   [1-4]  NotificationUID (uint32 LE)
  *   [5+]   Attribute tuples: [AttrID(1)] [Length(2 LE)] [Data(Length bytes)]
- *
- * Response format for GetAppAttributes (Command 1):
- *   [0]    CommandID = 0x01
- *   [1+]   AppIdentifier (null-terminated UTF-8)
- *   [n+]   Attribute tuples: [AttrID(1)] [Length(2 LE)] [Data(Length bytes)]
  */
 class DataSourceAssembler {
 
@@ -87,9 +82,10 @@ class DataSourceAssembler {
      */
     fun onDataReceived(data: ByteArray): AncsNotification? {
         if (state == State.IDLE) {
-            // Unexpected data — start fresh header parse
-            state = State.READING_HEADER
-            headerParsed = false
+            // 沒有等待中的請求（例如已逾時才到的回應）。若照樣解析，會因為「預期欄位為空」
+            // 而立刻產生一則空白通知，所以直接丟棄。
+            Log.w(TAG, "Dropping ${data.size} bytes: no request pending")
+            return null
         }
 
         buffer.write(data)
@@ -110,22 +106,22 @@ class DataSourceAssembler {
             when (commandId) {
                 AncsConstants.COMMAND_GET_NOTIFICATION_ATTRIBUTES -> {
                     if (bytes.size < 5) return null // Need at least CommandID + UID
-                    notificationUid = readUInt32LE(bytes, 1)
+                    val responseUid = readUInt32LE(bytes, 1)
+                    if (responseUid != notificationUid) {
+                        // 前一筆請求遲到的回應：丟掉封包，但保留目前這筆請求繼續等
+                        Log.w(TAG, "Dropping response for uid=$responseUid while waiting for uid=$notificationUid")
+                        buffer.reset()
+                        return null
+                    }
                     offset = 5
                     headerParsed = true
                     state = State.READING_ATTRIBUTES
                 }
-                AncsConstants.COMMAND_GET_APP_ATTRIBUTES -> {
-                    // Read null-terminated app identifier
-                    val nullIndex = bytes.indexOf(0.toByte(), fromIndex = 1)
-                    if (nullIndex == -1) return null // Haven't received full app ID yet
-                    offset = nullIndex + 1
-                    headerParsed = true
-                    state = State.READING_ATTRIBUTES
-                }
                 else -> {
-                    Log.w(TAG, "Unknown command ID: $commandId")
-                    reset()
+                    // 不是這筆請求的回應（多半是上一筆的後半段）。不能 reset()，
+                    // 否則會連目前這筆請求的預期欄位一起清掉。
+                    Log.w(TAG, "Dropping packet with unexpected command ID: $commandId")
+                    buffer.reset()
                     return null
                 }
             }
@@ -162,8 +158,11 @@ class DataSourceAssembler {
 
             if (currentAttrBytesRead >= currentAttrLength) {
                 // Attribute complete
-                val value = currentAttrData.toString(Charsets.UTF_8.name())
-                attributes[currentAttrId] = value
+                val text = decodeUtf8Prefix(currentAttrData.toByteArray())
+                // 剛好等於上限代表 iPhone 只送了前段，標示出來才不會被當成完整訊息
+                val isCut = currentAttrId == AncsConstants.ATTR_MESSAGE &&
+                    currentAttrLength >= AncsConstants.MAX_MESSAGE_LENGTH
+                attributes[currentAttrId] = if (isCut) "$text…" else text
                 Log.d(TAG, "Attribute $currentAttrId complete ($currentAttrLength bytes)")
 
                 currentAttrId = -1
@@ -223,13 +222,6 @@ class DataSourceAssembler {
     private fun readUInt16LE(data: ByteArray, offset: Int): Int {
         return (data[offset].toInt() and 0xFF) or
                 ((data[offset + 1].toInt() and 0xFF) shl 8)
-    }
-
-    private fun ByteArray.indexOf(byte: Byte, fromIndex: Int = 0): Int {
-        for (i in fromIndex until size) {
-            if (this[i] == byte) return i
-        }
-        return -1
     }
 
     fun reset() {

@@ -125,4 +125,16 @@ class ControlPointWriterTest {
         assertEquals(0x02, data[3].toInt() and 0xFF)
         assertEquals(0x01, data[4].toInt() and 0xFF)
     }
+
+    @Test
+    fun `the message gets a larger limit than the other attributes`() {
+        // 中文一個字佔 3 bytes：255 bytes 只有 85 個字，LINE 長訊息會被切掉
+        val data = ControlPointWriter.buildGetNotificationAttributes(uid = 1)
+        fun limitAt(index: Int) = (data[index].toInt() and 0xFF) or ((data[index + 1].toInt() and 0xFF) shl 8)
+
+        assertEquals(AncsConstants.ATTR_TITLE, data[6].toInt())
+        assertEquals(255, limitAt(7))
+        assertEquals(AncsConstants.ATTR_MESSAGE, data[12].toInt())
+        assertEquals(1024, limitAt(13))
+    }
 }

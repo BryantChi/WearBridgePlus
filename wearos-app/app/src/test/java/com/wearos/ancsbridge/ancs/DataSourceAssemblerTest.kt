@@ -51,6 +51,17 @@ class DataSourceAssemblerTest {
     }
 
     @Test
+    fun `a message cut at the requested limit ends with an ellipsis`() {
+        fun messageOf(text: String): String {
+            assembler.expectNotificationAttributes(1, listOf(AncsConstants.ATTR_MESSAGE), 0, 0)
+            return assembler.onDataReceived(buildResponse(0, 1, listOf(3 to text)))!!.message
+        }
+        val limit = AncsConstants.MAX_MESSAGE_LENGTH
+        assertEquals("a".repeat(limit) + "…", messageOf("a".repeat(limit)))
+        assertEquals("a".repeat(limit - 1), messageOf("a".repeat(limit - 1)))
+    }
+
+    @Test
     fun `parse multi-fragment response`() {
         val requestedAttrs = listOf(
             AncsConstants.ATTR_APP_IDENTIFIER,
@@ -210,6 +221,61 @@ class DataSourceAssemblerTest {
         val notification = assembler.onDataReceived(response)
         assertNotNull(notification)
         assertEquals(2L, notification!!.uid)
+    }
+
+    @Test
+    fun `data without a pending request produces no notification`() {
+        // 前一筆請求逾時後才到的回應：沒有對應的請求，不能憑空生出一則空白通知
+        val late = buildResponse(0, 9, listOf(0 to "jp.naver.line", 1 to "小明"))
+
+        assertNull(assembler.onDataReceived(late))
+    }
+
+    @Test
+    fun `late response of another uid is not attributed to the current request`() {
+        val attrs = listOf(AncsConstants.ATTR_APP_IDENTIFIER, AncsConstants.ATTR_TITLE)
+        assembler.expectNotificationAttributes(uid = 2, requestedAttributes = attrs, category = 4, flags = 0)
+
+        assertNull(assembler.onDataReceived(buildResponse(0, 1, listOf(0 to "old.app", 1 to "舊訊息"))))
+
+        // 遲到的封包丟掉之後，目前這筆請求仍然要能正常完成
+        val n = assembler.onDataReceived(buildResponse(0, 2, listOf(0 to "jp.naver.line", 1 to "小明")))
+        assertNotNull(n)
+        assertEquals(2L, n!!.uid)
+        assertEquals("小明", n.title)
+        assertEquals(4, n.categoryId)
+    }
+
+    @Test
+    fun `leftover fragment with an unknown command does not cancel the current request`() {
+        val attrs = listOf(AncsConstants.ATTR_APP_IDENTIFIER, AncsConstants.ATTR_TITLE)
+        assembler.expectNotificationAttributes(uid = 2, requestedAttributes = attrs, category = 0, flags = 0)
+
+        // 前一筆回應的後半段：第一個位元組是文字內容，不是 CommandID
+        assertNull(assembler.onDataReceived("剩下的內文".toByteArray(Charsets.UTF_8)))
+
+        val n = assembler.onDataReceived(buildResponse(0, 2, listOf(0 to "jp.naver.line", 1 to "小明")))
+        assertNotNull(n)
+        assertEquals("小明", n!!.title)
+    }
+
+    @Test
+    fun `message cut in the middle of a Chinese character has no replacement character`() {
+        val attrs = listOf(AncsConstants.ATTR_APP_IDENTIFIER, AncsConstants.ATTR_MESSAGE)
+        // 中文字佔 3 bytes、Emoji 佔 4 bytes；長度上限以 byte 計算，可能切在字的中間
+        for ((text, cut, expected) in listOf(
+            Triple("你好嗎", 7, "你好"),
+            Triple("你好嗎", 8, "你好"),
+            Triple("你好嗎", 9, "你好嗎"),
+            Triple("好😀", 6, "好"),
+            Triple("ok", 2, "ok")
+        )) {
+            assembler.expectNotificationAttributes(uid = 3, requestedAttributes = attrs, category = 0, flags = 0)
+            val header = buildResponse(0, 3, listOf(0 to "jp.naver.line"))
+            val body = text.toByteArray(Charsets.UTF_8).copyOf(cut)
+            val n = assembler.onDataReceived(header + byteArrayOf(3, cut.toByte(), 0) + body)
+            assertEquals("$text cut at $cut", expected, n!!.message)
+        }
     }
 
     // Helper to build a raw ANCS Data Source response

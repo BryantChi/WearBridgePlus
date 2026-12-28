@@ -97,6 +97,9 @@ object AncsConstants {
     // Default max length for variable-length attributes
     const val DEFAULT_MAX_ATTRIBUTE_LENGTH = 255
 
+    // 以 bytes 計算。中文一個字佔 3 bytes，255 bytes 只有 85 個字，長訊息會被切掉
+    const val MAX_MESSAGE_LENGTH = 1024
+
     // ANCS Error Codes (returned via ATT error response)
     const val ERROR_UNKNOWN_COMMAND = 0xA0
     const val ERROR_INVALID_COMMAND = 0xA1
