@@ -34,7 +34,7 @@
     <!-- 配對 -->
     <string name="pair_new_device">配對新裝置</string>
     <string name="pair_instructions">在 iPhone 開啟 WearBridge，或不裝 App，直接從 iPhone「設定 → 藍牙」配對</string>
-    <string name="accept_pairing">請在 iPhone 上同意配對。手錶若也詢問，請一併同意。</string>
+    <string name="accept_pairing">請在 iPhone 上同意配對，並允許顯示通知。手錶若也詢問，請一併同意。</string>
     <string name="start_scanning">開始搜尋</string>
     <string name="stop_scanning">停止搜尋</string>
     <string name="pair_without_app">不裝 App 直接配對</string>
@@ -42,8 +42,8 @@
     <string name="scan_not_found">找不到 WearBridge。\n請在 iPhone 上開啟 App。</string>
     <string name="scan_found">找到 iPhone，連線中…</string>
     <string name="scan_error">藍牙搜尋失敗：%1$s</string>
-    <string name="advertise_instructions">在 iPhone：設定 →\n藍牙 → 點選\n「%1$s」</string>
-    <string name="advertise_timeout">iPhone 沒有連線，請再試一次。如果已經在 iPhone 點選過手錶，請先到手錶設定把藍牙關閉再開啟。</string>
+    <string name="advertise_instructions">在 iPhone「設定 → 藍牙」\n最下面的「其他裝置」\n點「%1$s」</string>
+    <string name="advertise_timeout">iPhone 沒有連線。請直接操作 iPhone 再試一次，螢幕要亮著（用「iPhone 鏡像」時找不到手錶）。如果已經在 iPhone 點選過手錶，請先到手錶設定把藍牙關閉再開啟。</string>
     <string name="advertise_connected">iPhone 已連線！\n請在 iPhone 上\n同意配對要求。</string>
     <string name="advertise_error">無法開始配對：%1$s</string>
     <string name="advertise_permission">不裝 App 直接配對\n需要「鄰近裝置」權限。</string>

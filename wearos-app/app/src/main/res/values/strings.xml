@@ -35,7 +35,7 @@
     <!-- 配對 -->
     <string name="pair_new_device">Pair New Device</string>
     <string name="pair_instructions">Open the WearBridge app on your iPhone, or pair without it from iPhone Settings → Bluetooth</string>
-    <string name="accept_pairing">Accept the pairing on your iPhone. If the watch asks too, accept it there as well.</string>
+    <string name="accept_pairing">Accept the pairing on your iPhone and allow notifications. If the watch asks too, accept it there as well.</string>
     <string name="start_scanning">Start Scanning</string>
     <string name="stop_scanning">Stop Scanning</string>
     <string name="pair_without_app">Pair Without App</string>
@@ -43,8 +43,8 @@
     <string name="scan_not_found">WearBridge app not found.\nOpen it on your iPhone.</string>
     <string name="scan_found">Found iPhone! Connecting…</string>
     <string name="scan_error">Bluetooth search failed: %1$s</string>
-    <string name="advertise_instructions">On iPhone: Settings →\nBluetooth → tap\n“%1$s”</string>
-    <string name="advertise_timeout">iPhone didn\'t connect. Tap Pair Without App to try again. If you already tapped this watch on your iPhone, turn the watch\'s Bluetooth off and on first.</string>
+    <string name="advertise_instructions">On iPhone: Settings →\nBluetooth →\nOther Devices →\n“%1$s”</string>
+    <string name="advertise_timeout">iPhone didn\'t connect. Tap Pair Without App to try again, using the iPhone itself with its screen on (iPhone Mirroring cannot find the watch). If you already tapped this watch on your iPhone, turn the watch\'s Bluetooth off and on first.</string>
     <string name="advertise_connected">iPhone connected!\nAccept the pairing\nrequest on it.</string>
     <string name="advertise_error">Could not start pairing: %1$s</string>
     <string name="advertise_permission">Nearby devices permission is needed\nfor pairing without the app.</string>

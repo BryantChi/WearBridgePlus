@@ -108,32 +108,109 @@ class ReconnectTest {
         assertWaiting()
     }
 
-    /** 背景可能要試很久，畫面不能一直在「正在連線」和「尚未連上」之間跳動。 */
+    /** 背景在試的時候，畫面不能一直在「正在連線」和「尚未連上」之間跳動。 */
     @Test
     fun `the background keeps trying without changing the screen`() {
         restartWithoutIPhone()
         val attempts = iPhone.connectionAttempts
-        repeat(1800) {
+        while (iPhone.connectionAttempts < attempts + 3) {
             idleFor(Duration.ofSeconds(1))
             assertWaiting()
             assertTrue("${iPhone.openLinks} links left open", iPhone.openLinks <= 1)
         }
-        assertTrue("${iPhone.connectionAttempts - attempts} attempts", iPhone.connectionAttempts >= attempts + 5)
         iPhone.accept()
         assertConnected()
     }
 
-    /** 離開一整天再回來，也要在合理時間內連上，同時不能一直嘗試而耗電。 */
+    /**
+     * 小米 Watch 5 實測：連續約 6 次沒有回應後，手錶的藍牙會卡住，要重新開機才會恢復。
+     * iPhone 離開一整天時不能一直去連，只留下廣播；iPhone 回來會自己連進來。
+     */
     @Test
-    fun `the background never gives up but tries rarely`() {
+    fun `an iPhone that stays away is only waited for`() {
+        iPhone.onXiaomi()
+        restartWithoutIPhone()
+        idleFor(Duration.ofHours(24))
+        assertTrue("${iPhone.connectionAttempts} attempts", iPhone.connectionAttempts <= 4)
+        assertEquals(0, iPhone.openLinks)
+        assertEquals(1, iPhone.advertisements)
+        iPhone.linkIn()
+        iPhone.accept()
+        assertConnected()
+    }
+
+    /** 其他手錶不會卡住，而且不一定會等到 iPhone 自己連進來，所以要一直試，只是間隔拉長。 */
+    @Test
+    fun `other watches never give up but try rarely`() {
         restartWithoutIPhone()
         idleFor(Duration.ofHours(24))
         val attempts = iPhone.connectionAttempts
         idleFor(Duration.ofHours(1))
         val perHour = iPhone.connectionAttempts - attempts
         assertTrue("$perHour attempts per hour", perHour in 4..10)
+        assertEquals(1, iPhone.openLinks)
         iPhone.accept()
         assertConnected()
+    }
+
+    /** 每次有陌生裝置連進來都去找 iPhone 的話，小米 Watch 5 的藍牙遲早會卡住。使用者按「重新連線」時才再試。 */
+    @Test
+    fun `a stranger who keeps linking in cannot wear out the watch`() {
+        iPhone.onXiaomi()
+        restartWithoutIPhone()
+        idleFor(Duration.ofMinutes(5))
+        val attempts = iPhone.connectionAttempts
+        repeat(24 * 6) {
+            iPhone.linkIn(iPhone.stranger)
+            idleFor(Duration.ofMinutes(10))
+        }
+        assertTrue("${iPhone.connectionAttempts - attempts} attempts", iPhone.connectionAttempts - attempts in 1..5)
+        assertEquals(0, iPhone.openLinks)
+
+        tapReconnect()
+        iPhone.accept()
+        assertConnected()
+    }
+
+    /** 連上過就重新計算，否則用了幾天以後，手錶就不會再主動去連。 */
+    @Test
+    fun `the watch calls again after the iPhone was back for a while`() {
+        iPhone.onXiaomi()
+        restartWithoutIPhone()
+        idleFor(Duration.ofHours(24))
+        iPhone.linkIn()
+        iPhone.accept()
+        idleFor(Duration.ofMinutes(5))
+        iPhone.dropLink()
+        val attempts = iPhone.connectionAttempts
+        idleFor(Duration.ofSeconds(15))
+        assertEquals(attempts + 1, iPhone.connectionAttempts)
+    }
+
+    /** 使用者按「重新連線」多半是 iPhone 剛回到旁邊，差幾秒沒接上時，不能又等 15 分鐘。 */
+    @Test
+    fun `after tapping Reconnect the watch soon tries again`() {
+        restartWithoutIPhone()
+        idleFor(Duration.ofHours(24))
+        tapReconnect()
+        idleFor(Duration.ofSeconds(16))
+        assertWaiting()
+        val attempts = iPhone.connectionAttempts
+        idleFor(Duration.ofSeconds(15))
+        assertEquals(attempts + 1, iPhone.connectionAttempts)
+    }
+
+    /** 剛接通就斷線、正要重試的那半秒內，背景嘗試不能插進來，否則會永遠停在「正在連線」。 */
+    @Test
+    fun `a background attempt does not get in the way of a retry`() {
+        restartWithoutIPhone()
+        val attempts = iPhone.connectionAttempts
+        idleFor(Duration.ofMillis(4800)) // 背景的第一次嘗試在開始等待的 10 秒後
+        assertEquals(attempts, iPhone.connectionAttempts)
+        iPhone.linkIn()
+        iPhone.dropsRightAway()
+        idleFor(Duration.ofMinutes(1))
+        assertWaiting()
     }
 
     /** iPhone 接受連線後馬上又斷開。每次都立刻再連的話，會一直耗電。 */
@@ -223,17 +300,120 @@ class ReconnectTest {
         assertEquals(1, iPhone.openLinks)
     }
 
-    /** 系統不會說固定位址是哪一種，猜錯就永遠找不到 iPhone，所以兩種都要試。 */
+    /** 1.0.6 實機失敗的原因之一：系統給的隨機位址標成公用位址，照著去連每次都沒有回應。 */
     @Test
-    fun `both kinds of fixed address are tried`() {
-        iPhone.pairedUnderRandomFixedAddress()
-        restartWithoutIPhone()
-        idleFor(Duration.ofMinutes(5))
-        val tried = iPhone.addressTypesTried
-        assertEquals("the likelier one first", BluetoothDevice.ADDRESS_TYPE_RANDOM, tried.first())
-        assertTrue("$tried", BluetoothDevice.ADDRESS_TYPE_PUBLIC in tried)
+    fun `the listed address is connected as the random address it is`() {
+        iPhone.pairedOnXiaomi()
+        restart()
+        assertEquals(listOf(BluetoothDevice.ADDRESS_TYPE_RANDOM), iPhone.addressTypesTried)
         iPhone.accept()
         assertConnected()
+    }
+
+    /**
+     * 其他手錶的清單裡可能是公用位址，開頭剛好和隨機位址一樣。標準 Android 會照 App 標的類型去連，
+     * 標錯就連不到；不標時會用系統自己記錄的類型。
+     */
+    @Test
+    fun `other watches keep the address type to themselves`() {
+        iPhone.listedOnOtherWatch()
+        restart()
+        assertEquals(listOf(BluetoothDevice.ADDRESS_TYPE_PUBLIC), iPhone.addressTypesTried)
+        iPhone.accept()
+        assertConnected()
+    }
+
+    /** 1.0.6 實機失敗的另一個原因：重開藍牙後查不到這個位址的配對，就把 iPhone 忘掉了。 */
+    @Test
+    fun `the iPhone is still reached after a Bluetooth restart hides its address`() {
+        iPhone.pairedOnXiaomi()
+        iPhone.bluetoothRestartHidesTheAddress()
+        restart()
+        assertEquals(1, iPhone.attemptsTo(iPhone.listed))
+        iPhone.accept()
+        assertConnected()
+    }
+
+    /** 有 iPhone App 時走另一套重新連線，斷線後也要用標對類型的位址。 */
+    @Test
+    fun `with the iPhone app the hidden address is used too`() {
+        ReconnectMode.set(app, ReconnectMode.AUTO_CONNECT)
+        iPhone.pairedOnXiaomi()
+        iPhone.bluetoothRestartHidesTheAddress()
+        restart()
+        iPhone.accept()
+        assertConnected()
+        iPhone.dropLink()
+        idleFor(Duration.ofSeconds(4))
+        iPhone.accept()
+        assertConnected()
+    }
+
+    /** 查不到配對不代表是陌生裝置：位址和配對時一樣，就每次都要接手，不能限制次數。 */
+    @Test
+    fun `an iPhone with a hidden address is taken over every time it links in`() {
+        iPhone.pairedOnXiaomi()
+        iPhone.bluetoothRestartHidesTheAddress()
+        restartWithoutIPhone()
+        repeat(5) {
+            iPhone.linkIn()
+            iPhone.accept()
+            assertConnected()
+            iPhone.dropLink()
+        }
+    }
+
+    @Test
+    fun `removing a pairing whose address is hidden forgets the iPhone`() {
+        iPhone.pairedOnXiaomi()
+        iPhone.bluetoothRestartHidesTheAddress()
+        restart()
+        iPhone.accept()
+        iPhone.removePairing()
+        idleFor(Duration.ofMinutes(5))
+        assertEquals(ConnectionState.Idle, state)
+        assertEquals(0, iPhone.openLinks)
+        assertEquals(0, iPhone.advertisements)
+    }
+
+    /** 耳機也可能有 BLE 配對，不能因為它還在，就以為 iPhone 的配對還在。 */
+    @Test
+    fun `removing the pairing forgets the iPhone although headphones are still paired`() {
+        iPhone.pairedOnXiaomi()
+        iPhone.bluetoothRestartHidesTheAddress()
+        iPhone.headphonesArePairedToo()
+        restart()
+        iPhone.accept()
+        assertConnected()
+        iPhone.removePairing()
+        idleFor(Duration.ofMinutes(5))
+        assertEquals(ConnectionState.Idle, state)
+        assertEquals(0, iPhone.advertisements)
+    }
+
+    /** 接通後馬上斷線是常態，不是失敗。等到下一輪才重試的話，要多等好幾秒。 */
+    @Test
+    fun `a link that drops before it can be used is tried again at once`() {
+        restart()
+        repeat(3) {
+            iPhone.dropsRightAway()
+            assertTrue("$state", state is ConnectionState.Connecting)
+            idleFor(Duration.ofMillis(500))
+        }
+        iPhone.accept()
+        assertConnected()
+    }
+
+    /** 一直這樣的話就是真的有問題，不能沒完沒了。 */
+    @Test
+    fun `a link that keeps dropping right away is given up`() {
+        restart()
+        repeat(4) {
+            iPhone.dropsRightAway()
+            idleFor(Duration.ofMillis(500))
+        }
+        assertWaiting()
+        assertEquals(4, iPhone.connectionAttempts)
     }
 
     /** 傳統藍牙那一份配對連不上 ANCS，要改用 BLE 的那一份。 */
@@ -359,7 +539,7 @@ class ReconnectTest {
         val attempts = iPhone.connectionAttempts
         assertEquals(0, iPhone.openLinks)
         sendBluetooth(BluetoothAdapter.STATE_ON)
-        idleFor(Duration.ofSeconds(5))
+        idleFor(Duration.ofSeconds(12))
         assertEquals(attempts + 1, iPhone.connectionAttempts)
         iPhone.accept()
         assertConnected()

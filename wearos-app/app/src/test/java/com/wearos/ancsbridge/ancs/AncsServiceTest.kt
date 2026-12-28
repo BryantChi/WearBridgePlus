@@ -174,11 +174,11 @@ class AncsServiceTest {
         assertEquals(1, iPhone.advertisements)
     }
 
-    /** 配對後系統改用固定位址：重新開機後還是要等得到 iPhone。 */
+    /** 配對後系統改用另一個位址：重新開機後還是要等得到 iPhone。 */
     @Test
     fun `a paired iPhone is waited for after a restart even under another address`() {
         linkInWithoutApp()
-        iPhone.acceptPairingUnderFixedAddress()
+        iPhone.acceptPairingUnderOtherAddress()
         service.destroy()
         idle()
 
@@ -196,14 +196,14 @@ class AncsServiceTest {
     @Test
     fun `the paired iPhone is remembered under the address the watch lists it with`() {
         linkInWithoutApp()
-        iPhone.acceptPairingUnderFixedAddress()
-        assertEquals(iPhone.fixed.address, savedAddress)
+        iPhone.acceptPairingUnderOtherAddress()
+        assertEquals(iPhone.listed.address, savedAddress)
     }
 
     @Test
     fun `reconnecting uses the address the watch lists the iPhone with`() {
         linkInWithoutApp()
-        iPhone.acceptPairingUnderFixedAddress()
+        iPhone.acceptPairingUnderOtherAddress()
         ReconnectMode.set(app, ReconnectMode.AUTO_CONNECT)
         val attempts = iPhone.connectionAttempts
         send(AncsService.ACTION_START)
@@ -253,18 +253,18 @@ class AncsServiceTest {
 
     // endregion
 
-    // region 配對途中，系統從隨機位址換到固定位址（小米 Watch 5 實測）
+    // region 配對途中，系統換到另一個位址（小米 Watch 5 實測）
 
     /** 隨機位址收到「配對結束」，但配對其實在另一個位址上繼續。1.0.2 把它當成被拒絕而斷線。 */
     @Test
-    fun `a pairing that moves to the fixed address is followed to the end`() {
+    fun `a pairing that moves to another address is followed to the end`() {
         linkInWithoutApp()
-        iPhone.movesToFixedAddress()
+        iPhone.movesToOtherAddress()
         idleFor(Duration.ofSeconds(3))
         assertTrue("$state", state is ConnectionState.Bonding)
 
-        iPhone.finishesUnderFixedAddress()
-        assertEquals("saved without waiting for the first session", iPhone.fixed.address, savedAddress)
+        iPhone.finishesUnderOtherAddress()
+        assertEquals("saved without waiting for the first session", iPhone.listed.address, savedAddress)
         iPhone.accept()
         assertTrue("$state", state is ConnectionState.Connected)
         assertEquals("ANCS is not available there", 0, shadowOf(iPhone.classic).bluetoothGatts.size)
@@ -273,9 +273,9 @@ class AncsServiceTest {
     @Test
     fun `the new address may be announced before the old one ends`() {
         linkInWithoutApp()
-        iPhone.movesToFixedAddress(announcedFirst = true)
+        iPhone.movesToOtherAddress(announcedFirst = true)
         idleFor(Duration.ofSeconds(5))
-        iPhone.finishesUnderFixedAddress()
+        iPhone.finishesUnderOtherAddress()
         iPhone.accept()
         assertTrue("$state", state is ConnectionState.Connected)
     }
@@ -285,9 +285,9 @@ class AncsServiceTest {
     fun `the BLE pairing wins even when the classic one is not labelled`() {
         linkInWithoutApp()
         shadowOf(iPhone.classic).setType(BluetoothDevice.DEVICE_TYPE_UNKNOWN)
-        iPhone.acceptPairingUnderFixedAddress()
+        iPhone.acceptPairingUnderOtherAddress()
         assertTrue("$state", state is ConnectionState.Connected)
-        assertEquals(iPhone.fixed.address, savedAddress)
+        assertEquals(iPhone.listed.address, savedAddress)
         assertEquals(0, shadowOf(iPhone.classic).bluetoothGatts.size)
     }
 
@@ -300,10 +300,10 @@ class AncsServiceTest {
         ReconnectMode.set(app, ReconnectMode.ADVERTISE)
         service.create()
         send(AncsService.ACTION_CONNECT) { putExtra(AncsService.EXTRA_DEVICE_ADDRESS, iPhone.device.address) }
-        iPhone.movesToFixedAddress()
+        iPhone.movesToOtherAddress()
         iPhone.accept()
         assertTrue("$state", state is ConnectionState.Bonding)
-        iPhone.finishesUnderFixedAddress()
+        iPhone.finishesUnderOtherAddress()
         iPhone.accept()
         assertTrue("$state", state is ConnectionState.Connected)
     }
@@ -311,7 +311,7 @@ class AncsServiceTest {
     @Test
     fun `a moved pairing that never finishes is given up`() {
         linkInWithoutApp()
-        iPhone.movesToFixedAddress()
+        iPhone.movesToOtherAddress()
         idleFor(Duration.ofSeconds(15))
         assertEquals(pairingFailed, state)
     }
@@ -319,8 +319,8 @@ class AncsServiceTest {
     @Test
     fun `a moved pairing that fails says so right away`() {
         linkInWithoutApp()
-        iPhone.movesToFixedAddress()
-        iPhone.failsUnderFixedAddress()
+        iPhone.movesToOtherAddress()
+        iPhone.failsUnderOtherAddress()
         assertEquals(pairingFailed, state)
     }
 
@@ -328,11 +328,11 @@ class AncsServiceTest {
     @Test
     fun `a link lost while the pairing moves does not lose the pairing`() {
         linkInWithoutApp()
-        iPhone.movesToFixedAddress()
+        iPhone.movesToOtherAddress()
         iPhone.dropLink()
         assertTrue("$state", state is ConnectionState.Bonding)
-        iPhone.finishesUnderFixedAddress()
-        assertEquals(iPhone.fixed.address, savedAddress)
+        iPhone.finishesUnderOtherAddress()
+        assertEquals(iPhone.listed.address, savedAddress)
         assertEquals(1, iPhone.advertisements)
         iPhone.linkIn()
         iPhone.accept()
@@ -343,7 +343,7 @@ class AncsServiceTest {
     @Test
     fun `a pairing that moved and lost its link is given up soon`() {
         linkInWithoutApp()
-        iPhone.startsPairingUnderFixedAddress()
+        iPhone.startsPairingUnderOtherAddress()
         iPhone.dropLink()
         idleFor(Duration.ofSeconds(12))
         assertEquals(pairingFailed, state)
@@ -353,8 +353,8 @@ class AncsServiceTest {
     @Test
     fun `a pairing that moved goes on over the same connection`() {
         linkInWithoutApp()
-        iPhone.movesToFixedAddress()
-        iPhone.finishesUnderFixedAddress()
+        iPhone.movesToOtherAddress()
+        iPhone.finishesUnderOtherAddress()
         assertTrue("$state", state is ConnectionState.Connected)
         assertEquals(1, iPhone.connectionAttempts)
         idleFor(Duration.ofMinutes(1))
@@ -368,9 +368,9 @@ class AncsServiceTest {
         val old = iPhone.link
         var closedTooEarly: Boolean? = null
         iPhone.oldLinkStopsAnswering()
-        shadowOf(iPhone.fixed).setGattConnectionInterceptor { closedTooEarly = old.isClosed }
-        iPhone.movesToFixedAddress()
-        iPhone.finishesUnderFixedAddress()
+        shadowOf(iPhone.listed).setGattConnectionInterceptor { closedTooEarly = old.isClosed }
+        iPhone.movesToOtherAddress()
+        iPhone.finishesUnderOtherAddress()
         idleFor(Duration.ofSeconds(21))
         assertEquals(false, closedTooEarly)
         assertTrue("the old one is let go afterwards", old.isClosed)
@@ -381,8 +381,8 @@ class AncsServiceTest {
     fun `an iPhone that cannot be reached under the new address is waited for`() {
         linkInWithoutApp()
         iPhone.oldLinkStopsAnswering()
-        iPhone.movesToFixedAddress()
-        iPhone.finishesUnderFixedAddress()
+        iPhone.movesToOtherAddress()
+        iPhone.finishesUnderOtherAddress()
         assertEquals(0, iPhone.advertisements)
         idleFor(Duration.ofSeconds(32))
         assertEquals(1, iPhone.advertisements)
@@ -395,8 +395,8 @@ class AncsServiceTest {
     @Test
     fun `an iPhone that comes back is not paired again`() {
         linkInWithoutApp()
-        iPhone.acceptPairingUnderFixedAddress()
-        shadowOf(iPhone.fixed).setCreatedBond(false) // 再要求配對的話會被拒絕，並顯示配對失敗
+        iPhone.acceptPairingUnderOtherAddress()
+        shadowOf(iPhone.listed).setCreatedBond(false) // 再要求配對的話會被拒絕，並顯示配對失敗
         iPhone.dropLink()
         iPhone.linkIn()
         iPhone.accept()
@@ -407,7 +407,7 @@ class AncsServiceTest {
     @Test
     fun `a newly paired iPhone without notifications says so`() {
         linkInWithoutApp { iPhone.offersAncs = false }
-        iPhone.acceptPairingUnderFixedAddress()
+        iPhone.acceptPairingUnderOtherAddress()
         repeat(20) {
             idleFor(Duration.ofSeconds(1))
             if (!iPhone.link.isConnected && !iPhone.link.isClosed) iPhone.accept()
@@ -490,20 +490,20 @@ class AncsServiceTest {
     @Test
     fun `the log tells the addresses apart without revealing them`() {
         linkInWithoutApp()
-        iPhone.acceptPairingUnderFixedAddress()
+        iPhone.acceptPairingUnderOtherAddress()
         val log = ShadowLog.getLogs().filter { it.tag == "BondStateReceiver" }.map { it.msg }
         assertEquals(
             listOf(
                 "…AA:BB LE: BONDING -> NONE",
-                "…16:85 LE: NONE -> BONDING",
-                "…F3:D6 BR/EDR: NONE -> BONDING",
-                "…F3:D6 BR/EDR: BONDING -> BONDED",
-                "…16:85 LE: BONDING -> BONDED"
+                "…CC:02 LE: NONE -> BONDING",
+                "…CC:01 BR/EDR: NONE -> BONDING",
+                "…CC:01 BR/EDR: BONDING -> BONDED",
+                "…CC:02 LE: BONDING -> BONDED"
             ),
             log
         )
         val everything = ShadowLog.getLogs().joinToString("\n") { it.msg.orEmpty() }
-        listOf(iPhone.fixed, iPhone.classic).forEach { assertFalse(it.address in everything) }
+        listOf(iPhone.listed, iPhone.classic).forEach { assertFalse(it.address in everything) }
         assertFalse("5A:11:22" in everything)
     }
 

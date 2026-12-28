@@ -21,7 +21,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * [ReconnectMode.ADVERTISE]（不裝 App 直接配對）斷線時，把 iPhone 等回來。兩邊同時進行，先接上的算數：
  * 手錶廣播，等 iPhone 自己連進來；手錶也定期主動去連。
  *
- * 只靠廣播不夠。小米 Watch 5 實測，重新開機或更新 App 後，iPhone 就在旁邊也不一定連得回來。
+ * 主要靠廣播：iPhone 看到 ANCS 徵求標記，幾秒內就會自己連進來。主動去連只是備援，而且次數有限，
+ * 見 [MAX_ATTEMPTS]。
  */
 @SuppressLint("MissingPermission")
 class IPhoneWaiter(
@@ -41,10 +42,16 @@ class IPhoneWaiter(
         const val ADVERTISE_REFRESH_MS = 60_000L
         const val ADVERTISE_RETRY_MS = 15_000L
 
-        const val FIRST_PAUSE_MS = 3_000L
-        const val FIRST_CLAIM_PAUSE_MS = 60_000L
+        // 小米 Watch 5 實測，連續約 6 次沒有回應後，藍牙會卡住，要重新開機才會恢復。
+        // iPhone 不在旁邊時就會一直沒有回應，所以試幾次就好；啟動時和使用者按下按鈕時還會另外試一次
+        const val MAX_ATTEMPTS = 3
+        const val MAX_CLAIMS = 5
         const val MAX_PAUSE_MS = 15 * 60_000L
-        // 直接連線較耗電，只試一下；iPhone 在旁邊時幾秒內就會有結果
+        // 先讓 iPhone 有時間自己連進來，否則兩邊會同時搶著接通
+        const val FIRST_PAUSE_MS = 10_000L
+        const val FIRST_CLAIM_PAUSE_MS = 60_000L
+        const val MAX_CLAIM_PAUSE_MS = 15 * 60_000L
+        // iPhone 在旁邊時幾秒內就會有結果
         const val DIRECT_ATTEMPT_MS = 15_000L
         // iPhone 已經連進來，用配對時的位址應該馬上就接上
         const val CLAIM_MS = 8_000L
@@ -55,9 +62,11 @@ class IPhoneWaiter(
     private var job: Job? = null
     private var askedUntil = 0L
 
-    // 失敗後間隔逐次加倍。連上以前都不歸零，否則反覆「接通又斷開」時會一直重連
+    // 失敗後間隔逐次拉長。連上以前都不歸零，否則反覆「接通又斷開」時會一直重連
     private var pause = FIRST_PAUSE_MS
+    private var attemptsLeft = MAX_ATTEMPTS
     private var claimPause = FIRST_CLAIM_PAUSE_MS
+    private var claimsLeft = MAX_CLAIMS
     private var nextClaimAt = 0L
 
     private val now get() = SystemClock.elapsedRealtime()
@@ -83,17 +92,22 @@ class IPhoneWaiter(
         connectionManager.stopTryingQuietly()
     }
 
-    /** 重新從最短的間隔開始：連上了、藍牙重新開啟，或使用者要求重新連線。 */
+    /** 重新從最短的間隔開始：連上了，或藍牙重新開啟。 */
     fun resetPauses() {
         pause = FIRST_PAUSE_MS
+        attemptsLeft = MAX_ATTEMPTS
+        claimsLeft = MAX_CLAIMS
         claimPause = FIRST_CLAIM_PAUSE_MS
         nextClaimAt = 0
         askedUntil = 0
     }
 
-    /** 使用者按了「重新連線」。 */
+    /** 使用者按了「重新連線」。背景嘗試的次數不歸零，否則一直按就會讓藍牙卡住。 */
     fun askedByUser() {
-        resetPauses()
+        // iPhone 多半剛回到旁邊，這次沒接上也要很快再試
+        pause = FIRST_PAUSE_MS
+        claimPause = FIRST_CLAIM_PAUSE_MS
+        nextClaimAt = 0
         askedUntil = now + ASKED_WINDOW_MS
     }
 
@@ -105,14 +119,17 @@ class IPhoneWaiter(
 
     private suspend fun keepReachingOut() {
         try {
-            while (true) {
+            while (attemptsLeft > 0) {
                 delay(pause)
+                if (connectionManager.isBusy) continue
+                if (isXiaomiWatch5) attemptsLeft--
                 pause = (pause * 4).coerceAtMost(MAX_PAUSE_MS)
-                if (!connectionManager.isBusy) connectionManager.reachOut(quietly = true)
+                connectionManager.reachOut(quietly = true)
                 delay(DIRECT_ATTEMPT_MS)
                 if (connectionManager.isTryingQuietly) record(DiagnosticEvent.CONNECT_FAILED, null)
-                // 休息期間交給藍牙晶片等 iPhone 出現，幾乎不耗電
-                if (!connectionManager.isBusy) connectionManager.reachOut(quietly = true, autoConnect = true)
+                connectionManager.stopTryingQuietly()
+                // 其他手錶在休息期間交給藍牙晶片等 iPhone 出現，幾乎不耗電。小米 Watch 5 沒有這個功能
+                if (!isXiaomiWatch5 && !connectionManager.isBusy) connectionManager.reachOut(quietly = true, autoConnect = true)
             }
         } finally {
             connectionManager.stopTryingQuietly()
@@ -138,7 +155,8 @@ class IPhoneWaiter(
 
     private suspend fun takeOver(device: BluetoothDevice) {
         // 傳統藍牙那一份配對連不上 ANCS，要改用 BLE 的那一份
-        val isListed = device.bondState == BluetoothDevice.BOND_BONDED && device.type != BluetoothDevice.DEVICE_TYPE_CLASSIC
+        val isListed = PairedIPhone.isSaved(context, device) ||
+            device.bondState == BluetoothDevice.BOND_BONDED && device.type != BluetoothDevice.DEVICE_TYPE_CLASSIC
         record(if (isListed) DiagnosticEvent.LINKED_IN else DiagnosticEvent.UNLISTED_LINKED_IN, device.kindCode)
         if (isListed) connectionManager.attach(device) else claim(device)
         // 有結果以前不重新廣播：重新廣播會關掉 GattServer，iPhone 的連線就斷了
@@ -151,14 +169,18 @@ class IPhoneWaiter(
      * 才比照配對畫面和它重新配對。背景不能這樣做，否則任何人都能把假通知送到手錶上。
      */
     private suspend fun claim(device: BluetoothDevice) {
+        // 它還連著時，系統不會回應下面的要求：小米 Watch 5 上，它可能就是那支 iPhone
+        advertiser.release(device)
         val wasAsked = now < askedUntil
-        if (wasAsked || now >= nextClaimAt) {
+        if (wasAsked || now >= nextClaimAt && claimsLeft > 0) {
+            if (isXiaomiWatch5) claimsLeft--
             nextClaimAt = now + claimPause
-            claimPause = (claimPause * 2).coerceAtMost(MAX_PAUSE_MS)
+            claimPause = (claimPause * 2).coerceAtMost(MAX_CLAIM_PAUSE_MS)
             connectionManager.reachOut(quietly = true)
             delay(CLAIM_MS)
+            if (!connectionManager.isGettingThrough) connectionManager.stopTryingQuietly()
         }
-        if (connectionManager.isLinked) return
+        if (connectionManager.isGettingThrough) return
         if (wasAsked && device.hasChangingAddress) {
             Log.i(TAG, "Pairing again as ${device.logId}")
             connectionManager.connect(device, autoReconnect = false)

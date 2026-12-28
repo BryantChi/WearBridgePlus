@@ -1,6 +1,7 @@
 package com.wearos.ancsbridge.ancs
 
 import android.app.Application
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
@@ -10,15 +11,28 @@ import android.bluetooth.BluetoothGattServerCallback
 import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.AdvertiseCallback
+import android.bluetooth.le.AdvertiseData
+import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.BluetoothLeAdvertiser
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
 import com.wearos.ancsbridge.ble.AncsConstants
+import com.wearos.ancsbridge.ble.PairedIPhone
+import com.wearos.ancsbridge.ble.ReconnectMode
+import com.wearos.ancsbridge.ble.addressKind
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowBluetoothGatt
+import org.robolectric.shadows.ShadowBluetoothLeAdvertiser
 import org.robolectric.shadows.ShadowBluetoothManager
+import org.robolectric.shadows.ShadowBuild
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 import java.time.Duration
 import java.util.UUID
 
@@ -39,20 +53,45 @@ class FakeIPhone(private val app: Application) {
     /** 同一個位址，但 App 沒有標明是隨機位址。 */
     private val overClassic = adapter.getRemoteDevice(overLe.address)
 
-    /** 配對完成後，系統配對清單裡的固定位址。 */
-    val fixed: BluetoothDevice = adapter.getRemoteDevice("00:11:22:33:16:85")
+    /**
+     * 配對完成後，系統配對清單裡的 BLE 位址。小米 Watch 5 實測，它仍是隨機位址（59 開頭），
+     * 但清單把它標成公用位址；照著標示去連，永遠不會有回應。
+     */
+    val listed: BluetoothDevice = adapter.getRemoteDevice("59:11:22:33:CC:02")
+    private val listedAsRandom = adapter.getRemoteLeDevice(listed.address, BluetoothDevice.ADDRESS_TYPE_RANDOM)
 
-    /** BLE 配對時順便產生的傳統藍牙配對，連不上 ANCS。 */
-    val classic: BluetoothDevice = adapter.getRemoteDevice("00:11:22:33:F3:D6")
+    /** iPhone 的固定位址：BLE 配對時順便產生的傳統藍牙配對。用它連不上 ANCS。 */
+    val classic: BluetoothDevice = adapter.getRemoteDevice("00:11:22:33:CC:01")
 
     /**
      * 離開一陣子後回來時用的隨機位址，iPhone 約每 15 分鐘更換一次。
      * 手錶若沒有換算成固定位址，用它就查不到配對；陌生裝置連進來時看起來也一樣。
      */
-    val returning: BluetoothDevice = adapter.getRemoteLeDevice("6C:11:22:33:7E:01", BluetoothDevice.ADDRESS_TYPE_RANDOM)
+    val returning: BluetoothDevice = adapter.getRemoteLeDevice("6C:11:22:33:CC:03", BluetoothDevice.ADDRESS_TYPE_RANDOM)
+
+    /** 附近別人的手機。位址種類和 iPhone 一樣，只看位址分不出來。 */
+    val stranger: BluetoothDevice = adapter.getRemoteDevice("4D:11:22:33:55:66")
+    private val strangerAsRandom = adapter.getRemoteLeDevice(stranger.address, BluetoothDevice.ADDRESS_TYPE_RANDOM)
 
     var device: BluetoothDevice = paired
         private set
+
+    /** 同一個位址，但系統沒有標明是隨機位址。 */
+    private val unmarkedReturning = adapter.getRemoteDevice(returning.address)
+
+    private var isXiaomi = false
+
+    /** 重開藍牙後，系統用這個位址稱呼 iPhone；null 表示沒有換過。 */
+    private var calledNow: BluetoothDevice? = null
+
+    /**
+     * 不會有結果的連線要求。小米 Watch 5 實測：同一支 iPhone 還連著時，用它的另一個位址去連，
+     * 系統完全不回應，之後斷線了也一樣。
+     */
+    private val swallowed = mutableSetOf<BluetoothGatt>()
+
+    /** 接得通，但接通後不會回應任何要求的位址。 */
+    private val silent = mutableSetOf<String>()
 
     /** iPhone 重新開機、還沒解鎖前看不到 ANCS。 */
     var offersAncs = true
@@ -85,8 +124,12 @@ class FakeIPhone(private val app: Application) {
 
     init {
         gattServers.clear()
-        listOf(paired, overLe, overClassic, fixed, classic, returning).forEach(::prepare)
-        listOf(overLe, fixed).forEach { shadowOf(it).setType(BluetoothDevice.DEVICE_TYPE_LE) }
+        lastAdvertised = null
+        advertiserAnswers = true
+        listOf(
+            paired, overLe, overClassic, listed, listedAsRandom, classic, returning, unmarkedReturning, stranger, strangerAsRandom
+        ).forEach(::prepare)
+        listOf(overLe, listed, listedAsRandom).forEach { shadowOf(it).setType(BluetoothDevice.DEVICE_TYPE_LE) }
         shadowOf(classic).setType(BluetoothDevice.DEVICE_TYPE_CLASSIC)
         shadowOf(paired).setBondState(BluetoothDevice.BOND_BONDED)
         shadowOf(adapter).setEnabled(true)
@@ -97,26 +140,120 @@ class FakeIPhone(private val app: Application) {
         shadowOf(device).setName("iPhone")
         shadowOf(device).setCreatedBond(true)
         shadowOf(device).setGattConnectionInterceptor { gatt ->
+            val isLinkedUnderOtherName = linkedIn != null && linkedIn?.address != device.address ||
+                opened.any { shadowOf(it).isConnected && !shadowOf(it).isClosed && it.device.address != device.address }
+            if (calledNow != null && isLinkedUnderOtherName) swallowed += gatt
             opened += gatt
-            offerServices(shadowOf(gatt))
+            if (device.address !in silent) offerServices(shadowOf(gatt))
         }
     }
 
+    /** 換成小米 Watch 5。 */
+    fun onXiaomi() {
+        isXiaomi = true
+        ShadowBuild.setModel("Xiaomi Watch 5")
+    }
+
+    /** 在其他手錶上配對過，清單裡的位址開頭剛好和隨機位址一樣。 */
+    fun listedOnOtherWatch() {
+        device = listed
+        shadowOf(listed).setBondState(BluetoothDevice.BOND_BONDED)
+        shadowOf(adapter).setBondedDevices(setOf(listed))
+    }
+
+    /** 在小米 Watch 5 上配對過。 */
+    fun pairedOnXiaomi() {
+        onXiaomi()
+        device = listed
+        shadowOf(paired).setBondState(BluetoothDevice.BOND_NONE)
+        listOf(listed, listedAsRandom, classic).forEach { shadowOf(it).setBondState(BluetoothDevice.BOND_BONDED) }
+        shadowOf(adapter).setBondedDevices(linkedSetOf(listed, classic))
+        PairedIPhone.remember(app, listed)
+    }
+
     /**
-     * 小米 Watch 5 實測，iPhone 的 BLE 固定位址和傳統藍牙位址不同，可見是隨機產生的那一種
-     * （最高兩個位元 11），但配對清單沒有標明。
+     * 小米 Watch 5 實測：重開藍牙後，配對改掛在固定位址名下，而且沒有名稱。
+     * 用配對時的位址查不到配對，但還是只有它連得到。
      */
-    fun pairedUnderRandomFixedAddress(): BluetoothDevice {
-        val asRandom = adapter.getRemoteLeDevice("D4:11:22:33:16:85", BluetoothDevice.ADDRESS_TYPE_RANDOM)
-        val asListed = adapter.getRemoteDevice(asRandom.address)
-        listOf(asListed, asRandom).forEach {
-            prepare(it)
-            shadowOf(it).setType(BluetoothDevice.DEVICE_TYPE_LE)
-            shadowOf(it).setBondState(BluetoothDevice.BOND_BONDED)
+    fun bluetoothRestartHidesTheAddress() {
+        linkedIn = null // 藍牙一關，所有連線都斷了
+        listOf(listed, listedAsRandom).forEach {
+            shadowOf(it).setBondState(BluetoothDevice.BOND_NONE)
+            shadowOf(it).setType(BluetoothDevice.DEVICE_TYPE_UNKNOWN)
+            shadowOf(it).setCreatedBond(false) // 已經配對過，再要求配對會失敗
         }
-        shadowOf(adapter).setBondedDevices(setOf(asListed))
-        device = asListed
-        return asListed
+        shadowOf(classic).setType(BluetoothDevice.DEVICE_TYPE_DUAL)
+        shadowOf(classic).setName(null)
+        shadowOf(adapter).setBondedDevices(setOf(classic))
+    }
+
+    /**
+     * 小米 Watch 5 實測（2026-12-28）：手錶裡還留著舊的配對紀錄時，系統回報的配對位址是舊的那個。
+     * 重開藍牙後，系統改用配對當時連線的位址稱呼 iPhone；舊的位址接得通，但之後的要求都沒有回應。
+     */
+    fun bluetoothRestartBringsBackTheLinkAddress() {
+        bluetoothRestartHidesTheAddress()
+        silent += listed.address
+        listOf(overLe, overClassic).forEach {
+            shadowOf(it).setBondState(BluetoothDevice.BOND_NONE)
+            shadowOf(it).setCreatedBond(false)
+        }
+        calledNow = overLe
+        device = overLe
+    }
+
+    /**
+     * 小米 Watch 5 實測（2026-12-28）：重開藍牙後，系統改用一個 App 從沒見過的位址稱呼 iPhone。
+     * - iPhone 用新的位址連進來
+     * - 用記住的位址去連，接得通，但之後的要求都沒有回應；系統的接通廣播寫的是新的位址
+     */
+    fun bluetoothRestartGivesItANewAddress() {
+        bluetoothRestartHidesTheAddress()
+        listOf(overLe, overClassic, returning, unmarkedReturning).forEach {
+            shadowOf(it).setBondState(BluetoothDevice.BOND_NONE)
+            shadowOf(it).setCreatedBond(false) // 重新配對的話就會失敗
+        }
+        silent += device.address
+        calledNow = returning
+        device = returning
+    }
+
+    /**
+     * 系統改用 [name] 稱呼 iPhone，而且 App 啟動前，iPhone 就已經連進手錶系統了。
+     * App 收不到通知，只能自己去問系統（小米 Watch 5 實測，2026-12-29）。
+     */
+    fun isAlreadyLinkedToSystemAs(name: BluetoothDevice) {
+        calledNow = name
+        device = name
+        linkedIn = name
+        silent -= name.address
+        isJoinedOnSystemBy(name)
+    }
+
+    /** 別人的裝置也連進了手錶系統。 */
+    fun isJoinedOnSystemBy(visitor: BluetoothDevice) = shadowOf(app.getSystemService(BluetoothManager::class.java))
+        .addDevice(BluetoothProfile.GATT, BluetoothProfile.STATE_CONNECTED, visitor)
+
+    /** 1.0.6 在重開藍牙後會忘記 iPhone 的位址；系統的配對還在，但不一定有名稱。 */
+    fun wasForgottenByOldVersion(name: String?) {
+        PairedIPhone.forget(app)
+        ReconnectMode.set(app, ReconnectMode.ADVERTISE)
+        shadowOf(classic).setName(name)
+        silent += classic.address
+    }
+
+    /** 兩邊都同意了，系統也存下配對，但回報給 App 的是失敗。 */
+    fun pairsAlthoughTheWatchSaysItFailed() {
+        shadowOf(classic).setType(BluetoothDevice.DEVICE_TYPE_DUAL)
+        shadowOf(adapter).setBondedDevices(setOf(classic))
+        silent += classic.address
+        calledNow = device
+        refusePairing()
+    }
+
+    /** 不管用哪個位址，接通後都沒有回應。 */
+    fun neverAnswers() {
+        silent += listOf(paired, overLe, listed).map { it.address }
     }
 
     /** 手錶依序用哪一種位址類型去連。 */
@@ -160,7 +297,7 @@ class FakeIPhone(private val app: Application) {
     fun acceptPairing() {
         if (gatt.device.addressType != BluetoothDevice.ADDRESS_TYPE_RANDOM) return refusePairing()
         shadowOf(device).setBondState(BluetoothDevice.BOND_BONDED)
-        shadowOf(adapter).setBondedDevices(setOf(device))
+        shadowOf(adapter).setBondedDevices(adapter.bondedDevices + device)
         reportBond(device, BluetoothDevice.BOND_BONDED)
         idleFor(Duration.ofSeconds(1))
     }
@@ -172,40 +309,40 @@ class FakeIPhone(private val app: Application) {
     }
 
     /**
-     * 小米 Watch 5 實測（1.0.2）：使用者同意後，系統結束隨機位址的配對，改對固定位址繼續，
+     * 小米 Watch 5 實測（1.0.2）：使用者同意後，系統結束隨機位址的配對，改對另一個位址繼續，
      * 同時多產生一份傳統藍牙配對。隨機位址收到的通知和「被拒絕」一模一樣。
      */
-    fun movesToFixedAddress(announcedFirst: Boolean = false) {
+    fun movesToOtherAddress(announcedFirst: Boolean = false) {
         val end = { reportBond(device, BluetoothDevice.BOND_NONE) }
         shadowOf(device).setBondState(BluetoothDevice.BOND_NONE)
         if (!announcedFirst) end()
-        startsPairingUnderFixedAddress()
+        startsPairingUnderOtherAddress()
         if (announcedFirst) end()
     }
 
-    fun startsPairingUnderFixedAddress() = listOf(fixed, classic).forEach {
+    fun startsPairingUnderOtherAddress() = listOf(listed, classic).forEach {
         shadowOf(it).setBondState(BluetoothDevice.BOND_BONDING)
         reportBond(it, BluetoothDevice.BOND_BONDING, previous = BluetoothDevice.BOND_NONE)
     }
 
-    /** 換到固定位址後完成配對；傳統藍牙那一份先完成。 */
-    fun finishesUnderFixedAddress() {
-        listOf(classic, fixed).forEach {
+    /** 換到另一個位址後完成配對；傳統藍牙那一份先完成。 */
+    fun finishesUnderOtherAddress() {
+        listOf(classic, listed).forEach {
             shadowOf(it).setBondState(BluetoothDevice.BOND_BONDED)
             shadowOf(adapter).setBondedDevices(adapter.bondedDevices + it)
             reportBond(it, BluetoothDevice.BOND_BONDED)
         }
-        device = fixed
+        device = listed
         idleFor(Duration.ofSeconds(1))
     }
 
-    fun failsUnderFixedAddress() = reportBond(fixed, BluetoothDevice.BOND_NONE)
+    fun failsUnderOtherAddress() = reportBond(listed, BluetoothDevice.BOND_NONE)
 
     /** 走完小米 Watch 5 的整個配對過程，直到重新連上。 */
-    fun acceptPairingUnderFixedAddress() {
-        movesToFixedAddress()
+    fun acceptPairingUnderOtherAddress() {
+        movesToOtherAddress()
         idleFor(Duration.ofSeconds(3))
-        finishesUnderFixedAddress()
+        finishesUnderOtherAddress()
         accept()
     }
 
@@ -219,20 +356,60 @@ class FakeIPhone(private val app: Application) {
         idleFor(Duration.ofSeconds(1))
     }
 
+    private val headphones: BluetoothDevice = adapter.getRemoteDevice("00:11:22:33:EA:12")
+
+    /** 手錶還和耳機配對著；新的耳機除了傳統藍牙，也有 BLE 的配對。 */
+    fun headphonesArePairedToo() {
+        shadowOf(headphones).setType(BluetoothDevice.DEVICE_TYPE_DUAL)
+        shadowOf(headphones).setBluetoothClass(
+            ReflectionHelpers.callConstructor(
+                BluetoothClass::class.java,
+                ClassParameter.from(Int::class.javaPrimitiveType, BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES)
+            )
+        )
+        shadowOf(adapter).setBondedDevices(adapter.bondedDevices + headphones)
+    }
+
     /** iPhone 用新的隨機位址連進來。 */
     fun linkInUnderNewAddress() = linkIn(returning)
 
     /** 使用者在手錶的系統設定移除配對。 */
     fun removePairing() {
-        val removed = adapter.bondedDevices.single()
+        val removed = adapter.bondedDevices.single { it != headphones }
         shadowOf(removed).setBondState(BluetoothDevice.BOND_NONE)
-        shadowOf(adapter).setBondedDevices(emptySet())
+        shadowOf(adapter).setBondedDevices(adapter.bondedDevices - removed)
         reportBond(removed, BluetoothDevice.BOND_NONE, previous = BluetoothDevice.BOND_BONDED)
     }
 
+    /** 從外面連進手錶、還沒斷線的裝置。 */
+    private var linkedIn: BluetoothDevice? = null
+
     /** iPhone 主動連到手錶。系統只告訴 App 位址，沒有標明類型。 */
     fun linkIn(from: BluetoothDevice = device) {
-        shadowOf(openGattServers.last()).notifyConnection(adapter.getRemoteDevice(from.address))
+        val visitor = adapter.getRemoteDevice(from.address)
+        shadowOf(openGattServers.last()).notifyConnection(visitor)
+        linkedIn = visitor
+        reportLink(visitor)
+        // 手錶放掉它時，系統會通知已經斷線
+        val released = openGattServers.lastOrNull()?.let { shadowOf(it).isConnectionCancelled(visitor) } ?: true
+        if (released) hangUp()
+    }
+
+    /** 連進手錶的那條連線斷了。 */
+    fun hangUp() {
+        val visitor = linkedIn ?: return
+        linkedIn = null
+        openGattServers.forEach { shadowOf(it).notifyDisconnection(visitor) }
+        idle()
+    }
+
+    /** 系統的廣播：和某個裝置接通了。 */
+    fun reportLink(device: BluetoothDevice) {
+        app.sendBroadcast(
+            Intent(BluetoothDevice.ACTION_ACL_CONNECTED)
+                .putExtra(BluetoothDevice.EXTRA_DEVICE, device)
+                .putExtra(BluetoothDevice.EXTRA_TRANSPORT, BluetoothDevice.TRANSPORT_LE)
+        )
         idle()
     }
 
@@ -246,8 +423,11 @@ class FakeIPhone(private val app: Application) {
         idle()
     }
 
-    /** 手錶開始廣播的次數。 */
+    /** 正在進行的廣播數量。 */
     val advertisements get() = shadowOf(adapter.bluetoothLeAdvertiser).advertisementRequestCount
+
+    /** 最近一次廣播的主要封包。 */
+    val advertised: AdvertiseData get() = checkNotNull(lastAdvertised)
 
     private fun offerServices(link: ShadowBluetoothGatt) {
         link.addDiscoverableService(unrelated)
@@ -256,15 +436,34 @@ class FakeIPhone(private val app: Application) {
         listOf(source, data).forEach(link::allowCharacteristicNotification)
     }
 
+    /**
+     * 小米 Watch 5 實測：隨機位址標成公用位址時沒有回應；用固定位址接得通，但之後的要求沒有回應。
+     * 其他手錶在沒有標成隨機位址時，會改用系統自己記錄的類型。
+     */
+    private val isReachable: Boolean
+        get() = (gatt.device.address != classic.address || calledNow != null) &&
+            (!isXiaomi || gatt.device.addressKind != 1 || gatt.device.addressType == BluetoothDevice.ADDRESS_TYPE_RANDOM)
+
     fun accept() {
-        if (link.isConnected) return // 已經接通的連線不會再通知一次
+        if (link.isConnected || !isReachable) return // 已經接通的連線不會再通知一次
+        if (gatt in swallowed) return
+        val name = calledNow ?: gatt.device
+        val isNewLink = linkedIn?.address != name.address
         link.notifyConnection(gatt.device.address)
+        if (isNewLink) reportLink(adapter.getRemoteDevice(name.address))
         idle()
     }
 
     fun dropLink() {
         link.notifyDisconnection(gatt.device.address)
         idle()
+    }
+
+    /** 小米 Watch 5 實測：接通後常常在幾毫秒內就斷線，還來不及讀取服務。 */
+    fun dropsRightAway() {
+        oldLinkStopsAnswering()
+        accept()
+        dropLink()
     }
 
     /** 配對換位址後，原本的連線不再回應。 */
@@ -292,11 +491,14 @@ class FakeIPhone(private val app: Application) {
         notify(uid, AncsConstants.EVENT_ID_REMOVED, category)
 
     /** 回覆手錶讀取通知內容的請求。 */
-    fun answer(uid: Int, app: String, title: String, message: String, actions: List<String> = emptyList()) = change(
+    @Suppress("LongParameterList") // 對應 ANCS 的各個欄位
+    fun answer(
+        uid: Int, app: String, title: String, message: String, actions: List<String> = emptyList(), subtitle: String = ""
+    ) = change(
         data,
         byteArrayOf(AncsConstants.COMMAND_GET_NOTIFICATION_ATTRIBUTES.toByte(), uid.toByte(), 0, 0, 0) +
             attribute(AncsConstants.ATTR_APP_IDENTIFIER, app) + attribute(AncsConstants.ATTR_TITLE, title) +
-            attribute(AncsConstants.ATTR_SUBTITLE, "") + attribute(AncsConstants.ATTR_MESSAGE, message) +
+            attribute(AncsConstants.ATTR_SUBTITLE, subtitle) + attribute(AncsConstants.ATTR_MESSAGE, message) +
             attribute(AncsConstants.ATTR_DATE, "") +
             actions.flatMapIndexed { i, label ->
                 attribute(AncsConstants.ATTR_POSITIVE_ACTION_LABEL + i, label).toList()
@@ -344,6 +546,29 @@ class FakeIPhone(private val app: Application) {
             characteristics.forEach(::addCharacteristic)
         }
 }
+
+/** 記下廣播的內容；[advertiserAnswers] 為 false 時，要求廣播後沒有任何回覆。 */
+@Implements(BluetoothLeAdvertiser::class)
+class RecordingAdvertiser : ShadowBluetoothLeAdvertiser() {
+    @RealObject
+    private lateinit var real: BluetoothLeAdvertiser
+
+    @Implementation
+    fun startAdvertising(settings: AdvertiseSettings, data: AdvertiseData, scanResponse: AdvertiseData?, callback: AdvertiseCallback) {
+        lastAdvertised = data
+        if (!advertiserAnswers) return
+        Shadow.directlyOn<Unit, BluetoothLeAdvertiser>(
+            real, BluetoothLeAdvertiser::class.java, "startAdvertising",
+            ClassParameter.from(AdvertiseSettings::class.java, settings),
+            ClassParameter.from(AdvertiseData::class.java, data),
+            ClassParameter.from(AdvertiseData::class.java, scanResponse),
+            ClassParameter.from(AdvertiseCallback::class.java, callback)
+        )
+    }
+}
+
+private var lastAdvertised: AdvertiseData? = null
+internal var advertiserAnswers = true
 
 /** 記下 App 開過的 GattServer，才能檢查有沒有忘記關。 */
 @Implements(BluetoothManager::class)

@@ -4,7 +4,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
-import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.os.Handler
@@ -27,7 +27,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.util.LinkedList
 
 /**
  * Manages the BLE GATT connection to an iPhone and the ANCS subscription lifecycle.
@@ -56,12 +55,16 @@ class BleConnectionManager(
         private const val BOND_MOVE_TIMEOUT_MS = 10_000L
         // 系統自己的連線逾時是 30 秒，超過還沒有任何回覆就是藍牙堆疊沒有回應
         private const val CONNECT_TIMEOUT_MS = 40_000L
+        // 正常 3–8 秒就能讀到服務
+        private const val SILENT_LINK_TIMEOUT_MS = 15_000L
         // 配對完成後，探索服務加上訂閱通常只要幾秒
         private const val SUBSCRIBE_TIMEOUT_MS = 20_000L
         // 連線還在，換用新位址應該馬上就接上
         private const val MOVED_LINK_TIMEOUT_MS = 10_000L
         // iPhone 就在旁邊時幾秒內會有結果；再等下去，使用者會以為按了沒反應
         private const val REACH_OUT_TIMEOUT_MS = 15_000L
+        private const val MAX_QUICK_RETRIES = 3
+        private const val QUICK_RETRY_DELAY_MS = 500L
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -113,11 +116,22 @@ class BleConnectionManager(
     /** 配對時就記住位址了，但還沒收過通知，不能當成「曾經正常使用」。 */
     private var awaitingFirstSession = false
 
+    private var quickRetries = 0
+
     private var connectTimeout: Job? = null
+
+    /** 接通後等 iPhone 回應，見 [giveUpSilentLink]。 */
+    private var silenceTimeout: Job? = null
+
+    val linkWatcher = LinkWatcher(scope, ::followNewAddress)
 
     /** 已經接通的連線。[gatt] 不等於它時，表示還在等 iPhone 回應。 */
     private var linkedGatt: BluetoothGatt? = null
     val isLinked: Boolean get() = gatt != null && gatt === linkedGatt
+
+    /** 這次已經接通過，正在往「開始收通知」前進；中間可能短暫斷線再接上。 */
+    val isGettingThrough: Boolean
+        get() = isLinked || linkedGatt != null && _connectionState.value is ConnectionState.Connecting
 
     /** 背景嘗試中的連線。接通以前不改變畫面，否則會一直在「正在連線」和「尚未連上」之間跳動。 */
     private var quietGatt: BluetoothGatt? = null
@@ -126,14 +140,11 @@ class BleConnectionManager(
     /** 有連線，或正在進行使用者看得到的連線。背景不能插手。 */
     val isBusy: Boolean get() = gatt != null && !isTryingQuietly
 
-    private val addressTypes = AddressTypes(context)
-
     /** 有沒有 iPhone 會自己連回來。剛配對完、還沒開始收通知就斷線時也算。 */
     val expectsIPhone: Boolean get() = bondCompleted || PairedIPhone.isKnown(context)
 
-    // CCCD write queue — must serialize descriptor writes
-    private val descriptorWriteQueue = LinkedList<Pair<BluetoothGattCharacteristic, BluetoothGattDescriptor>>()
-    private var isWritingDescriptor = false
+    private val subscriptions = SubscriptionQueue(scope) { gatt }
+    private val companion = CompanionClient(subscriptions) { gatt }
 
     private var serviceDiscoveryRetries = 0
     private var notificationSourceChar: BluetoothGattCharacteristic? = null
@@ -177,8 +188,8 @@ class BleConnectionManager(
             // 之後都用配對清單裡的位址。連線時的隨機位址過一陣子就會換掉，用它重連會永遠等不到 iPhone
             targetDevice = device
             // 現在就記住：等到開始收通知才記的話，中途斷線就認不得這支 iPhone 了
-            if (PairedIPhone.saved(context)?.address != device.address) awaitingFirstSession = true
-            PairedIPhone.remember(context, device)
+            if (!PairedIPhone.isSaved(context, device)) awaitingFirstSession = true
+            PairedIPhone.remember(context, device, linkedAs = gatt?.device)
             reconnectJob?.cancel()
             // When the iPhone starts the pairing (no-app pairing), ANCS is visible and gets
             // subscribed before the bond completes, and iOS drops those subscriptions: no
@@ -203,8 +214,10 @@ class BleConnectionManager(
         },
         onBondRemoved = { device ->
             PairedIPhone.forgetIfUnpaired(context)
+            // 配對可能改掛在別的位址名下，所以也要看還認不認得 iPhone
+            val isGone = isTarget(device) || bondCompleted && !PairedIPhone.isKnown(context)
             // 重新配對時，系統會先移除舊的配對，這時不能中斷
-            if (isTarget(device) && _connectionState.value !is ConnectionState.Bonding) {
+            if (isGone && _connectionState.value !is ConnectionState.Bonding) {
                 Log.i(TAG, "Pairing removed, disconnecting")
                 bondCompleted = false
                 disconnect()
@@ -219,6 +232,11 @@ class BleConnectionManager(
             linkedGatt = gatt
             quietGatt = null
             _connectionState.value = ConnectionState.Connecting(gatt.device.displayName)
+            silenceTimeout = scope.launch {
+                delay(SILENT_LINK_TIMEOUT_MS)
+                giveUpSilentLink(gatt)
+            }
+            linkWatcher.onReached(gatt.device)
 
             // Request higher MTU for less fragmentation
             gatt.requestMtu(TARGET_MTU)
@@ -228,15 +246,19 @@ class BleConnectionManager(
             gatt.close()
             if (gatt !== this.gatt) return@GattCallback
             connectTimeout?.cancel()
+            silenceTimeout?.cancel()
             clearCharacteristics()
             if (!isLinked) record(DiagnosticEvent.CONNECT_FAILED, status)
             val wasQuiet = isTryingQuietly
+            val wasUnused = isLinked && gatt.services.isEmpty()
             this.gatt = null
             if (wasQuiet) return@GattCallback // 背景會再試，畫面不變
+            if (wasUnused && movedTo == null && retryAtOnce()) return@GattCallback
             // 換位址途中斷線不影響配對，等結果出來再重新連線
             if (movedTo != null) awaitMovedPairing(gatt.device) else onLinkLost()
         },
         onServicesDiscoveredCallback = { gatt, status ->
+            silenceTimeout?.cancel()
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 Log.e(TAG, "Service discovery failed: $status")
                 _connectionState.value = ConnectionState.Error(context.getString(R.string.error_service_discovery))
@@ -266,24 +288,11 @@ class BleConnectionManager(
             // If already subscribed (rediscovery for companion service), just read companion
             if (notificationSourceChar != null && dataSourceChar != null) {
                 Log.i(TAG, "ANCS already subscribed, checking companion service")
-                readCompanionStatus()
+                companion.readStatus()
                 return@GattCallback
             }
 
-            notificationSourceChar = ancsService.getCharacteristic(AncsConstants.NOTIFICATION_SOURCE_UUID)
-            controlPointChar = ancsService.getCharacteristic(AncsConstants.CONTROL_POINT_UUID)
-            dataSourceChar = ancsService.getCharacteristic(AncsConstants.DATA_SOURCE_UUID)
-
-            if (notificationSourceChar == null || dataSourceChar == null) {
-                Log.e(TAG, "Missing ANCS characteristics")
-                _connectionState.value = ConnectionState.Error(context.getString(R.string.error_ancs_incomplete))
-                gatt.disconnect() // 留著連線的話，之後按「重新連線」會以為還連著而沒有動作
-                return@GattCallback
-            }
-
-            // Subscribe to Data Source FIRST (Apple recommendation),
-            // then Notification Source
-            subscribeToCharacteristic(dataSourceChar!!)
+            subscribe(gatt, ancsService)
         },
         onNotificationSourceChanged = { data ->
             _notificationSourceEvents.tryEmit(data)
@@ -292,14 +301,14 @@ class BleConnectionManager(
             _dataSourceEvents.tryEmit(data)
         },
         onDescriptorWritten = { descriptor, status ->
-            isWritingDescriptor = false
+            subscriptions.onWritten()
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 Log.e(TAG, "Descriptor write failed: $status for ${descriptor.characteristic.uuid}, bond=${gatt?.device?.bondState}")
                 when (descriptor.characteristic.uuid) {
                     // Without these there is no ANCS session: start over.
                     AncsConstants.DATA_SOURCE_UUID, AncsConstants.NOTIFICATION_SOURCE_UUID -> gatt?.disconnect()
                     // Companion subscriptions are optional: carry on with the queue.
-                    else -> processDescriptorWriteQueue()
+                    else -> subscriptions.next()
                 }
                 return@GattCallback
             }
@@ -308,12 +317,13 @@ class BleConnectionManager(
             when (charUuid) {
                 AncsConstants.DATA_SOURCE_UUID -> {
                     Log.i(TAG, "Subscribed to Data Source, now subscribing to Notification Source")
-                    notificationSourceChar?.let { subscribeToCharacteristic(it) }
+                    notificationSourceChar?.let { subscriptions.add(it) }
                 }
                 AncsConstants.NOTIFICATION_SOURCE_UUID -> {
                     Log.i(TAG, "Subscribed to Notification Source — ANCS session active!")
-                    targetDevice?.let { PairedIPhone.remember(context, it) }
+                    targetDevice?.let { PairedIPhone.remember(context, it, linkedAs = gatt?.device) }
                     awaitingFirstSession = false
+                    quickRetries = 0
                     // The bonded-but-no-ANCS retry connects with autoReconnect off; a working
                     // session should reconnect on its own again.
                     if (targetDevice != null) autoReconnect = true
@@ -325,15 +335,15 @@ class BleConnectionManager(
                     // Read the real iPhone name from GAP service
                     readGapDeviceName()
                     // Read companion status to notify iPhone app
-                    readCompanionStatus()
+                    companion.readStatus()
                     // Subscribe to call state from companion app (if available)
                     scope.launch {
                         delay(500) // Small delay to avoid GATT queue congestion
-                        subscribeToCallState()
+                        companion.subscribeToCallState()
                         // Then set up music control (AMS), once the reads above have settled
                         delay(1000)
                         this@BleConnectionManager.gatt?.let { g ->
-                            ams.attach(g).forEach { subscribeToCharacteristic(it) }
+                            ams.attach(g).forEach { subscriptions.add(it) }
                         }
                     }
                 }
@@ -341,7 +351,7 @@ class BleConnectionManager(
             }
 
             // Process next queued descriptor write
-            processDescriptorWriteQueue()
+            subscriptions.next()
         },
         onCharacteristicWritten = { characteristic, status ->
             if (status != BluetoothGatt.GATT_SUCCESS) {
@@ -411,16 +421,53 @@ class BleConnectionManager(
         }
     }
 
+    /** 開始訂閱。Data Source 要先訂閱（Apple 的要求），完成後才訂閱 Notification Source。 */
+    private fun subscribe(gatt: BluetoothGatt, ancs: BluetoothGattService) {
+        notificationSourceChar = ancs.getCharacteristic(AncsConstants.NOTIFICATION_SOURCE_UUID)
+        controlPointChar = ancs.getCharacteristic(AncsConstants.CONTROL_POINT_UUID)
+        dataSourceChar = ancs.getCharacteristic(AncsConstants.DATA_SOURCE_UUID)
+
+        if (notificationSourceChar == null || dataSourceChar == null) {
+            Log.e(TAG, "Missing ANCS characteristics")
+            _connectionState.value = ConnectionState.Error(context.getString(R.string.error_ancs_incomplete))
+            gatt.disconnect() // 留著連線的話，之後按「重新連線」會以為還連著而沒有動作
+            return
+        }
+        subscriptions.add(dataSourceChar!!)
+    }
+
+    /**
+     * 接通了，但 iPhone 一直沒有回應。不放掉的話會永遠停在「正在連線」。放掉後等 iPhone 自己連回來。
+     */
+    private fun giveUpSilentLink(link: BluetoothGatt) {
+        if (gatt !== link) return
+        Log.w(TAG, "Linked, but no answer from ${link.device.logId}")
+        record(DiagnosticEvent.CONNECT_FAILED, null)
+        gatt = null // 先放掉，接下來的斷線通知才不會被當成「剛接通就斷線」而馬上重連
+        link.disconnect()
+        link.close()
+        clearCharacteristics()
+        onLinkLost()
+    }
+
+    /**
+     * 主動去連 [old] 接通了，系統卻說接通的是 [new]：那是同一支 iPhone 現在的位址，改用它。
+     *
+     * 要先放掉舊的連線：iPhone 還連著時，用另一個位址提出的要求不會有任何回應（實測白等 15 秒）。
+     * 斷線後由 [retryAtOnce] 用新的位址去連；已經斷線的話，它也已經排定了。
+     */
+    private fun followNewAddress(old: BluetoothDevice, new: BluetoothDevice) {
+        PairedIPhone.remember(context, new, linkedAs = old)
+        targetDevice = new
+        gatt?.disconnect()
+    }
+
     /**
      * 配對完成，沿用原本的連線訂閱。位址換過也一樣：iPhone 還在同一條連線上，1.0.2 實測訂閱得到。
      * 一直沒有結果時，才用新位址另外連。
      */
     private fun subscribeAfterBonding(device: BluetoothDevice) {
-        val link = gatt
-        if (link == null) {
-            onLinkLost()
-            return
-        }
+        val link = gatt ?: return onLinkLost()
         reconnectJob = scope.launch {
             delay(1000) // Small delay after bonding before service discovery
             if (gatt !== link) return@launch // 已經斷線，由平常的重新連線接手
@@ -432,21 +479,44 @@ class BleConnectionManager(
         }
     }
 
+    /**
+     * 小米 Watch 5 常在接通後幾毫秒內就斷線，還來不及讀取服務；馬上再連一次通常就好。
+     * 一直這樣才算失敗。
+     */
+    private fun retryAtOnce(): Boolean {
+        if (quickRetries >= MAX_QUICK_RETRIES) return false
+        quickRetries++
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            delay(QUICK_RETRY_DELAY_MS)
+            val device = targetDevice
+            if (gatt == null && device != null) {
+                open(device, autoConnect = false, REACH_OUT_TIMEOUT_MS, ConnectionState.Disconnected())
+            }
+        }
+        return true
+    }
+
     private fun onLinkLost() {
         _connectionState.value = ConnectionState.Disconnected()
         if (autoReconnect && targetDevice != null) scheduleReconnect()
     }
 
+    /**
+     * 小米 Watch 5 偶爾會誤報失敗。不能因為對方接受訂閱就當作配對成功：真的 iPhone 會擋下沒有配對的手錶，
+     * 但假冒的裝置可以照樣接受。系統裡有配對的話，就在背景等 iPhone 回來，由系統用金鑰確認是它（[LinkWatcher]）。
+     */
     private fun failPairing(reason: String) {
         Log.e(TAG, "Pairing failed: $reason")
         disconnect() // 會把狀態設為 Idle，所以原因要在它之後才顯示
+        if (isXiaomiWatch5 && PairedIPhone.isKnown(context)) allowReconnect()
         _connectionState.value = ConnectionState.Error(context.getString(R.string.error_pairing_failed))
     }
 
     /** 已配對，卻看不到 ANCS。 */
     private fun retryWithoutAncs(gatt: BluetoothGatt) {
         val device = targetDevice ?: gatt.device // 連線可能還沿用配對前的位址
-        if (device.address == PairedIPhone.saved(context)?.address && !awaitingFirstSession) {
+        if (PairedIPhone.isSaved(context, device) && !awaitingFirstSession) {
             // 曾經正常使用的 iPhone 不能放棄：可能只是還沒解鎖。保持連線等它通知；
             // 等不到就斷線重來，間隔逐次拉長
             Log.w(TAG, "ANCS not offered by the known iPhone, waiting")
@@ -486,15 +556,17 @@ class BleConnectionManager(
             return
         }
 
-        val target = addressTypes.forIncoming(device)
         reconnectJob?.cancel()
         this.autoReconnect = autoReconnect
         this.userDisconnected = false
-        this.targetDevice = target
+        this.targetDevice = device
         this.serviceDiscoveryRetries = 0
-        this.bondCompleted = false
+        this.quickRetries = 0
+        linkWatcher.reachOutTo(null)
+        // 記住的 iPhone 已經配對過；它的位址可能查不到配對，再要求一次會失敗
+        this.bondCompleted = PairedIPhone.isSaved(context, device)
         this.movedTo = null
-        open(target, autoConnect = false) // faster initial connection
+        open(device, autoConnect = false) // faster initial connection
     }
 
     /**
@@ -513,18 +585,24 @@ class BleConnectionManager(
      * [autoConnect]：由藍牙晶片一直等到 iPhone 出現，較省電；否則馬上去找，較快。
      */
     fun reachOut(quietly: Boolean, autoConnect: Boolean = false) {
-        if (isLinked) return
+        // 剛接通就斷線、馬上要重試時，背景也不能插手，否則重試會被跳過，永遠停在「正在連線」
+        if (isLinked || quietly && isGettingThrough) return
         val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
         if (adapter?.isEnabled != true) {
             // 使用者按了「重新連線」，要說出為什麼沒有動作
             if (!quietly) _connectionState.value = ConnectionState.Disconnected(context.getString(R.string.error_bluetooth_off))
             return
         }
-        val device = addressTypes.forPaired(PairedIPhone.find(context) ?: return)
+        val linked = PairedIPhone.linkedToSystem(context)
+        val device = linked ?: PairedIPhone.find(context) ?: return
         val showsProgress = !quietly || isBusy
         record(DiagnosticEvent.REACHED_OUT, device.kindCode)
         dropPending()
         targetDevice = device
+        bondCompleted = true
+        quickRetries = 0
+        // 早就接通的話，系統不會再廣播一次；這時看到的廣播是別人的
+        linkWatcher.reachOutTo(device.takeIf { linked == null })
         if (showsProgress) {
             open(device, autoConnect = false, REACH_OUT_TIMEOUT_MS, ConnectionState.Disconnected())
         } else {
@@ -549,6 +627,7 @@ class BleConnectionManager(
         gatt?.disconnect()
         gatt?.close()
         gatt = null
+        linkedGatt = null
     }
 
     /** 已經連上或正在連這支 iPhone。配對後它的位址可能和連線時不同，兩個都要比對。 */
@@ -600,6 +679,7 @@ class BleConnectionManager(
 
         reconnectJob?.cancel()
         this.targetDevice = device
+        if (PairedIPhone.isSaved(context, device)) bondCompleted = true
         this.autoReconnect = true
         this.userDisconnected = false
         this.serviceDiscoveryRetries = 0
@@ -612,7 +692,8 @@ class BleConnectionManager(
      * Null (Bluetooth off) is treated like a disconnect.
      */
     private fun connectGatt(device: BluetoothDevice, autoConnect: Boolean): BluetoothGatt? {
-        val connection = device.connectGatt(
+        linkWatcher.onConnecting(device)
+        val connection = device.withAddressType(context).connectGatt(
             context,
             autoConnect,
             gattCallback,
@@ -644,6 +725,7 @@ class BleConnectionManager(
     fun onBluetoothOff() {
         reconnectJob?.cancel()
         connectTimeout?.cancel()
+        silenceTimeout?.cancel()
         movedTo = null
         clearCharacteristics()
         gatt?.close()
@@ -707,78 +789,15 @@ class BleConnectionManager(
     /** Callback to notify the UI when the real device name is resolved */
     var onDeviceNameResolved: ((String) -> Unit)? = null
 
-    /**
-     * Read the companion app's status characteristic to notify the iPhone app
-     * that the watch has connected. This triggers didReceiveRead on the iOS side.
-     */
-    private fun readCompanionStatus() {
-        val gatt = this.gatt ?: return
-        val companionServiceUuid = java.util.UUID.fromString("A0E3D5B1-4C6F-4E8A-9B2D-7F1E3A5C8D0B")
-        val statusCharUuid = java.util.UUID.fromString("A0E3D5B2-4C6F-4E8A-9B2D-7F1E3A5C8D0B")
-        val service = gatt.getService(companionServiceUuid)
-        if (service != null) {
-            val char = service.getCharacteristic(statusCharUuid)
-            if (char != null) {
-                gatt.readCharacteristic(char)
-                Log.i(TAG, "Reading companion status characteristic to notify iPhone app")
-            } else {
-                Log.d(TAG, "Companion status characteristic not found")
-            }
-        } else {
-            Log.d(TAG, "Companion service not found — iPhone companion app may not be running")
-        }
-    }
-
-    /**
-     * Subscribe to the call state characteristic from the iOS companion app.
-     * When enabled, the companion pushes real-time call state (ringing/active/ended).
-     */
-    fun subscribeToCallState() {
-        val gatt = this.gatt ?: return
-        val service = gatt.getService(AncsConstants.COMPANION_SERVICE_UUID) ?: run {
-            Log.d(TAG, "subscribeToCallState: companion service not found")
-            return
-        }
-        val char = service.getCharacteristic(AncsConstants.CALL_STATE_CHARACTERISTIC_UUID) ?: run {
-            Log.d(TAG, "subscribeToCallState: call state characteristic not found")
-            return
-        }
-        subscribeToCharacteristic(char)
-        Log.i(TAG, "Subscribing to call state characteristic")
-    }
-
-    /**
-     * Write quick reply payload to the iPhone companion app via BLE.
-     * Format: "callerName|replyMessage"
-     *
-     * @return whether the write was sent; false while another GATT operation is in flight
-     */
-    fun writeQuickReply(payload: String): Boolean {
-        val gatt = this.gatt ?: run {
-            Log.e(TAG, "writeQuickReply: no GATT connection")
-            return false
-        }
-        val service = gatt.getService(AncsConstants.COMPANION_SERVICE_UUID) ?: run {
-            Log.e(TAG, "writeQuickReply: companion service not found")
-            return false
-        }
-        val char = service.getCharacteristic(AncsConstants.QUICK_REPLY_CHARACTERISTIC_UUID) ?: run {
-            Log.e(TAG, "writeQuickReply: quick reply characteristic not found")
-            return false
-        }
-        val data = payload.toByteArray(Charsets.UTF_8)
-        char.value = data
-        char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-        val success = gatt.writeCharacteristic(char)
-        Log.i(TAG, "writeQuickReply: wrote ${data.size} bytes, success=$success")
-        return success
-    }
+    /** @return whether the write was sent; false while another GATT operation is in flight */
+    fun writeQuickReply(payload: String): Boolean = companion.writeQuickReply(payload)
 
     fun disconnect() {
         autoReconnect = false
         userDisconnected = true
         reconnectJob?.cancel()
         connectTimeout?.cancel()
+        silenceTimeout?.cancel()
         movedTo = null
         gatt?.disconnect()
         gatt?.close()
@@ -786,46 +805,6 @@ class BleConnectionManager(
         clearCharacteristics()
         targetDevice = null
         _connectionState.value = ConnectionState.Idle
-    }
-
-    private fun subscribeToCharacteristic(characteristic: BluetoothGattCharacteristic) {
-        val gatt = this.gatt ?: return
-
-        gatt.setCharacteristicNotification(characteristic, true)
-
-        val descriptor = characteristic.getDescriptor(AncsConstants.CCCD_UUID)
-        if (descriptor == null) {
-            Log.e(TAG, "CCCD not found for ${characteristic.uuid}")
-            return
-        }
-
-        descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-
-        // Queue the write since BLE only allows one outstanding GATT operation at a time
-        descriptorWriteQueue.add(characteristic to descriptor)
-        if (!isWritingDescriptor) {
-            processDescriptorWriteQueue()
-        }
-    }
-
-    private fun processDescriptorWriteQueue() {
-        if (descriptorWriteQueue.isEmpty()) return
-        val gatt = this.gatt ?: return
-        val entry = descriptorWriteQueue.poll() ?: return
-        isWritingDescriptor = true
-        if (!gatt.writeDescriptor(entry.second)) {
-            // The stack is busy with another GATT operation (a read, an ANCS request), so
-            // no callback will come and the queue would stall. Try again shortly.
-            Log.w(TAG, "writeDescriptor rejected for ${entry.first.uuid}, retrying")
-            scope.launch {
-                delay(300)
-                if (this@BleConnectionManager.gatt === gatt) {
-                    descriptorWriteQueue.addFirst(entry)
-                    isWritingDescriptor = false
-                    processDescriptorWriteQueue()
-                }
-            }
-        }
     }
 
     /** In [ReconnectMode.ADVERTISE] the iPhone reconnects to us; AncsService advertises for it. */
@@ -849,8 +828,7 @@ class BleConnectionManager(
         notificationSourceChar = null
         controlPointChar = null
         dataSourceChar = null
-        descriptorWriteQueue.clear()
-        isWritingDescriptor = false
+        subscriptions.clear()
         ams.reset()
     }
 
@@ -858,6 +836,7 @@ class BleConnectionManager(
         autoReconnect = false
         reconnectJob?.cancel()
         connectTimeout?.cancel()
+        silenceTimeout?.cancel()
         gatt?.disconnect()
         gatt?.close()
         gatt = null

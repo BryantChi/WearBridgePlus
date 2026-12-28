@@ -13,14 +13,18 @@ import android.content.Context
 import android.os.ParcelUuid
 import android.util.Log
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
-/** 系統無法開始廣播；[errorCode] 見 [AdvertiseCallback]。 */
-class AdvertisingFailedException(val errorCode: Int) : Exception("Advertising failed: $errorCode")
+/** 系統無法開始廣播；[errorCode] 見 [AdvertiseCallback]，沒有代碼表示系統一直沒有回覆。 */
+class AdvertisingFailedException(val errorCode: Int?) : Exception("Advertising failed: $errorCode")
 
 /**
  * Advertises the watch as an ANCS Notification Consumer (ANCS service solicitation),
@@ -39,12 +43,18 @@ class AncsAdvertiser(private val context: Context) {
 
     companion object {
         private const val TAG = "AncsAdvertiser"
+        // 正常不到 1 秒就有回覆
+        private const val START_TIMEOUT_MS = 5_000L
+        private const val RELEASE_TIMEOUT_MS = 3_000L
     }
 
     private val bluetoothManager =
         context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
 
     private var gattServer: BluetoothGattServer? = null
+
+    /** 目前連進手錶的裝置。 */
+    private val linkedIn = MutableStateFlow<BluetoothDevice?>(null)
 
     private val _isPairing = MutableStateFlow(false)
 
@@ -71,21 +81,32 @@ class AncsAdvertiser(private val context: Context) {
 
         if (!background) _isPairing.value = true
         gattServer?.close()
-        var linkedIn = false
+        var wasLinked = false
+        linkedIn.value = null
         val server = bluetoothManager.openGattServer(context, object : BluetoothGattServerCallback() {
             override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
                 Log.i(TAG, "Incoming link ${device.logId} status=$status newState=$newState")
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
-                    linkedIn = true
+                    wasLinked = true
+                    linkedIn.value = device
                     trySend(device)
+                } else if (linkedIn.value?.address == device.address) {
+                    linkedIn.value = null
                 }
             }
         })
         gattServer = server
 
+        // 小米 Watch 5 的藍牙卡住時，不會回覆成功也不會回覆失敗，畫面就一直停在「等 iPhone」
+        val startTimeout = launch {
+            delay(START_TIMEOUT_MS)
+            close(AdvertisingFailedException(null))
+        }
+
         val callback = object : AdvertiseCallback() {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
-                Log.i(TAG, "Advertising with ANCS solicitation")
+                Log.i(TAG, "Advertising started")
+                startTimeout.cancel()
             }
 
             override fun onStartFailure(errorCode: Int) {
@@ -108,23 +129,29 @@ class AncsAdvertiser(private val context: Context) {
 
         // 128-bit solicitation (18 bytes) + flags fills most of the 31-byte packet,
         // so the name goes in the scan response that iOS requests while listing devices
-        val data = AdvertiseData.Builder()
+        val solicitation = AdvertiseData.Builder()
             .addServiceSolicitationUuid(ParcelUuid(AncsConstants.ANCS_SERVICE_UUID))
             .build()
-        val scanResponse = AdvertiseData.Builder()
+        val name = AdvertiseData.Builder()
             .setIncludeDeviceName(true)
             .build()
 
-        advertiser.startAdvertising(settings, data, scanResponse, callback)
+        advertiser.startAdvertising(settings, solicitation, name, callback)
 
         awaitClose {
             Log.d(TAG, "Stopping advertising")
             advertiser.stopAdvertising(callback)
-            if (!linkedIn) {
+            if (!wasLinked) {
                 if (!background) handOver()
                 if (gattServer === server) this@AncsAdvertiser.close() // 只寫 close() 會變成關閉這個 Flow
             }
         }
+    }
+
+    /** 請連進來的 [device] 離開，並等它真的斷線。 */
+    suspend fun release(device: BluetoothDevice) {
+        gattServer?.cancelConnection(device)
+        withTimeoutOrNull(RELEASE_TIMEOUT_MS) { linkedIn.first { it == null } }
     }
 
     /** 放掉連入的 iPhone。 */

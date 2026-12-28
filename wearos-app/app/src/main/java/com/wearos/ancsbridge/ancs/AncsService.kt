@@ -30,6 +30,7 @@ import com.wearos.ancsbridge.ble.IPhoneWaiter
 import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
+import com.wearos.ancsbridge.ble.LinkWatcher
 import com.wearos.ancsbridge.model.AncsEvent
 import com.wearos.ancsbridge.model.AncsNotification
 import com.wearos.ancsbridge.model.ConnectionState
@@ -151,6 +152,7 @@ class AncsService : Service() {
         registerReceiver(bluetoothStateReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
 
         // Register PhoneAccount for Telecom framework integration
+        registerReceiver(connectionManager.linkWatcher, LinkWatcher.intentFilter)
         // This lets us show incoming calls via the system call UI
         AncsConnectionService.registerPhoneAccount(this)
 
@@ -333,6 +335,9 @@ class AncsService : Service() {
             unregisterReceiver(bluetoothStateReceiver)
         } catch (_: IllegalArgumentException) { }
         amsMediaSession.release()
+        try {
+            unregisterReceiver(connectionManager.linkWatcher)
+        } catch (_: IllegalArgumentException) { }
         connectionManager.destroy()
         advertiser.close()
         eventQueue.close()

@@ -14,6 +14,7 @@ import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ams.AmsMediaSession
 import com.wearos.ancsbridge.ancs.AncsService
+import com.wearos.ancsbridge.ble.AdvertisingFailedException
 import com.wearos.ancsbridge.ble.BleScanner
 import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.ble.ReconnectMode
@@ -116,27 +117,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun pairWithoutApp() {
         if (_isScanning.value) return
         _isScanning.value = true
-        _scanStatus.value = text(R.string.advertise_instructions, advertiser.advertisedName)
-
         scanJob = viewModelScope.launch {
             try {
-                val device = withTimeoutOrNull(PAIRING_WINDOW_MS) { advertiser.advertise().first() }
-                if (device == null) {
-                    stopScan()
-                    _scanStatus.value = text(R.string.advertise_timeout)
-                    return@launch
-                }
-                Log.i("MainViewModel", "iPhone linked in")
-                _scanStatus.value = text(R.string.advertise_connected)
-                ReconnectMode.set(getApplication(), ReconnectMode.ADVERTISE)
-                connectToDevice(device.address)
+                waitForIPhone()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: AdvertisingFailedException) {
+                val isStuck = e.errorCode == null
+                giveUp(if (isStuck) text(R.string.error_bluetooth_stuck) else text(R.string.advertise_error, e.message.orEmpty()))
             } catch (e: Exception) {
-                _scanStatus.value = text(R.string.advertise_error, e.message.orEmpty())
-                _isScanning.value = false
+                giveUp(text(R.string.advertise_error, e.message.orEmpty()))
             }
         }
+    }
+
+    private suspend fun waitForIPhone() {
+        _scanStatus.value = text(R.string.advertise_instructions, advertiser.advertisedName)
+        val device = withTimeoutOrNull(PAIRING_WINDOW_MS) { advertiser.advertise().first() }
+            ?: return giveUp(text(R.string.advertise_timeout))
+        Log.i("MainViewModel", "iPhone linked in")
+        _scanStatus.value = text(R.string.advertise_connected)
+        ReconnectMode.set(getApplication(), ReconnectMode.ADVERTISE)
+        connectToDevice(device.address)
+    }
+
+    private fun giveUp(reason: String) {
+        _isScanning.value = false
+        _scanStatus.value = reason
     }
 
     fun showPairWithoutAppPermissionDenied() {
@@ -211,7 +218,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun hasBondedIPhone(): Boolean {
         val context = getApplication<Application>()
         return context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
-            PackageManager.PERMISSION_GRANTED && PairedIPhone.find(context) != null
+            PackageManager.PERMISSION_GRANTED && PairedIPhone.isKnown(context)
     }
 
     /**
