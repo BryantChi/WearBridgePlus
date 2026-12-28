@@ -98,7 +98,7 @@ dependencies {
     implementation("androidx.health:health-services-client:1.1.0")
 
     // Core
-    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.core:core-ktx:1.20.0")
 
     detektPlugins("io.gitlab.arturbosch.detekt:detekt-formatting:1.23.8") // ktlint 規則
 
