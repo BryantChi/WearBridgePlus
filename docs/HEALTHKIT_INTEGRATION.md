@@ -4,13 +4,15 @@
 
 ## 簽章成本
 
+**決定（2026-12-28）：以免費帳號為主。**
+
 | | 免費 Apple 帳號 | Apple Developer Program（每年付費） |
 |---|---|---|
 | 安裝有效期 | 7 天，到期要重新安裝 | 1 年 |
 | 裝置數、App 數 | 3 台裝置，每台 3 個 App | 較多 |
-| HealthKit | **尚未確認能否使用** | 可以 |
+| HealthKit | 可以（Apple 文件，尚未實際簽章驗證） | 可以 |
 
-依據：[Apple 方案比較](https://developer.apple.com/support/compare-memberships)。所以通知功能可以完全免費（不需要 iPhone App），但 **Apple Health 同步不能保證零成本**。
+依據：[Apple 方案比較](https://developer.apple.com/support/compare-memberships)、[iOS 各方案可用的能力](https://developer.apple.com/help/account/reference/supported-capabilities-ios)。通知功能不需要 iPhone App，完全免費。Apple Health 同步也可以免費，代價是 iPhone App 每 7 天要用電腦重新安裝一次；到期期間 App 打不開，手錶要保留尚未同步的資料，等重新安裝後補傳。
 
 ## 寫入規則
 
