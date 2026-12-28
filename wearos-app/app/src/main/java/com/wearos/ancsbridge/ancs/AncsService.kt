@@ -366,6 +366,8 @@ class AncsService : Service() {
     private fun startAdvertisingForBondedIPhone() {
         if (ReconnectMode.get(this) != ReconnectMode.ADVERTISE) return
         if (connectionManager.isUserDisconnected) return
+        // 還沒配對過就不廣播：連入的 iPhone 會被下面忽略，還會占住連線，讓配對畫面等不到它
+        if (!connectionManager.expectsIPhone) return
         if (advertiseJob?.isActive == true) return
         advertiseJob = scope.launch {
             while (isActive) {
@@ -408,12 +410,14 @@ class AncsService : Service() {
     }
 
     private fun tryReconnectBonded() {
-        val device = connectionManager.getBondedIPhone()
-        if (device != null && ReconnectMode.get(this) == ReconnectMode.ADVERTISE) {
-            Log.i(TAG, "Found bonded device, advertising for it")
+        // 廣播不需要知道是哪一台，所以不從配對清單找：配對後位址會換，類型也可能仍標示為傳統藍牙
+        if (ReconnectMode.get(this) == ReconnectMode.ADVERTISE) {
             connectionManager.allowReconnect()
             startAdvertisingForBondedIPhone()
-        } else if (device != null) {
+            return
+        }
+        val device = connectionManager.getBondedIPhone()
+        if (device != null) {
             Log.i(TAG, "Found bonded device")
             connectionManager.reconnect(device)
         } else {

@@ -131,6 +131,9 @@ class BleConnectionManager(private val context: Context) {
     /** 這次要連的 iPhone 已經完成配對。連線位址是隨機的，配對後用它查 bondState 不一定查得到。 */
     private var bondCompleted = false
 
+    /** 有沒有 iPhone 會自己連回來。剛配對完、還沒開始收通知就斷線時也算。 */
+    val expectsIPhone: Boolean get() = bondCompleted || hasKnownIPhone(context)
+
     // CCCD write queue — must serialize descriptor writes
     private val descriptorWriteQueue = LinkedList<Pair<BluetoothGattCharacteristic, BluetoothGattDescriptor>>()
     private var isWritingDescriptor = false

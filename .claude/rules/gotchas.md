@@ -63,3 +63,5 @@
 31. **A bonded iPhone may be BR/EDR only** (paired from the watch's system Bluetooth settings; `[BR/EDR]` in `dumpsys bluetooth_manager`). ANCS needs a BLE bond, and `connectGatt(autoConnect = true)` never times out, so the app stayed in Connecting forever with no way to the pairing screen. `bondedIPhone()` skips `DEVICE_TYPE_CLASSIC`, and Connecting always offers a stop button.
 
 32. **Bond before writing the ANCS CCCDs, even when ANCS is already visible**: Xiaomi Watch 5 (`vendor/vela` stack) answers an unencrypted CCCD write with a plain status 1 and never starts pairing, unlike stacks that react to status 5/15. The `BOND_BONDED` broadcast may name the iPhone's identity address instead of the random one we connected to.
+
+33. **The background advertiser must not run before the first pairing**: the iPhone links into it, is ignored as unbonded, and stays linked, so the pairing screen never sees it.

@@ -151,6 +151,42 @@ class AncsServiceTest {
         assertEquals(pairingFailed, state)
     }
 
+    /** 背景廣播只接受已配對的 iPhone。還沒配對就廣播，會搶走 iPhone 重試的連線再忽略它。 */
+    @Test
+    fun `the background does not advertise before the first pairing`() {
+        linkInWithoutApp()
+        iPhone.dropLink()
+        idleFor(Duration.ofSeconds(1))
+        assertEquals(0, iPhone.advertisements)
+    }
+
+    @Test
+    fun `the background advertises for a paired iPhone that went away`() {
+        linkInWithoutApp()
+        iPhone.acceptPairing()
+        assertEquals(0, iPhone.advertisements)
+        iPhone.dropLink()
+        idleFor(Duration.ofSeconds(1))
+        assertEquals(1, iPhone.advertisements)
+    }
+
+    /** 配對後系統改用固定位址，而且可能仍標示為傳統藍牙：重新開機後還是要等得到 iPhone。 */
+    @Test
+    fun `a paired iPhone is waited for after a restart even under another address`() {
+        linkInWithoutApp()
+        val fixed = app.getSystemService(BluetoothManager::class.java).adapter.getRemoteDevice("00:11:22:33:CC:DD")
+        shadowOf(fixed).setType(BluetoothDevice.DEVICE_TYPE_CLASSIC)
+        iPhone.acceptPairing(fixed)
+        service.destroy()
+        idle()
+
+        val restarted = Robolectric.buildService(AncsService::class.java).create()
+        restarted.get().onStartCommand(Intent(AncsService.ACTION_START), 0, 0)
+        idle()
+        assertEquals(1, iPhone.advertisements)
+        restarted.destroy()
+    }
+
     // endregion
 
     // region 處理途中就失效的通知

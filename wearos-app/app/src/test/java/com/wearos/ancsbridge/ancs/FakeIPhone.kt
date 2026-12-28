@@ -81,6 +81,9 @@ class FakeIPhone(private val app: Application, private val address: String = "00
         idle()
     }
 
+    /** 手錶開始廣播的次數。 */
+    val advertisements get() = shadowOf(adapter.bluetoothLeAdvertiser).advertisementRequestCount
+
     private fun offerServices(link: ShadowBluetoothGatt) {
         link.addDiscoverableService(unrelated)
         if (offersAncs) link.addDiscoverableService(ancs)
