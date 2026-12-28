@@ -45,8 +45,14 @@ class BleConnectionManager(private val context: Context) {
         private const val ANCS_RETRY_DELAY_MS = 2_000L
         // 藍牙規格的配對逾時是 30 秒，留一點餘裕給系統回報
         private const val BOND_TIMEOUT_MS = 60_000L
+        // 配對換到另一個位址時，兩個通知幾乎同時送達，但先後不一定
+        private const val BOND_MOVE_GRACE_MS = 2_000L
+        // 小米 Watch 5 換位址後約 3 秒完成配對
+        private const val BOND_MOVE_TIMEOUT_MS = 10_000L
         // 系統自己的連線逾時是 30 秒，超過還沒有任何回覆就是藍牙堆疊沒有回應
         private const val CONNECT_TIMEOUT_MS = 40_000L
+        // 連線還在，換用新位址應該馬上就接上
+        private const val MOVED_LINK_TIMEOUT_MS = 10_000L
         private const val PREFS_NAME = "wearbridge"
         private const val KEY_PAIRED_IPHONE = "paired_iphone_address"
 
@@ -148,6 +154,12 @@ class BleConnectionManager(private val context: Context) {
     /** 這次要連的 iPhone 已經完成配對。連線位址是隨機的，配對後用它查 bondState 不一定查得到。 */
     private var bondCompleted = false
 
+    /** 配對途中，系統改對這個位址繼續配對。 */
+    private var movedTo: BluetoothDevice? = null
+
+    /** 配對時就記住位址了，但還沒收過通知，不能當成「曾經正常使用」。 */
+    private var awaitingFirstSession = false
+
     private var connectTimeout: Job? = null
 
     /** 有沒有 iPhone 會自己連回來。剛配對完、還沒開始收通知就斷線時也算。 */
@@ -165,13 +177,42 @@ class BleConnectionManager(private val context: Context) {
     // Bond events come for every device the watch pairs with (earbuds...): only the iPhone's matter.
     private fun isTarget(device: BluetoothDevice) = device.address == targetDevice?.address
 
+    /** 正在和還沒配對的 iPhone 配對。等待已配對的 iPhone 回來時不算，那段時間使用者可能在配對耳機。 */
+    private val isPairing: Boolean
+        get() {
+            val state = _connectionState.value
+            return !bondCompleted && (state is ConnectionState.Bonding ||
+                state is ConnectionState.Connecting && targetDevice?.bondState != BluetoothDevice.BOND_BONDED)
+        }
+
+    /**
+     * 同一支 iPhone 的配對可能完成在別的位址上：小米 Watch 5 會從隨機位址換到固定位址，
+     * 還會多產生一份傳統藍牙配對，而且那一份先完成。ANCS 走 BLE，所以不能用傳統藍牙的那一份；
+     * 類型沒有標明時先用著，等 BLE 的那一份完成再換過去。
+     */
+    private fun isSameIPhone(device: BluetoothDevice): Boolean {
+        if (isTarget(device)) return true
+        if (isPairing) return device.type != BluetoothDevice.DEVICE_TYPE_CLASSIC
+        return _connectionState.value is ConnectionState.Bonding &&
+            device.type == BluetoothDevice.DEVICE_TYPE_LE && targetDevice?.type != BluetoothDevice.DEVICE_TYPE_LE
+    }
+
     val bondStateReceiver = BondStateReceiver(
+        onBonding = { device ->
+            if (isPairing && !isTarget(device) && device.type != BluetoothDevice.DEVICE_TYPE_CLASSIC) {
+                Log.i(TAG, "Pairing continues as ${device.logId}")
+                movedTo = device
+            }
+        },
         onBonded = { device ->
-            // 系統可能改用 iPhone 的固定位址回報，和連線時的隨機位址不同；正在等配對時就當成是它
-            if (!isTarget(device) && _connectionState.value !is ConnectionState.Bonding) return@BondStateReceiver
+            if (!isSameIPhone(device)) return@BondStateReceiver
             bondCompleted = true
+            movedTo = null
             // 之後都用配對清單裡的位址。連線時的隨機位址過一陣子就會換掉，用它重連會永遠等不到 iPhone
             targetDevice = device
+            // 現在就記住：等到開始收通知才記的話，中途斷線就認不得這支 iPhone 了
+            if (savedIPhone(context)?.address != device.address) awaitingFirstSession = true
+            remember(device)
             reconnectJob?.cancel()
             // When the iPhone starts the pairing (no-app pairing), ANCS is visible and gets
             // subscribed before the bond completes, and iOS drops those subscriptions: no
@@ -183,16 +224,16 @@ class BleConnectionManager(private val context: Context) {
                 controlPointChar = null
                 dataSourceChar = null
             }
-            Log.i(TAG, "Bond completed, re-discovering services")
-            // Small delay after bonding before service discovery
-            scope.launch {
-                delay(1000)
-                gatt?.discoverServices()
-            }
+            Log.i(TAG, "Bond completed as ${device.logId}")
+            subscribeAfterBonding(device)
         },
         onBondFailed = { device ->
-            if (!isTarget(device)) return@BondStateReceiver
-            failPairing("refused or failed")
+            when {
+                device.address == movedTo?.address -> failPairing("failed under the new address")
+                !isTarget(device) -> Unit
+                isPairing -> awaitMovedPairing(device)
+                else -> failPairing("refused or failed")
+            }
         },
         onBondRemoved = { device ->
             forgetIfUnpaired(context)
@@ -217,14 +258,11 @@ class BleConnectionManager(private val context: Context) {
         onDisconnected = { gatt, status ->
             Log.i(TAG, "Disconnected, status=$status")
             connectTimeout?.cancel()
-            _connectionState.value = ConnectionState.Disconnected()
             clearCharacteristics()
             gatt.close()
             this.gatt = null
-
-            if (autoReconnect && targetDevice != null) {
-                scheduleReconnect()
-            }
+            // 換位址途中斷線不影響配對，等結果出來再重新連線
+            if (movedTo != null) awaitMovedPairing(gatt.device) else onLinkLost()
         },
         onServicesDiscoveredCallback = { gatt, status ->
             if (status != BluetoothGatt.GATT_SUCCESS) {
@@ -302,6 +340,7 @@ class BleConnectionManager(private val context: Context) {
                 AncsConstants.NOTIFICATION_SOURCE_UUID -> {
                     Log.i(TAG, "Subscribed to Notification Source — ANCS session active!")
                     targetDevice?.let(::remember)
+                    awaitingFirstSession = false
                     // The bonded-but-no-ANCS retry connects with autoReconnect off; a working
                     // session should reconnect on its own again.
                     if (targetDevice != null) autoReconnect = true
@@ -384,11 +423,12 @@ class BleConnectionManager(private val context: Context) {
 
     /** 要求配對；完成後由 [bondStateReceiver] 重新探索服務並訂閱。 */
     private fun requestBond(device: BluetoothDevice) {
+        if (_connectionState.value is ConnectionState.Bonding) return // 已經在等結果，再要求一次會打斷它
         val isRandom = isRandomAddress(device.address)
-        Log.i(TAG, "Not bonded yet, pairing before subscribing, random=$isRandom")
-        _connectionState.value = ConnectionState.Bonding(if (isTruncatedBleName(device.name ?: "")) "iPhone" else (device.name ?: "iPhone"))
+        Log.i(TAG, "Not bonded yet, pairing ${device.logId} before subscribing, random=$isRandom")
+        showBonding(device)
         // iPhone 已經先開始配對時，再要求一次會被拒絕，等結果就好
-        if (device.bondState != BluetoothDevice.BOND_BONDING && !device.createBond()) {
+        if (movedTo == null && device.bondState != BluetoothDevice.BOND_BONDING && !device.createBond()) {
             failPairing("createBond rejected")
             return
         }
@@ -397,6 +437,45 @@ class BleConnectionManager(private val context: Context) {
             delay(BOND_TIMEOUT_MS)
             if (_connectionState.value is ConnectionState.Bonding) failPairing("no answer")
         }
+    }
+
+    private fun showBonding(device: BluetoothDevice) {
+        _connectionState.value = ConnectionState.Bonding(if (isTruncatedBleName(device.name ?: "")) "iPhone" else (device.name ?: "iPhone"))
+    }
+
+    /**
+     * 原本位址的配對結束了。可能是被拒絕，也可能是系統換到另一個位址繼續，兩者收到的通知一樣，
+     * 只能等等看。這段時間不能斷線，否則會打斷還在進行的配對。
+     */
+    private fun awaitMovedPairing(device: BluetoothDevice) {
+        showBonding(device)
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            if (movedTo == null) delay(BOND_MOVE_GRACE_MS)
+            if (movedTo != null) delay(BOND_MOVE_TIMEOUT_MS)
+            failPairing("refused or failed")
+        }
+    }
+
+    /** 配對完成。位址換過的話，改用新位址重新連線，否則沿用原本的連線。 */
+    private fun subscribeAfterBonding(device: BluetoothDevice) {
+        val link = gatt
+        if (link == null) {
+            onLinkLost()
+            return
+        }
+        reconnectJob = scope.launch {
+            delay(1000) // Small delay after bonding before service discovery
+            if (gatt !== link) return@launch // 已經斷線，由平常的重新連線接手
+            if (link.device.address == device.address) link.discoverServices()
+            // 新位址接不上時，放掉舊連線就能恢復：iPhone 會自己連回來，或由重新連線去找它
+            else open(device, autoConnect = false, MOVED_LINK_TIMEOUT_MS, ConnectionState.Disconnected())
+        }
+    }
+
+    private fun onLinkLost() {
+        _connectionState.value = ConnectionState.Disconnected()
+        if (autoReconnect && targetDevice != null) scheduleReconnect()
     }
 
     private fun failPairing(reason: String) {
@@ -408,7 +487,7 @@ class BleConnectionManager(private val context: Context) {
     /** 已配對，卻看不到 ANCS。 */
     private fun retryWithoutAncs(gatt: BluetoothGatt) {
         val device = gatt.device
-        if (device.address == savedIPhone(context)?.address) {
+        if (device.address == savedIPhone(context)?.address && !awaitingFirstSession) {
             // 曾經正常使用的 iPhone 不能放棄：可能只是還沒解鎖。保持連線等它通知；
             // 等不到就斷線重來，間隔逐次拉長
             Log.w(TAG, "ANCS not offered by the known iPhone, waiting")
@@ -455,6 +534,7 @@ class BleConnectionManager(private val context: Context) {
         this.targetDevice = target
         this.serviceDiscoveryRetries = 0
         this.bondCompleted = false
+        this.movedTo = null
         open(target, autoConnect = false) // faster initial connection
     }
 
@@ -465,24 +545,31 @@ class BleConnectionManager(private val context: Context) {
             (state is ConnectionState.Connected || state is ConnectionState.Connecting)
     }
 
-    /** autoConnect 會一直等到 iPhone 回到範圍內；直接連線則應該有結果，等太久就說明原因。 */
-    private fun open(device: BluetoothDevice, autoConnect: Boolean) {
+    /** autoConnect 會一直等到 iPhone 回到範圍內；直接連線則應該有結果，等太久就改為 [onSilence]。 */
+    private fun open(
+        device: BluetoothDevice,
+        autoConnect: Boolean,
+        timeoutMs: Long = CONNECT_TIMEOUT_MS,
+        onSilence: ConnectionState = ConnectionState.Error(context.getString(R.string.error_bluetooth_stuck))
+    ) {
         _connectionState.value = ConnectionState.Connecting(if (isTruncatedBleName(device.name ?: "")) "iPhone" else (device.name ?: "iPhone"))
 
         // A new link starts from scratch: stale characteristics would make it skip the ANCS subscription.
         clearCharacteristics()
-        gatt?.close()
+        // 先接上新的再放掉舊的：最後一個使用者離開時，系統會把連線切斷
+        val previous = gatt
         gatt = connectGatt(device, autoConnect)
+        previous?.close()
 
         connectTimeout?.cancel()
         if (autoConnect || gatt == null) return
         connectTimeout = scope.launch {
-            delay(CONNECT_TIMEOUT_MS)
+            delay(timeoutMs)
             // 小米 Watch 5 的藍牙堆疊用完連線編號後，不會回覆成功也不會回覆失敗
             Log.e(TAG, "No answer to the connection request")
             gatt?.close()
             gatt = null
-            _connectionState.value = ConnectionState.Error(context.getString(R.string.error_bluetooth_stuck))
+            _connectionState.value = onSilence
             if (autoReconnect) scheduleReconnect()
         }
     }
@@ -542,6 +629,7 @@ class BleConnectionManager(private val context: Context) {
     fun onBluetoothOff() {
         reconnectJob?.cancel()
         connectTimeout?.cancel()
+        movedTo = null
         clearCharacteristics()
         gatt?.close()
         gatt = null
@@ -702,6 +790,7 @@ class BleConnectionManager(private val context: Context) {
         userDisconnected = true
         reconnectJob?.cancel()
         connectTimeout?.cancel()
+        movedTo = null
         gatt?.disconnect()
         gatt?.close()
         gatt = null

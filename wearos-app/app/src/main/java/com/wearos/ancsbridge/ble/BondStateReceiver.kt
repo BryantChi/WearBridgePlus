@@ -11,6 +11,7 @@ import android.util.Log
  * Receives bond state changes. After bonding completes, ANCS service becomes accessible.
  */
 class BondStateReceiver(
+    private val onBonding: (BluetoothDevice) -> Unit,
     private val onBonded: (BluetoothDevice) -> Unit,
     private val onBondFailed: (BluetoothDevice) -> Unit,
     private val onBondRemoved: (BluetoothDevice) -> Unit
@@ -30,16 +31,13 @@ class BondStateReceiver(
         val bondState = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
         val prevState = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.BOND_NONE)
 
-        Log.d(TAG, "Bond state changed: ${bondStateName(prevState)} -> ${bondStateName(bondState)}")
+        Log.i(TAG, "${device.logId}: ${bondStateName(prevState)} -> ${bondStateName(bondState)}")
 
         when (bondState) {
-            BluetoothDevice.BOND_BONDED -> {
-                Log.i(TAG, "Device bonded")
-                onBonded(device)
-            }
+            BluetoothDevice.BOND_BONDING -> onBonding(device)
+            BluetoothDevice.BOND_BONDED -> onBonded(device)
             BluetoothDevice.BOND_NONE -> {
                 if (prevState == BluetoothDevice.BOND_BONDING) {
-                    Log.w(TAG, "Bond failed")
                     onBondFailed(device)
                 } else if (prevState == BluetoothDevice.BOND_BONDED) {
                     onBondRemoved(device)

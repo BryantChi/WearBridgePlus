@@ -71,7 +71,7 @@ class AncsAdvertiser(private val context: Context) {
         var linkedIn = false
         val server = bluetoothManager.openGattServer(context, object : BluetoothGattServerCallback() {
             override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
-                Log.i(TAG, "Incoming link status=$status newState=$newState")
+                Log.i(TAG, "Incoming link ${device.logId} status=$status newState=$newState")
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
                     linkedIn = true
                     trySend(device)

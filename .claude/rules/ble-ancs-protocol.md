@@ -15,7 +15,7 @@
 1. Watch scans → finds iPhone (or uses bonded device)
 2. `connectGatt()` → `onConnectionStateChange(CONNECTED)`
 3. `requestMtu(512)` → `onMtuChanged` → `discoverServices()`
-4. Not bonded (whether or not ANCS is visible) → `createBond()` on a device marked `ADDRESS_TYPE_RANDOM` (otherwise it pairs over BR/EDR) → iOS pairing dialog; gives up after 60 s
+4. Not bonded (whether or not ANCS is visible) → `createBond()` on a device marked `ADDRESS_TYPE_RANDOM` (otherwise it pairs over BR/EDR) → iOS pairing dialog; gives up after 60 s. The bond may finish under the identity address (gotcha 38): that device becomes the target, is saved, and gets a new connection
 5. `BOND_BONDED` → `discoverServices()` again → ANCS visible
 6. Subscribe DS CCCD → Subscribe NS CCCD → session active (guard against double subscription)
 7. NS events → fetch attributes via CP → parse DS → post Android notification

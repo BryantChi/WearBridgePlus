@@ -39,6 +39,12 @@ class FakeIPhone(private val app: Application) {
     /** 同一個位址，但 App 沒有標明是隨機位址。 */
     private val overClassic = adapter.getRemoteDevice(overLe.address)
 
+    /** 配對完成後，系統配對清單裡的固定位址。 */
+    val fixed: BluetoothDevice = adapter.getRemoteDevice("00:11:22:33:16:85")
+
+    /** BLE 配對時順便產生的傳統藍牙配對，連不上 ANCS。 */
+    val classic: BluetoothDevice = adapter.getRemoteDevice("00:11:22:33:F3:D6")
+
     var device: BluetoothDevice = paired
         private set
 
@@ -64,10 +70,12 @@ class FakeIPhone(private val app: Application) {
 
     init {
         gattServers.clear()
-        listOf(paired, overLe, overClassic).forEach {
+        listOf(paired, overLe, overClassic, fixed, classic).forEach {
             shadowOf(it).setName("iPhone")
             shadowOf(it).setGattConnectionInterceptor { gatt -> offerServices(shadowOf(gatt)) }
         }
+        listOf(overLe, fixed).forEach { shadowOf(it).setType(BluetoothDevice.DEVICE_TYPE_LE) }
+        shadowOf(classic).setType(BluetoothDevice.DEVICE_TYPE_CLASSIC)
         shadowOf(paired).setBondState(BluetoothDevice.BOND_BONDED)
         shadowOf(adapter).setEnabled(true)
         shadowOf(adapter).setBondedDevices(setOf(paired))
@@ -91,20 +99,72 @@ class FakeIPhone(private val app: Application) {
     }
 
     /**
-     * 使用者同意配對。系統可能改用 iPhone 的固定位址回報，和連線時的隨機位址不同。
+     * 使用者同意配對，系統沿用連線時的位址。
      *
      * 小米 Watch 5 實測：App 沒有標明是隨機位址時，連線照樣成功，但配對會走傳統藍牙。
      * 傳統藍牙找不到這個位址，使用者根本看不到配對要求，5 秒後失敗。
      */
-    fun acceptPairing(reportedAs: BluetoothDevice = device) {
+    fun acceptPairing() {
         if (gatt.device.addressType != BluetoothDevice.ADDRESS_TYPE_RANDOM) return refusePairing()
-        shadowOf(reportedAs).setBondState(BluetoothDevice.BOND_BONDED)
-        shadowOf(adapter).setBondedDevices(setOf(reportedAs))
-        reportBond(reportedAs, BluetoothDevice.BOND_BONDED)
+        shadowOf(device).setBondState(BluetoothDevice.BOND_BONDED)
+        shadowOf(adapter).setBondedDevices(setOf(device))
+        reportBond(device, BluetoothDevice.BOND_BONDED)
         idleFor(Duration.ofSeconds(1))
     }
 
-    fun refusePairing() = reportBond(device, BluetoothDevice.BOND_NONE)
+    /** 真的被拒絕時，不會有另一個位址接著配對。App 要等一下才分得出來。 */
+    fun refusePairing() {
+        reportBond(device, BluetoothDevice.BOND_NONE)
+        idleFor(Duration.ofSeconds(3))
+    }
+
+    /**
+     * 小米 Watch 5 實測（1.0.2）：使用者同意後，系統結束隨機位址的配對，改對固定位址繼續，
+     * 同時多產生一份傳統藍牙配對。隨機位址收到的通知和「被拒絕」一模一樣。
+     */
+    fun movesToFixedAddress(announcedFirst: Boolean = false) {
+        val end = { reportBond(device, BluetoothDevice.BOND_NONE) }
+        shadowOf(device).setBondState(BluetoothDevice.BOND_NONE)
+        if (!announcedFirst) end()
+        startsPairingUnderFixedAddress()
+        if (announcedFirst) end()
+    }
+
+    fun startsPairingUnderFixedAddress() = listOf(fixed, classic).forEach {
+        shadowOf(it).setBondState(BluetoothDevice.BOND_BONDING)
+        reportBond(it, BluetoothDevice.BOND_BONDING, previous = BluetoothDevice.BOND_NONE)
+    }
+
+    /** 換到固定位址後完成配對；傳統藍牙那一份先完成。 */
+    fun finishesUnderFixedAddress() {
+        listOf(classic, fixed).forEach {
+            shadowOf(it).setBondState(BluetoothDevice.BOND_BONDED)
+            shadowOf(adapter).setBondedDevices(adapter.bondedDevices + it)
+            reportBond(it, BluetoothDevice.BOND_BONDED)
+        }
+        device = fixed
+        idleFor(Duration.ofSeconds(1))
+    }
+
+    fun failsUnderFixedAddress() = reportBond(fixed, BluetoothDevice.BOND_NONE)
+
+    /** 走完小米 Watch 5 的整個配對過程，直到重新連上。 */
+    fun acceptPairingUnderFixedAddress() {
+        movesToFixedAddress()
+        idleFor(Duration.ofSeconds(3))
+        finishesUnderFixedAddress()
+        accept()
+    }
+
+    /** 其他裝置（例如耳機）和手錶配對。 */
+    fun anotherDevicePairs() {
+        val other = adapter.getRemoteDevice("00:11:22:33:EE:FF")
+        shadowOf(other).setType(BluetoothDevice.DEVICE_TYPE_LE)
+        reportBond(other, BluetoothDevice.BOND_BONDING, previous = BluetoothDevice.BOND_NONE)
+        shadowOf(adapter).setBondedDevices(adapter.bondedDevices + other)
+        reportBond(other, BluetoothDevice.BOND_BONDED)
+        idleFor(Duration.ofSeconds(1))
+    }
 
     /** 使用者在手錶的系統設定移除配對。 */
     fun removePairing() {

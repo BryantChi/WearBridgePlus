@@ -28,6 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowToast
 import java.time.Duration
 
@@ -124,13 +125,6 @@ class AncsServiceTest {
     }
 
     @Test
-    fun `pairing is recognised when it is reported under the iPhone's fixed address`() {
-        linkInWithoutApp()
-        iPhone.acceptPairing(app.getSystemService(BluetoothManager::class.java).adapter.getRemoteDevice("00:11:22:33:CC:DD"))
-        assertTrue("$state", state is ConnectionState.Connected)
-    }
-
-    @Test
     fun `pairing already started by the iPhone is waited for`() {
         linkInWithoutApp { iPhone.startsPairingItself() }
         assertTrue("$state", state is ConnectionState.Bonding)
@@ -180,13 +174,11 @@ class AncsServiceTest {
         assertEquals(1, iPhone.advertisements)
     }
 
-    /** 配對後系統改用固定位址，而且可能仍標示為傳統藍牙：重新開機後還是要等得到 iPhone。 */
+    /** 配對後系統改用固定位址：重新開機後還是要等得到 iPhone。 */
     @Test
     fun `a paired iPhone is waited for after a restart even under another address`() {
         linkInWithoutApp()
-        val fixed = app.getSystemService(BluetoothManager::class.java).adapter.getRemoteDevice("00:11:22:33:CC:DD")
-        shadowOf(fixed).setType(BluetoothDevice.DEVICE_TYPE_CLASSIC)
-        iPhone.acceptPairing(fixed)
+        iPhone.acceptPairingUnderFixedAddress()
         service.destroy()
         idle()
 
@@ -198,27 +190,27 @@ class AncsServiceTest {
     }
 
     private val adapter get() = app.getSystemService(BluetoothManager::class.java).adapter
-    private val fixedAddress get() = adapter.getRemoteDevice("00:11:22:33:CC:DD")
     private val savedAddress get() = app.getSharedPreferences("wearbridge", 0).getString("paired_iphone_address", null)
 
     /** 連線時的隨機位址過一陣子就會換掉。記住它的話，重新開機後就再也找不到這支 iPhone。 */
     @Test
     fun `the paired iPhone is remembered under the address the watch lists it with`() {
         linkInWithoutApp()
-        iPhone.acceptPairing(fixedAddress)
-        assertEquals(fixedAddress.address, savedAddress)
+        iPhone.acceptPairingUnderFixedAddress()
+        assertEquals(iPhone.fixed.address, savedAddress)
     }
 
     @Test
     fun `reconnecting uses the address the watch lists the iPhone with`() {
         linkInWithoutApp()
-        iPhone.acceptPairing(fixedAddress)
+        iPhone.acceptPairingUnderFixedAddress()
         ReconnectMode.set(app, ReconnectMode.AUTO_CONNECT)
+        val attempts = iPhone.connectionAttempts
         send(AncsService.ACTION_START)
-        assertEquals("the working link was replaced", 0, shadowOf(fixedAddress).bluetoothGatts.size)
+        assertEquals("the working link was replaced", attempts, iPhone.connectionAttempts)
         iPhone.dropLink()
         idleFor(Duration.ofSeconds(4))
-        assertEquals(1, shadowOf(fixedAddress).bluetoothGatts.size)
+        assertEquals(attempts + 1, iPhone.connectionAttempts)
     }
 
     /** 留著舊位址的話，App 會以為還有配對，在背景廣播並搶走 iPhone 重新配對的連線。 */
@@ -257,6 +249,169 @@ class AncsServiceTest {
         send(AncsService.ACTION_START)
         assertEquals(iPhone.paired.address, savedAddress)
         assertTrue(BleConnectionManager.hasKnownIPhone(app))
+    }
+
+    // endregion
+
+    // region 配對途中，系統從隨機位址換到固定位址（小米 Watch 5 實測）
+
+    /** 隨機位址收到「配對結束」，但配對其實在另一個位址上繼續。1.0.2 把它當成被拒絕而斷線。 */
+    @Test
+    fun `a pairing that moves to the fixed address is followed to the end`() {
+        linkInWithoutApp()
+        iPhone.movesToFixedAddress()
+        idleFor(Duration.ofSeconds(3))
+        assertTrue("$state", state is ConnectionState.Bonding)
+
+        iPhone.finishesUnderFixedAddress()
+        assertEquals("saved without waiting for the first session", iPhone.fixed.address, savedAddress)
+        iPhone.accept()
+        assertTrue("$state", state is ConnectionState.Connected)
+        assertEquals("ANCS is not available there", 0, shadowOf(iPhone.classic).bluetoothGatts.size)
+    }
+
+    @Test
+    fun `the new address may be announced before the old one ends`() {
+        linkInWithoutApp()
+        iPhone.movesToFixedAddress(announcedFirst = true)
+        idleFor(Duration.ofSeconds(5))
+        iPhone.finishesUnderFixedAddress()
+        iPhone.accept()
+        assertTrue("$state", state is ConnectionState.Connected)
+    }
+
+    /** 兩份配對都沒有標明類型時，先完成的可能是傳統藍牙那一份，不能停在它上面。 */
+    @Test
+    fun `the BLE pairing wins even when the classic one is not labelled`() {
+        linkInWithoutApp()
+        shadowOf(iPhone.classic).setType(BluetoothDevice.DEVICE_TYPE_UNKNOWN)
+        iPhone.acceptPairingUnderFixedAddress()
+        assertTrue("$state", state is ConnectionState.Connected)
+        assertEquals(iPhone.fixed.address, savedAddress)
+        assertEquals(0, shadowOf(iPhone.classic).bluetoothGatts.size)
+    }
+
+    /** iPhone 先開始配對時，手錶可能還沒讀到服務。這時再要求配對，會打斷正在進行的那一次。 */
+    @Test
+    fun `a pairing that already moved is not requested again`() {
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_ADVERTISE)
+        iPhone.notPairedYet()
+        iPhone.startsPairingItself()
+        ReconnectMode.set(app, ReconnectMode.ADVERTISE)
+        service.create()
+        send(AncsService.ACTION_CONNECT) { putExtra(AncsService.EXTRA_DEVICE_ADDRESS, iPhone.device.address) }
+        iPhone.movesToFixedAddress()
+        iPhone.accept()
+        assertTrue("$state", state is ConnectionState.Bonding)
+        iPhone.finishesUnderFixedAddress()
+        iPhone.accept()
+        assertTrue("$state", state is ConnectionState.Connected)
+    }
+
+    @Test
+    fun `a moved pairing that never finishes is given up`() {
+        linkInWithoutApp()
+        iPhone.movesToFixedAddress()
+        idleFor(Duration.ofSeconds(15))
+        assertEquals(pairingFailed, state)
+    }
+
+    @Test
+    fun `a moved pairing that fails says so right away`() {
+        linkInWithoutApp()
+        iPhone.movesToFixedAddress()
+        iPhone.failsUnderFixedAddress()
+        assertEquals(pairingFailed, state)
+    }
+
+    /** 換位址時連線也可能中斷。配對結果仍然有效，iPhone 會自己連回來。 */
+    @Test
+    fun `a link lost while the pairing moves does not lose the pairing`() {
+        linkInWithoutApp()
+        iPhone.movesToFixedAddress()
+        iPhone.dropLink()
+        assertTrue("$state", state is ConnectionState.Bonding)
+        iPhone.finishesUnderFixedAddress()
+        assertEquals(iPhone.fixed.address, savedAddress)
+        assertEquals(1, iPhone.advertisements)
+        iPhone.linkIn()
+        iPhone.accept()
+        assertTrue("$state", state is ConnectionState.Connected)
+    }
+
+    /** 原位址不一定會收到「結束」。換位址後又斷線的話，就沒有別的通知可以等，不能一直停在配對中。 */
+    @Test
+    fun `a pairing that moved and lost its link is given up soon`() {
+        linkInWithoutApp()
+        iPhone.startsPairingUnderFixedAddress()
+        iPhone.dropLink()
+        idleFor(Duration.ofSeconds(12))
+        assertEquals(pairingFailed, state)
+    }
+
+    /** 系統在最後一個使用者離開時切斷連線，會打斷剛完成的配對。 */
+    @Test
+    fun `the old connection is kept until the new one is requested`() {
+        linkInWithoutApp()
+        val old = iPhone.link
+        var closedTooEarly: Boolean? = null
+        shadowOf(iPhone.fixed).setGattConnectionInterceptor { closedTooEarly = old.isClosed }
+        iPhone.movesToFixedAddress()
+        iPhone.finishesUnderFixedAddress()
+        assertEquals(false, closedTooEarly)
+        assertTrue("the old one is let go afterwards", old.isClosed)
+    }
+
+    /** 用新位址連不上時，要放掉舊連線、改等 iPhone 自己連回來，不能停在「正在連線」。 */
+    @Test
+    fun `an iPhone that cannot be reached under the new address is waited for`() {
+        linkInWithoutApp()
+        iPhone.movesToFixedAddress()
+        iPhone.finishesUnderFixedAddress()
+        assertEquals(0, iPhone.advertisements)
+        idleFor(Duration.ofSeconds(12))
+        assertEquals(1, iPhone.advertisements)
+        iPhone.linkIn()
+        iPhone.accept()
+        assertTrue("$state", state is ConnectionState.Connected)
+    }
+
+    /** 第二次連線又跳出配對要求：已經配對過的位址，App 不能再要求配對。 */
+    @Test
+    fun `an iPhone that comes back is not paired again`() {
+        linkInWithoutApp()
+        iPhone.acceptPairingUnderFixedAddress()
+        shadowOf(iPhone.fixed).setCreatedBond(false) // 再要求配對的話會被拒絕，並顯示配對失敗
+        iPhone.dropLink()
+        iPhone.linkIn()
+        iPhone.accept()
+        assertTrue("$state", state is ConnectionState.Connected)
+    }
+
+    /** 配對時就記住位址了，但從來沒收過通知：不能當成「只是還沒解鎖」而一直等。 */
+    @Test
+    fun `a newly paired iPhone without notifications says so`() {
+        linkInWithoutApp()
+        iPhone.offersAncs = false
+        iPhone.acceptPairingUnderFixedAddress()
+        repeat(20) {
+            idleFor(Duration.ofSeconds(1))
+            if (!iPhone.link.isConnected && !iPhone.link.isClosed) iPhone.accept()
+        }
+        assertEquals(ConnectionState.Error(app.getString(R.string.error_not_an_iphone)), state)
+    }
+
+    /** 等 iPhone 回到範圍內可能要很久，這段時間使用者可能會配對耳機。 */
+    @Test
+    fun `another device paired while waiting for the iPhone is left alone`() {
+        connect()
+        iPhone.dropLink()
+        idleFor(Duration.ofSeconds(4))
+        assertTrue("$state", state is ConnectionState.Connecting)
+        iPhone.anotherDevicePairs()
+        iPhone.accept()
+        assertTrue("$state", state is ConnectionState.Connected)
+        assertEquals(iPhone.paired.address, savedAddress)
     }
 
     // endregion
@@ -311,6 +466,31 @@ class AncsServiceTest {
         iPhone.cannotBeReached()
         idleFor(Duration.ofMinutes(1))
         assertEquals(ConnectionState.Disconnected(), state)
+    }
+
+    // endregion
+
+    // region 記錄
+
+    /** 配對時同一支 iPhone 會出現三個位址，記錄要分得出是哪一個，但不能留下完整位址。 */
+    @Test
+    fun `the log tells the addresses apart without revealing them`() {
+        linkInWithoutApp()
+        iPhone.acceptPairingUnderFixedAddress()
+        val log = ShadowLog.getLogs().filter { it.tag == "BondStateReceiver" }.map { it.msg }
+        assertEquals(
+            listOf(
+                "…AA:BB LE: BONDING -> NONE",
+                "…16:85 LE: NONE -> BONDING",
+                "…F3:D6 BR/EDR: NONE -> BONDING",
+                "…F3:D6 BR/EDR: BONDING -> BONDED",
+                "…16:85 LE: BONDING -> BONDED"
+            ),
+            log
+        )
+        val everything = ShadowLog.getLogs().joinToString("\n") { it.msg.orEmpty() }
+        listOf(iPhone.fixed, iPhone.classic).forEach { assertFalse(it.address in everything) }
+        assertFalse("5A:11:22" in everything)
     }
 
     // endregion
