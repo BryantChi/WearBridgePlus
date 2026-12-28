@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
 import com.wearos.ancsbridge.AncsApplication
+import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.model.ConnectionState
 import org.junit.After
@@ -19,6 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 
 private const val LINE = "jp.naver.line"
 
@@ -148,6 +150,53 @@ class AncsServiceTest {
         iPhone.remove(uid = 1, category = AncsConstants.CATEGORY_ACTIVE_CALL)
         iPhone.answerAppName("com.apple.mobilephone", "電話")
         assertNull(shown(1))
+    }
+
+    // endregion
+
+    // region 看不到 ANCS
+
+    @Test
+    fun `an iPhone that hides its notifications is not reconnected every two seconds`() {
+        connect() // 記住這支 iPhone
+        iPhone.offersAncs = false
+        iPhone.dropLink()
+
+        val before = iPhone.connectionAttempts
+        repeat(600) {
+            idleFor(Duration.ofSeconds(1))
+            if (!iPhone.link.isConnected && !iPhone.link.isClosed) iPhone.accept()
+        }
+        val attempts = iPhone.connectionAttempts - before
+        assertTrue("$attempts attempts in ten minutes", attempts in 3..25)
+    }
+
+    /** iPhone 重新開機後要解鎖才看得到 ANCS，可能是好幾個小時之後。 */
+    @Test
+    fun `notifications return as soon as the iPhone offers them again`() {
+        connect()
+        iPhone.offersAncs = false
+        iPhone.dropLink()
+        idleFor(Duration.ofSeconds(4))
+        iPhone.accept()
+        assertTrue(AncsService.sharedConnectionState.value !is ConnectionState.Connected)
+
+        iPhone.startOfferingAncs()
+        assertTrue(AncsService.sharedConnectionState.value is ConnectionState.Connected)
+    }
+
+    @Test
+    fun `a device that never had notifications is given up with an explanation`() {
+        iPhone.offersAncs = false
+        start()
+        repeat(120) {
+            idleFor(Duration.ofSeconds(1))
+            if (!iPhone.link.isConnected && !iPhone.link.isClosed) iPhone.accept()
+        }
+        assertEquals(3, iPhone.connectionAttempts)
+        assertEquals(
+            ConnectionState.Error(app.getString(R.string.error_not_an_iphone)), AncsService.sharedConnectionState.value
+        )
     }
 
     // endregion

@@ -25,7 +25,8 @@ class GattCallback(
     private val onCharacteristicReadCallback: ((BluetoothGattCharacteristic, ByteArray) -> Unit)? = null,
     private val onCallStateChanged: ((ByteArray) -> Unit)? = null,
     /** Characteristics that aren't ANCS/companion (uppercase UUID, value). Returns true if handled. */
-    private val onOtherCharacteristicChanged: ((String, ByteArray) -> Boolean)? = null
+    private val onOtherCharacteristicChanged: ((String, ByteArray) -> Boolean)? = null,
+    private val onServicesChanged: ((BluetoothGatt) -> Unit)? = null
 ) : BluetoothGattCallback() {
 
     companion object {
@@ -54,6 +55,11 @@ class GattCallback(
             }
         }
         onServicesDiscoveredCallback(gatt, status)
+    }
+
+    override fun onServiceChanged(gatt: BluetoothGatt) {
+        Log.i(TAG, "The iPhone's services changed")
+        onServicesChanged?.invoke(gatt)
     }
 
     @Deprecated("Deprecated in Java")

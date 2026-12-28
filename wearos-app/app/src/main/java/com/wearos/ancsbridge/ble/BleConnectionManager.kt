@@ -42,6 +42,7 @@ class BleConnectionManager(private val context: Context) {
         private const val INITIAL_RECONNECT_DELAY_MS = 3_000L
         private const val TARGET_MTU = 512
         private const val MAX_SERVICE_DISCOVERY_RETRIES = 2
+        private const val ANCS_RETRY_DELAY_MS = 2_000L
         private const val PREFS_NAME = "wearbridge"
         private const val KEY_PAIRED_IPHONE = "paired_iphone_address"
 
@@ -154,7 +155,6 @@ class BleConnectionManager(private val context: Context) {
 
     private val gattCallback = GattCallback(
         onConnected = { gatt ->
-            reconnectDelay = INITIAL_RECONNECT_DELAY_MS
             val displayName = if (isTruncatedBleName(gatt.device.name ?: "")) "iPhone" else (gatt.device.name ?: "iPhone")
             _connectionState.value = ConnectionState.Connecting(displayName)
 
@@ -191,25 +191,7 @@ class BleConnectionManager(private val context: Context) {
                     _connectionState.value = ConnectionState.Bonding(bondDisplayName)
                     gatt.device.createBond()
                 } else {
-                    // Bonded but ANCS still not visible — retry once, then give up
-                    // (this device may not be an iPhone)
-                    serviceDiscoveryRetries++
-                    if (serviceDiscoveryRetries <= MAX_SERVICE_DISCOVERY_RETRIES) {
-                        Log.w(TAG, "Bonded but ANCS not found, retry $serviceDiscoveryRetries/$MAX_SERVICE_DISCOVERY_RETRIES")
-                        scope.launch {
-                            gatt.disconnect()
-                            delay(2000)
-                            connect(gatt.device, autoReconnect = false)
-                        }
-                    } else {
-                        Log.e(TAG, "ANCS not found after $MAX_SERVICE_DISCOVERY_RETRIES retries — not an iPhone?")
-                        _connectionState.value = ConnectionState.Error(context.getString(R.string.error_not_an_iphone))
-                        scope.launch {
-                            gatt.disconnect()
-                            gatt.close()
-                            this@BleConnectionManager.gatt = null
-                        }
-                    }
+                    retryWithoutAncs(gatt)
                 }
                 return@GattCallback
             }
@@ -273,6 +255,8 @@ class BleConnectionManager(private val context: Context) {
                     // The bonded-but-no-ANCS retry connects with autoReconnect off; a working
                     // session should reconnect on its own again.
                     if (targetDevice != null) autoReconnect = true
+                    // 訂閱成功才算恢復正常。只看藍牙連上就歸零的話，看不到 ANCS 時會每隔幾秒重連，一直耗電
+                    reconnectDelay = INITIAL_RECONNECT_DELAY_MS
                     // Show initial name (may be truncated BLE name)
                     val deviceName = resolveDeviceName()
                     _connectionState.value = ConnectionState.Connected(deviceName)
@@ -321,8 +305,46 @@ class BleConnectionManager(private val context: Context) {
         },
         onOtherCharacteristicChanged = { uuid, data ->
             ams.onCharacteristicChanged(uuid, data)
+        },
+        onServicesChanged = { gatt ->
+            // ANCS 不保證一直存在（例如 iPhone 重新開機後還沒解鎖）。它出現時 iPhone 會通知，不必等下一次重連
+            if (notificationSourceChar == null) gatt.discoverServices()
         }
     )
+
+    /** 已配對，卻看不到 ANCS。 */
+    private fun retryWithoutAncs(gatt: BluetoothGatt) {
+        val device = gatt.device
+        if (device.address == savedIPhone(context)?.address) {
+            // 曾經正常使用的 iPhone 不能放棄：可能只是還沒解鎖。保持連線等它通知；
+            // 等不到就斷線重來，間隔逐次拉長
+            Log.w(TAG, "ANCS not offered by the known iPhone, waiting")
+            reconnectJob?.cancel()
+            reconnectJob = scope.launch {
+                delay(nextReconnectDelay())
+                if (this@BleConnectionManager.gatt === gatt && notificationSourceChar == null) gatt.disconnect()
+            }
+            return
+        }
+        serviceDiscoveryRetries++
+        if (serviceDiscoveryRetries <= MAX_SERVICE_DISCOVERY_RETRIES) {
+            Log.w(TAG, "Bonded but ANCS not found, retry $serviceDiscoveryRetries/$MAX_SERVICE_DISCOVERY_RETRIES")
+            autoReconnect = false // 由下面決定何時重試，斷線時不要再另外排一次
+            gatt.disconnect()
+            reconnectJob?.cancel()
+            reconnectJob = scope.launch {
+                delay(ANCS_RETRY_DELAY_MS)
+                open(device, autoConnect = false)
+            }
+        } else {
+            Log.e(TAG, "ANCS not found after $MAX_SERVICE_DISCOVERY_RETRIES retries — not an iPhone?")
+            autoReconnect = false
+            gatt.disconnect()
+            gatt.close() // 立刻關閉就不會再收到斷線回呼，否則它會把下面的說明蓋掉
+            this.gatt = null
+            _connectionState.value = ConnectionState.Error(context.getString(R.string.error_not_an_iphone))
+        }
+    }
 
     /**
      * Connect to a BLE device (iPhone).
@@ -341,13 +363,16 @@ class BleConnectionManager(private val context: Context) {
         this.userDisconnected = false
         this.targetDevice = device
         this.serviceDiscoveryRetries = 0
+        open(device, autoConnect = false) // faster initial connection
+    }
 
+    private fun open(device: BluetoothDevice, autoConnect: Boolean) {
         _connectionState.value = ConnectionState.Connecting(if (isTruncatedBleName(device.name ?: "")) "iPhone" else (device.name ?: "iPhone"))
 
         // A new link starts from scratch: stale characteristics would make it skip the ANCS subscription.
         clearCharacteristics()
         gatt?.close()
-        gatt = connectGatt(device, autoConnect = false) // faster initial connection
+        gatt = connectGatt(device, autoConnect)
     }
 
     /**
@@ -367,12 +392,7 @@ class BleConnectionManager(private val context: Context) {
         this.autoReconnect = true
         this.userDisconnected = false
         this.serviceDiscoveryRetries = 0
-
-        _connectionState.value = ConnectionState.Connecting(if (isTruncatedBleName(device.name ?: "")) "iPhone" else (device.name ?: "iPhone"))
-
-        clearCharacteristics()
-        gatt?.close()
-        gatt = connectGatt(device, autoConnect = true) // chipset whitelist, battery efficient
+        open(device, autoConnect = true) // chipset whitelist, battery efficient
     }
 
     /**
@@ -630,11 +650,13 @@ class BleConnectionManager(private val context: Context) {
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
             Log.i(TAG, "Scheduling reconnect in ${reconnectDelay}ms")
-            delay(reconnectDelay)
-            reconnectDelay = (reconnectDelay * 2).coerceAtMost(MAX_RECONNECT_DELAY_MS)
+            delay(nextReconnectDelay())
             targetDevice?.let { reconnect(it) }
         }
     }
+
+    private fun nextReconnectDelay(): Long =
+        reconnectDelay.also { reconnectDelay = (it * 2).coerceAtMost(MAX_RECONNECT_DELAY_MS) }
 
     private fun clearCharacteristics() {
         notificationSourceChar = null
