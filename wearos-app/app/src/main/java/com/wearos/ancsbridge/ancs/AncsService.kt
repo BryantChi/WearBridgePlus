@@ -11,6 +11,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.IBinder
 import android.os.Vibrator
 import android.util.Log
@@ -27,6 +28,7 @@ import com.wearos.ancsbridge.ble.BleConnectionManager
 import com.wearos.ancsbridge.ble.BleScanner
 import com.wearos.ancsbridge.ble.BondStateReceiver
 import com.wearos.ancsbridge.ble.ReconnectMode
+import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
 import com.wearos.ancsbridge.model.AncsEvent
 import com.wearos.ancsbridge.model.AncsNotification
 import com.wearos.ancsbridge.model.ConnectionState
@@ -109,6 +111,7 @@ class AncsService : Service() {
     private val redeliveryFilter = RedeliveryFilter()
     private val app get() = application as AncsApplication
     private val settings get() = app.notificationSettings.settings.value
+    private val diagnostics get() = app.diagnostics
 
     // Track active notification IDs in posting order (oldest first) for auto-cleanup
     private val activeNotificationIds = ArrayDeque<Int>()
@@ -155,6 +158,10 @@ class AncsService : Service() {
         AncsConnectionService.registerPhoneAccount(this)
 
         startForeground(SERVICE_NOTIFICATION_ID, buildServiceNotification(getString(R.string.status_starting)))
+        diagnostics.serviceStarted(
+            getSystemService(BatteryManager::class.java)
+                .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 1..100 }
+        )
 
         // Listen for Notification Source events
         scope.launch {
@@ -198,12 +205,17 @@ class AncsService : Service() {
                 }
                 // 讀到 iPhone 名稱時會再收到一次 Connected，那仍是同一次連線
                 if (state is ConnectionState.Connected) {
-                    if (!isSessionActive) session = AncsSession(System.currentTimeMillis())
+                    if (!isSessionActive) {
+                        session = AncsSession(System.currentTimeMillis())
+                        diagnostics.record(DiagnosticEvent.CONNECTED)
+                    }
                     isSessionActive = true
                 } else if (isSessionActive) {
                     isSessionActive = false
                     requester.onLinkLost()
+                    diagnostics.record(DiagnosticEvent.DISCONNECTED)
                 }
+                if (state is ConnectionState.Error) diagnostics.record(DiagnosticEvent.CONNECTION_ERROR)
                 // The link dropped while a call was ringing: its REMOVED will never come.
                 if (state !is ConnectionState.Connected && state !is ConnectionState.Connecting &&
                     activeCallUid != -1L
@@ -328,12 +340,16 @@ class AncsService : Service() {
             when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
                 BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
                     Log.w(TAG, "Bluetooth going off: resetting connection")
+                    if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, 0) == BluetoothAdapter.STATE_OFF) {
+                        diagnostics.record(DiagnosticEvent.BLUETOOTH_OFF)
+                    }
                     stopAdvertising()
                     advertiser.close()
                     connectionManager.onBluetoothOff()
                 }
                 BluetoothAdapter.STATE_ON -> {
                     Log.i(TAG, "Bluetooth on: reconnecting")
+                    diagnostics.record(DiagnosticEvent.BLUETOOTH_ON)
                     // ADVERTISE mode: restart on the live stack (no-op in AUTO_CONNECT)
                     stopAdvertising()
                     startAdvertisingForBondedIPhone()
@@ -441,6 +457,7 @@ class AncsService : Service() {
 
                 if (event.isIncomingCall && !settings.allowsCall(minuteOfDay())) {
                     Log.i(TAG, "Quiet hours: not ringing for uid=${event.notificationUid}")
+                    diagnostics.record(DiagnosticEvent.NOTIFICATION_FILTERED)
                     return
                 }
 
@@ -545,11 +562,13 @@ class AncsService : Service() {
         if (isStale(queued)) return
         if (notification == null) {
             Log.w(TAG, "No attributes received for uid=${event.notificationUid}")
+            diagnostics.record(DiagnosticEvent.NOTIFICATION_READ_FAILED)
             return
         }
         val time = AncsSession.parseDate(notification.date)
         if (!event.isIncomingCall && queued.session.isBacklog(time, System.currentTimeMillis())) {
             Log.d(TAG, "Skipping backlog replayed after reconnect uid=${event.notificationUid}")
+            diagnostics.record(DiagnosticEvent.NOTIFICATION_BACKLOG_SKIPPED)
             return
         }
         postNotification(queued, notification)
@@ -592,6 +611,7 @@ class AncsService : Service() {
         app.notificationSettings.recordApp(notification.appIdentifier, appName ?: notification.appIdentifier)
         if (delivery == Delivery.DROP) {
             Log.d(TAG, "Filtered out by app rule uid=${notification.uid}")
+            diagnostics.record(DiagnosticEvent.NOTIFICATION_FILTERED)
             return
         }
 
@@ -684,6 +704,7 @@ class AncsService : Service() {
         // An update (MODIFIED) re-posts the same ID: keep one entry per notification.
         activeNotificationIds.remove(notifId)
         activeNotificationIds.addLast(notifId)
+        diagnostics.record(DiagnosticEvent.NOTIFICATION_SHOWN)
         app.history.record(
             HistoryItem(notification.uid, appLabel, senderName, messagePreview, notifTime),
             enabled = settings.keepHistory
@@ -752,6 +773,7 @@ class AncsService : Service() {
             return
         }
         activeCallUid = notification.uid
+        diagnostics.record(DiagnosticEvent.INCOMING_CALL)
 
         // 1. Report to Telecom framework — self-managed connection allows
         //    our foreground service to launch activities while ringing
@@ -832,6 +854,7 @@ class AncsService : Service() {
     }
 
     private fun reportFailedAction() {
+        diagnostics.record(DiagnosticEvent.ACTION_FAILED)
         Toast.makeText(this, R.string.action_failed, Toast.LENGTH_LONG).show()
     }
 

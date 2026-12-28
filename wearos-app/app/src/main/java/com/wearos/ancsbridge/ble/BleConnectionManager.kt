@@ -58,6 +58,10 @@ class BleConnectionManager(private val context: Context) {
             return adapter?.bondedDevices?.firstOrNull { it.address == address }
         }
 
+        /** 刪除記住的 iPhone 位址與重新連線方式。 */
+        fun forgetIPhone(context: Context) =
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+
         private val IPHONE_NAMES = listOf("iPhone", "AncsBrid", "AppleToWe", "WearBrid")
 
         fun bondedIPhone(context: Context): BluetoothDevice? {

@@ -98,6 +98,7 @@
     <string name="settings_apps">App 過濾</string>
     <string name="settings_quiet_hours">靜音時段</string>
     <string name="settings_history">最近的通知</string>
+    <string name="settings_diagnostics">診斷</string>
     <string name="settings_about">關於</string>
     <string name="privacy_title">顯示內容</string>
     <string name="privacy_show_all">全部顯示</string>
@@ -129,6 +130,48 @@
     <string name="history_empty">還沒有通知。</string>
     <string name="history_off">請先到「通知」開啟「保留最近通知」。</string>
     <string name="history_clear">清除列表</string>
+
+    <!-- 隱私與資料 -->
+    <string name="settings_privacy">隱私與資料</string>
+    <string name="clear_data">清除所有資料</string>
+    <string name="clear_data_confirm">再按一次確認清除</string>
+    <string name="clear_data_done">已清除</string>
+    <string name="clear_data_desc">會中斷連線，並刪除設定、App 清單、最近的通知，以及記住的 iPhone。</string>
+    <string name="unpair">到藍牙設定解除配對</string>
+    <string name="manage_permissions">管理權限</string>
+    <string name="settings_not_available">這支手錶沒有這個頁面，請從手錶的「設定」操作。</string>
+
+    <!-- 診斷 -->
+    <string name="diag_checks">檢查項目</string>
+    <string name="diag_bluetooth">藍牙</string>
+    <string name="diag_bluetooth_permission">鄰近裝置權限</string>
+    <string name="diag_notification_permission">通知權限</string>
+    <string name="diag_full_screen">來電全螢幕顯示</string>
+    <string name="diag_bonded">已配對 iPhone</string>
+    <string name="diag_ancs">已連線 iPhone</string>
+    <string name="diag_telecom">系統來電功能</string>
+    <string name="diag_ok">正常</string>
+    <string name="diag_problem">需要處理</string>
+    <string name="diag_unavailable">這支手錶沒有</string>
+    <string name="diag_since_start">服務啟動後</string>
+    <string name="diag_running">已執行</string>
+    <string name="diag_duration">%1$d 小時 %2$d 分</string>
+    <string name="diag_battery">手錶電量</string>
+    <string name="diag_battery_change">%1$d%% → %2$d%%</string>
+    <string name="diag_shown">已顯示</string>
+    <string name="diag_filtered">被過濾</string>
+    <string name="diag_backlog">略過的舊通知</string>
+    <string name="diag_read_failed">讀取失敗</string>
+    <string name="diag_calls">來電</string>
+    <string name="diag_action_failed">操作未送出</string>
+    <string name="diag_log">連線紀錄</string>
+    <string name="diag_not_running">服務沒有在執行。</string>
+    <string name="event_service_started">服務啟動</string>
+    <string name="event_connected">已連線</string>
+    <string name="event_disconnected">中斷連線</string>
+    <string name="event_error">連線錯誤</string>
+    <string name="event_bluetooth_off">藍牙關閉</string>
+    <string name="event_bluetooth_on">藍牙開啟</string>
 
     <!-- 關於 -->
     <string name="about_version">版本 %1$s</string>

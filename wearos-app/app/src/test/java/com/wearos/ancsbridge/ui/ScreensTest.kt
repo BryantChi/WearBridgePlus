@@ -18,6 +18,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.wear.compose.material3.AppScaffold
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.diagnostics.CheckResult
+import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
+import com.wearos.ancsbridge.diagnostics.Diagnostics
+import com.wearos.ancsbridge.diagnostics.SystemCheck
 import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.notification.AppRule
 import com.wearos.ancsbridge.notification.ContentPrivacy
@@ -186,10 +191,46 @@ class ScreensTest {
     }
 
     @Test
+    fun `diagnostics show problems and measured numbers`() {
+        var now = 0L
+        val diagnostics = Diagnostics { now }.apply {
+            serviceStarted(90)
+            record(DiagnosticEvent.CONNECTED)
+            repeat(12) { record(DiagnosticEvent.NOTIFICATION_SHOWN) }
+        }
+        val checks = listOf(
+            SystemCheck(R.string.diag_bluetooth, CheckResult.OK),
+            SystemCheck(R.string.diag_full_screen, CheckResult.PROBLEM),
+            SystemCheck(R.string.diag_telecom, CheckResult.UNAVAILABLE)
+        )
+        val state = diagnostics.state.value
+        show { DiagnosticsScreen(checks, state, batteryNow = 72, now = 9 * 3_600_000L + 5 * 60_000L) }
+        save("diagnostics")
+        compose.onNodeWithText("需要處理").assertIsDisplayed()
+        scrollTo("9 小時 5 分")
+        scrollTo("90% → 72%")
+        scrollTo("12")
+        save("diagnostics_counts")
+    }
+
+    @Test
     fun `settings menu lists every page`() {
         show { SettingsMenu {} }
         save("settings")
-        listOf("通知", "App 過濾", "靜音時段", "最近的通知", "關於").forEach { scrollTo(it) }
+        listOf("通知", "App 過濾", "靜音時段", "最近的通知", "隱私與資料", "診斷", "關於").forEach { scrollTo(it) }
+    }
+
+    @Test
+    fun `clearing all data needs a second tap`() {
+        var cleared = 0
+        show { PrivacyScreen(onClearData = { cleared++ }, onUnpair = {}, onPermissions = {}) }
+        save("privacy")
+        scrollTo("清除所有資料")
+        compose.onNodeWithText("清除所有資料").performClick()
+        assertEquals("one tap must not erase anything", 0, cleared)
+        compose.onNodeWithText("再按一次確認清除").performClick()
+        assertEquals(1, cleared)
+        compose.onNodeWithText("已清除").assertIsDisplayed()
     }
 
     @Test

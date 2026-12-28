@@ -1,13 +1,18 @@
 package com.wearos.ancsbridge
 
+import android.Manifest
+import com.wearos.ancsbridge.ancs.AncsService
+import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.notification.ContentPrivacy
 import com.wearos.ancsbridge.notification.HistoryItem
 import com.wearos.ancsbridge.notification.NotificationSettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -15,6 +20,23 @@ import org.robolectric.annotation.Config
 class AncsApplicationTest {
 
     private val app = RuntimeEnvironment.getApplication() as AncsApplication
+
+    /** 沒有藍牙權限時，系統不允許服務成為 connectedDevice 前景服務，一啟動就會閃退。 */
+    @Test
+    fun `clearing all data without the Bluetooth permission does not start the service`() {
+        app.clearAllData()
+        assertNull(shadowOf(app).nextStartedService)
+    }
+
+    /** 還連著的話，服務會馬上把 iPhone 的位址存回去。 */
+    @Test
+    fun `clearing all data disconnects first`() {
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT)
+        ReconnectMode.set(app, ReconnectMode.ADVERTISE)
+        app.clearAllData()
+        assertEquals(AncsService.ACTION_DISCONNECT, shadowOf(app).nextStartedService?.action)
+        assertEquals(ReconnectMode.AUTO_CONNECT, ReconnectMode.get(app))
+    }
 
     private fun recordMessage() = app.history.record(HistoryItem(1, "LINE", "小明", "驗證碼 482913", 0), enabled = true)
 

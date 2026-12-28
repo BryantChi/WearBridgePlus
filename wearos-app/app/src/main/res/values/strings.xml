@@ -100,6 +100,7 @@
     <string name="settings_apps">Apps</string>
     <string name="settings_quiet_hours">Quiet hours</string>
     <string name="settings_history">Recent notifications</string>
+    <string name="settings_diagnostics">Diagnostics</string>
     <string name="settings_about">About</string>
     <string name="privacy_title">On-screen content</string>
     <string name="privacy_show_all">Show everything</string>
@@ -131,6 +132,48 @@
     <string name="history_empty">No notifications yet.</string>
     <string name="history_off">Turn on “Keep recent list” under Notifications.</string>
     <string name="history_clear">Clear list</string>
+
+    <!-- 隱私與資料 -->
+    <string name="settings_privacy">Privacy and data</string>
+    <string name="clear_data">Clear all data</string>
+    <string name="clear_data_confirm">Tap again to clear</string>
+    <string name="clear_data_done">Cleared</string>
+    <string name="clear_data_desc">Disconnects and deletes settings, the app list, recent notifications and the saved iPhone.</string>
+    <string name="unpair">Unpair in Bluetooth settings</string>
+    <string name="manage_permissions">Manage permissions</string>
+    <string name="settings_not_available">This watch has no such page. Use its Settings app.</string>
+
+    <!-- 診斷 -->
+    <string name="diag_checks">Checks</string>
+    <string name="diag_bluetooth">Bluetooth</string>
+    <string name="diag_bluetooth_permission">Nearby devices permission</string>
+    <string name="diag_notification_permission">Notification permission</string>
+    <string name="diag_full_screen">Full-screen call alerts</string>
+    <string name="diag_bonded">iPhone paired</string>
+    <string name="diag_ancs">iPhone connected</string>
+    <string name="diag_telecom">System call support</string>
+    <string name="diag_ok">OK</string>
+    <string name="diag_problem">Needs attention</string>
+    <string name="diag_unavailable">Not on this watch</string>
+    <string name="diag_since_start">Since the service started</string>
+    <string name="diag_running">Running for</string>
+    <string name="diag_duration">%1$d h %2$d min</string>
+    <string name="diag_battery">Watch battery</string>
+    <string name="diag_battery_change">%1$d%% → %2$d%%</string>
+    <string name="diag_shown">Shown</string>
+    <string name="diag_filtered">Filtered out</string>
+    <string name="diag_backlog">Old ones skipped</string>
+    <string name="diag_read_failed">Could not be read</string>
+    <string name="diag_calls">Calls</string>
+    <string name="diag_action_failed">Actions not sent</string>
+    <string name="diag_log">Connection log</string>
+    <string name="diag_not_running">The service is not running.</string>
+    <string name="event_service_started">Service started</string>
+    <string name="event_connected">Connected</string>
+    <string name="event_disconnected">Disconnected</string>
+    <string name="event_error">Connection error</string>
+    <string name="event_bluetooth_off">Bluetooth off</string>
+    <string name="event_bluetooth_on">Bluetooth on</string>
 
     <!-- 關於 -->
     <string name="about_version">Version %1$s</string>

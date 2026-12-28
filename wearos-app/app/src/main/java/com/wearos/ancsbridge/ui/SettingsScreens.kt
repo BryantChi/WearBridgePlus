@@ -1,19 +1,25 @@
 package com.wearos.ancsbridge.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
 import android.text.format.DateFormat
+import android.widget.Toast
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -23,6 +29,8 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.items
+import androidx.wear.compose.material3.Button
+import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.ListSubHeader
 import androidx.wear.compose.material3.MaterialTheme
@@ -33,6 +41,13 @@ import androidx.wear.compose.material3.TimePicker
 import androidx.wear.compose.navigation.composable
 import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.ancs.AncsService
+import com.wearos.ancsbridge.diagnostics.CheckResult
+import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
+import com.wearos.ancsbridge.diagnostics.DiagnosticsState
+import com.wearos.ancsbridge.diagnostics.SystemCheck
+import com.wearos.ancsbridge.diagnostics.runSystemChecks
+import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.notification.AppRule
 import com.wearos.ancsbridge.notification.ContentPrivacy
 import com.wearos.ancsbridge.notification.HistoryItem
@@ -51,6 +66,8 @@ private const val QUIET = "settings/quiet"
 private const val QUIET_START = "settings/quiet/start"
 private const val QUIET_END = "settings/quiet/end"
 private const val HISTORY = "settings/history"
+private const val PRIVACY = "settings/privacy"
+private const val DIAGNOSTICS = "settings/diagnostics"
 private const val ABOUT = "settings/about"
 
 private val DEFAULT_QUIET_HOURS = QuietHours(startMinute = 23 * 60, endMinute = 7 * 60)
@@ -128,6 +145,30 @@ internal fun NavGraphBuilder.settingsScreens(nav: NavHostController) {
         val settings by app.notificationSettings.settings.collectAsState()
         HistoryScreen(items, enabled = settings.keepHistory, onClear = app.history::clear)
     }
+    composable(PRIVACY) {
+        val app = app()
+        val context = LocalContext.current
+        PrivacyScreen(
+            onClearData = app::clearAllData,
+            onUnpair = { context.openSettings(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
+            onPermissions = { context.openSettings(appDetailsIntent(context)) }
+        )
+    }
+    composable(DIAGNOSTICS) {
+        val app = app()
+        val state by app.diagnostics.state.collectAsState()
+        val connection by AncsService.sharedConnectionState.collectAsState()
+        val battery = remember(state) {
+            app.getSystemService(BatteryManager::class.java)
+                .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 1..100 }
+        }
+        DiagnosticsScreen(
+            checks = remember(connection) { runSystemChecks(app, connection is ConnectionState.Connected) },
+            state = state,
+            batteryNow = battery,
+            now = System.currentTimeMillis()
+        )
+    }
     composable(ABOUT) {
         val context = LocalContext.current
         val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
@@ -145,6 +186,8 @@ fun SettingsMenu(onOpen: (String) -> Unit) {
         R.string.settings_apps to APPS,
         R.string.settings_quiet_hours to QUIET,
         R.string.settings_history to HISTORY,
+        R.string.settings_privacy to PRIVACY,
+        R.string.settings_diagnostics to DIAGNOSTICS,
         R.string.settings_about to ABOUT
     )
     WearList(stringResource(R.string.settings)) {
@@ -310,8 +353,114 @@ fun HistoryScreen(items: List<HistoryItem>, enabled: Boolean, onClear: () -> Uni
     }
 }
 
+@Composable
+fun DiagnosticsScreen(checks: List<SystemCheck>, state: DiagnosticsState, batteryNow: Int?, now: Long) {
+    val timeFormat = DateFormat.getTimeFormat(LocalContext.current)
+    WearList(stringResource(R.string.settings_diagnostics)) {
+        subHeader(R.string.diag_checks)
+        items(checks) { check ->
+            val (text, color) = when (check.result) {
+                CheckResult.OK -> R.string.diag_ok to ConnectedGreen
+                CheckResult.PROBLEM -> R.string.diag_problem to MaterialTheme.colorScheme.error
+                CheckResult.UNAVAILABLE -> R.string.diag_unavailable to MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            ValueRow(stringResource(check.label), stringResource(text), color)
+        }
+
+        subHeader(R.string.diag_since_start)
+        val startedAt = state.startedAt ?: return@WearList message(R.string.diag_not_running)
+        item {
+            val minutes = ((now - startedAt) / 60_000).toInt()
+            ValueRow(stringResource(R.string.diag_running), stringResource(R.string.diag_duration, minutes / 60, minutes % 60))
+        }
+        if (state.batteryAtStart != null && batteryNow != null) {
+            item {
+                ValueRow(
+                    stringResource(R.string.diag_battery),
+                    stringResource(R.string.diag_battery_change, state.batteryAtStart, batteryNow)
+                )
+            }
+        }
+        items(COUNTERS) { (label, event) -> ValueRow(stringResource(label), state.count(event).toString()) }
+
+        subHeader(R.string.diag_log)
+        items(state.connectionLog) { entry ->
+            CONNECTION_LABELS[entry.event]?.let { label ->
+                ValueRow(stringResource(label), timeFormat.format(Date(entry.time)))
+            }
+        }
+    }
+}
+
+private val COUNTERS = listOf(
+    R.string.diag_shown to DiagnosticEvent.NOTIFICATION_SHOWN,
+    R.string.diag_filtered to DiagnosticEvent.NOTIFICATION_FILTERED,
+    R.string.diag_backlog to DiagnosticEvent.NOTIFICATION_BACKLOG_SKIPPED,
+    R.string.diag_read_failed to DiagnosticEvent.NOTIFICATION_READ_FAILED,
+    R.string.diag_calls to DiagnosticEvent.INCOMING_CALL,
+    R.string.diag_action_failed to DiagnosticEvent.ACTION_FAILED
+)
+
+private val CONNECTION_LABELS = mapOf(
+    DiagnosticEvent.SERVICE_STARTED to R.string.event_service_started,
+    DiagnosticEvent.CONNECTED to R.string.event_connected,
+    DiagnosticEvent.DISCONNECTED to R.string.event_disconnected,
+    DiagnosticEvent.CONNECTION_ERROR to R.string.event_error,
+    DiagnosticEvent.BLUETOOTH_OFF to R.string.event_bluetooth_off,
+    DiagnosticEvent.BLUETOOTH_ON to R.string.event_bluetooth_on
+)
+
+/** 部分手錶拿掉了某些系統設定頁，打不開時要告訴使用者，不能閃退。 */
+internal fun Context.openSettings(intent: Intent) {
+    try {
+        startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(this, R.string.settings_not_available, Toast.LENGTH_LONG).show()
+    }
+}
+
 internal fun appDetailsIntent(context: Context) =
     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+
+private enum class ClearStep { IDLE, CONFIRM, DONE }
+
+@Composable
+fun PrivacyScreen(onClearData: () -> Unit, onUnpair: () -> Unit, onPermissions: () -> Unit) {
+    var step by remember { mutableStateOf(ClearStep.IDLE) }
+    WearList(stringResource(R.string.settings_privacy)) {
+        message(R.string.about_privacy)
+        item {
+            val label = when (step) {
+                ClearStep.IDLE -> R.string.clear_data
+                ClearStep.CONFIRM -> R.string.clear_data_confirm
+                ClearStep.DONE -> R.string.clear_data_done
+            }
+            Button(
+                onClick = {
+                    if (step == ClearStep.CONFIRM) onClearData()
+                    step = if (step == ClearStep.IDLE) ClearStep.CONFIRM else ClearStep.DONE
+                },
+                enabled = step != ClearStep.DONE,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                )
+            ) { Text(stringResource(label)) }
+        }
+        message(R.string.clear_data_desc)
+        item {
+            FilledTonalButton(onClick = onUnpair, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.unpair))
+            }
+        }
+        item {
+            FilledTonalButton(onClick = onPermissions, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.manage_permissions))
+            }
+        }
+    }
+}
 
 @Composable
 fun AboutScreen(version: String) {
@@ -324,6 +473,24 @@ fun AboutScreen(version: String) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+}
+
+@Composable
+internal fun ValueRow(
+    label: String,
+    value: String,
+    valueColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface
+) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        Text(
+            value,
+            style = MaterialTheme.typography.bodySmall,
+            color = valueColor,
+            textAlign = TextAlign.End,
+            modifier = Modifier.padding(start = 8.dp)
+        )
     }
 }
 

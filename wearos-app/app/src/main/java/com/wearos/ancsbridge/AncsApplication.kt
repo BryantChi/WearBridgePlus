@@ -1,11 +1,17 @@
 package com.wearos.ancsbridge
 
+import android.Manifest
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import com.wearos.ancsbridge.ancs.AncsService
 import com.wearos.ancsbridge.ble.AncsConstants
+import com.wearos.ancsbridge.ble.BleConnectionManager
+import com.wearos.ancsbridge.diagnostics.Diagnostics
 import com.wearos.ancsbridge.notification.NotificationHistory
 import com.wearos.ancsbridge.notification.NotificationSettings
 import com.wearos.ancsbridge.notification.NotificationSettingsStore
@@ -18,6 +24,7 @@ class AncsApplication : Application() {
         NotificationSettingsStore(getSharedPreferences(NotificationSettingsStore.PREFS_NAME, MODE_PRIVATE))
     }
     val history = NotificationHistory()
+    val diagnostics = Diagnostics()
 
     override fun onCreate() {
         super.onCreate()
@@ -40,6 +47,19 @@ class AncsApplication : Application() {
         val hidesMore = changed.privacy > notificationSettings.settings.value.privacy
         notificationSettings.update { changed }
         if (hidesMore || !changed.keepHistory) history.clear()
+    }
+
+    /** 刪除這個 App 存下的所有資料，包括記住的 iPhone 位址。系統的藍牙配對要由使用者自己解除。 */
+    fun clearAllData() {
+        // 先中斷連線：還連著的話，服務會馬上把 iPhone 位址存回去。
+        // 沒有藍牙權限時服務不可能連著，而且系統不允許它啟動，硬要啟動會閃退
+        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+            startService(Intent(this, AncsService::class.java).setAction(AncsService.ACTION_DISCONNECT))
+        }
+        history.clear()
+        notificationSettings.clear()
+        BleConnectionManager.forgetIPhone(this)
+        createNotificationChannels()
     }
 
     private fun createNotificationChannels() {
