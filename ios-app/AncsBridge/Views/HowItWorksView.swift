@@ -76,8 +76,8 @@ struct HowItWorksView: View {
 
                     VStack(alignment: .leading, spacing: 6) {
                         detailRow("Protocol", "Apple ANCS over BLE GATT")
-                        detailRow("Connection", "BLE 5.0+ with bonding")
-                        detailRow("MTU", "512 bytes (negotiated)")
+                        detailRow("Connection", "Bluetooth LE, paired and encrypted")
+                        detailRow("MTU", "Up to 512 bytes (negotiated)")
                         detailRow("Reconnection", "Automatic with exponential backoff")
                         detailRow("Watch Role", "BLE Central / GATT Client")
                         detailRow("iPhone Role", "BLE Peripheral (system-managed)")
@@ -93,7 +93,7 @@ struct HowItWorksView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func stepCard(number: Int, icon: String, title: String, description: String) -> some View {
+    private func stepCard(number: Int, icon: String, title: LocalizedStringKey, description: LocalizedStringKey) -> some View {
         HStack(alignment: .top, spacing: 14) {
             ZStack {
                 Circle()
@@ -105,7 +105,10 @@ struct HowItWorksView: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Step \(number): \(title)")
+                HStack(spacing: 6) {
+                    Text("Step \(number)")
+                    Text(title)
+                }
                     .font(.subheadline)
                     .fontWeight(.semibold)
                 Text(description)
@@ -116,7 +119,7 @@ struct HowItWorksView: View {
         }
     }
 
-    private func detailRow(_ label: String, _ value: String) -> some View {
+    private func detailRow(_ label: LocalizedStringKey, _ value: LocalizedStringKey) -> some View {
         HStack {
             Text(label)
                 .font(.caption)

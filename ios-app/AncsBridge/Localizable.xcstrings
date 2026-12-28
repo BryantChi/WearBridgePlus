@@ -1,0 +1,1096 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "%lld.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld."
+          }
+        }
+      }
+    },
+    "75+ apps with native icons": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "75 種以上 App 有專屬圖示"
+          }
+        }
+      }
+    },
+    "A Bluetooth pairing request will appear on your iPhone. Tap Pair to connect.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone 會跳出藍牙配對要求，點「配對」即可連線。"
+          }
+        }
+      }
+    },
+    "ANCS Active": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知服務已就緒"
+          }
+        }
+      }
+    },
+    "ANCS Takes Over": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由 iOS 傳送通知"
+          }
+        }
+      }
+    },
+    "About": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關於"
+          }
+        }
+      }
+    },
+    "Accept the pairing dialog": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同意配對"
+          }
+        }
+      }
+    },
+    "Actions Go Back": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作傳回 iPhone"
+          }
+        }
+      }
+    },
+    "Active — receiving notifications": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連線中，正在接收通知"
+          }
+        }
+      }
+    },
+    "Add New Watch": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增手錶"
+          }
+        }
+      }
+    },
+    "Add new reply…": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增回覆…"
+          }
+        }
+      }
+    },
+    "Allow Bluetooth access in Settings": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請到「設定」允許使用藍牙"
+          }
+        }
+      }
+    },
+    "Apple ANCS over BLE GATT": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple ANCS（藍牙低功耗）"
+          }
+        }
+      }
+    },
+    "Auto Reconnect": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動重新連線"
+          }
+        }
+      }
+    },
+    "Automatic with exponential backoff": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動重試，間隔逐次拉長"
+          }
+        }
+      }
+    },
+    "BLE Central / GATT Client": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主動連線的一方"
+          }
+        }
+      }
+    },
+    "BLE Peripheral (system-managed)": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "被連線的一方（由系統管理）"
+          }
+        }
+      }
+    },
+    "Back": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回"
+          }
+        }
+      }
+    },
+    "Bluetooth Denied": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "藍牙未授權"
+          }
+        }
+      }
+    },
+    "Bluetooth LE, paired and encrypted": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "藍牙低功耗，已配對並加密"
+          }
+        }
+      }
+    },
+    "Bluetooth Off": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "藍牙已關閉"
+          }
+        }
+      }
+    },
+    "Bluetooth is not available": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法使用藍牙"
+          }
+        }
+      }
+    },
+    "Bonded watches will appear here automatically": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配對過的手錶會自動出現在這裡"
+          }
+        }
+      }
+    },
+    "Connect Your Watch": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連接手錶"
+          }
+        }
+      }
+    },
+    "Connected": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已連線"
+          }
+        }
+      }
+    },
+    "Connected watches: %lld": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已連線的手錶：%lld"
+          }
+        }
+      }
+    },
+    "Connection": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連線"
+          }
+        }
+      }
+    },
+    "Decline calls with a preset message": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拒接時傳送預設訊息"
+          }
+        }
+      }
+    },
+    "Decline calls with a preset message sent via Siri Shortcuts.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拒接時透過「捷徑」傳送預設訊息。"
+          }
+        }
+      }
+    },
+    "Direct delivery over Bluetooth": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透過藍牙直接傳送"
+          }
+        }
+      }
+    },
+    "Done": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成"
+          }
+        }
+      }
+    },
+    "End-to-end local — no servers, no cloud": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全程在本機，不經過伺服器或雲端"
+          }
+        }
+      }
+    },
+    "Everything stays between your iPhone and watch over a direct Bluetooth connection. No data is sent to any server, cloud, or third party. The companion app is optional — ANCS works at the iOS system level once devices are bonded.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有資料只透過藍牙在 iPhone 和手錶之間傳送，不會傳到任何伺服器、雲端或第三方。這個 App 可以不裝：裝置配對後，通知由 iOS 系統直接傳送。"
+          }
+        }
+      }
+    },
+    "Follow these steps to pair your Wear OS watch with this iPhone.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "依照以下步驟，將 Wear OS 手錶與這支 iPhone 配對。"
+          }
+        }
+      }
+    },
+    "Full-screen incoming call overlay with answer, decline, and quick reply. Works with regular calls, WhatsApp, and FaceTime.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "來電時全螢幕顯示，可以接聽、拒接或快速回覆。支援一般電話、WhatsApp 和 FaceTime。"
+          }
+        }
+      }
+    },
+    "Fully Local": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完全在本機"
+          }
+        }
+      }
+    },
+    "Go to Bluetooth Settings": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往藍牙設定"
+          }
+        }
+      }
+    },
+    "How WearBridge Works": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WearBridge 如何運作"
+          }
+        }
+      }
+    },
+    "How it Works": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "運作方式"
+          }
+        }
+      }
+    },
+    "Incoming Calls": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "來電"
+          }
+        }
+      }
+    },
+    "Install WearBridge on your watch": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在手錶安裝 WearBridge"
+          }
+        }
+      }
+    },
+    "Install the APK on the watch with ADB. The installation guide lists each step.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 ADB 將 APK 安裝到手錶，詳細步驟請看安裝指南。"
+          }
+        }
+      }
+    },
+    "Live Call Status": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "即時通話狀態"
+          }
+        }
+      }
+    },
+    "MTU": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "單次傳輸量"
+          }
+        }
+      }
+    },
+    "Making iPhone discoverable…": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在讓手錶找到這支 iPhone…"
+          }
+        }
+      }
+    },
+    "Message": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "訊息"
+          }
+        }
+      }
+    },
+    "Messages": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "訊息"
+          }
+        }
+      }
+    },
+    "Needs Wear OS 4 or later. Results come from the original WearBridge project; this version has not been tested on any watch yet.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 Wear OS 4 以上。實測結果來自原版 WearBridge，這個版本尚未在任何手錶上實測。"
+          }
+        }
+      }
+    },
+    "Never miss a call, message, or alert while your phone is across the room. WearBridge mirrors your iPhone notifications to your Wear OS watch in real time — directly over Bluetooth, with nothing leaving your devices.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手機不在身邊，也不會錯過來電和訊息。WearBridge 透過藍牙將 iPhone 的通知直接傳到 Wear OS 手錶，資料不會離開你的裝置。"
+          }
+        }
+      }
+    },
+    "No cloud, no server, no account. Direct Bluetooth Low Energy only. Your data never leaves your devices.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有雲端、伺服器，也不用註冊帳號，只使用藍牙直接連線。資料不會離開你的裝置。"
+          }
+        }
+      }
+    },
+    "No watches detected": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有偵測到手錶"
+          }
+        }
+      }
+    },
+    "Not verified": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未驗證"
+          }
+        }
+      }
+    },
+    "Notifications": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知"
+          }
+        }
+      }
+    },
+    "One-Time Pairing": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只需配對一次"
+          }
+        }
+      }
+    },
+    "Open Shortcuts App": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟「捷徑」App"
+          }
+        }
+      }
+    },
+    "Open WearBridge on the watch": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在手錶開啟 WearBridge"
+          }
+        }
+      }
+    },
+    "Open the app, tap Pair New Device, then Start Scanning. The watch connects to this iPhone by itself.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟 App，點「配對新裝置」，再點「開始搜尋」，手錶就會自動連線到這支 iPhone。"
+          }
+        }
+      }
+    },
+    "Paired — not connected": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已配對，未連線"
+          }
+        }
+      }
+    },
+    "Phone Calls": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電話"
+          }
+        }
+      }
+    },
+    "Privacy First": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隱私優先"
+          }
+        }
+      }
+    },
+    "Protocol": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通訊協定"
+          }
+        }
+      }
+    },
+    "Push real-time call state to watch via BLE. Requires this app to be running.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透過藍牙將通話狀態即時傳到手錶。這個 App 必須保持執行。"
+          }
+        }
+      }
+    },
+    "Quick Reply": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快速回覆"
+          }
+        }
+      }
+    },
+    "Quick Reply Messages": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快速回覆訊息"
+          }
+        }
+      }
+    },
+    "Quick reply from your watch": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "來自手錶的快速回覆"
+          }
+        }
+      }
+    },
+    "Real-time notification mirroring with 75+ app icon mappings. Messages, emails, calendar alerts, and more.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "即時顯示訊息、郵件、行事曆提醒等通知，75 種以上 App 有專屬圖示。"
+          }
+        }
+      }
+    },
+    "Receive **Text** input": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接收**文字**輸入"
+          }
+        }
+      }
+    },
+    "Reconnection": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新連線"
+          }
+        }
+      }
+    },
+    "Reply to %@": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回覆 %@"
+          }
+        }
+      }
+    },
+    "Reset to Defaults": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "還原預設值"
+          }
+        }
+      }
+    },
+    "Save": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存"
+          }
+        }
+      }
+    },
+    "Scanning for watches": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在尋找手錶"
+          }
+        }
+      }
+    },
+    "See what's supported": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看支援項目"
+          }
+        }
+      }
+    },
+    "Send Message to **Item 1** with body **Item 2**": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傳送訊息給**項目 1**，內容為**項目 2**"
+          }
+        }
+      }
+    },
+    "Settings": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定"
+          }
+        }
+      }
+    },
+    "Siri Shortcut": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siri 捷徑"
+          }
+        }
+      }
+    },
+    "Split Text by **|** (pipe)": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以 **|**（直線符號）分割文字"
+          }
+        }
+      }
+    },
+    "Stays connected with exponential backoff. Auto-starts on watch reboot.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "斷線後自動重試，間隔逐次拉長。手錶重新開機後會自動啟動。"
+          }
+        }
+      }
+    },
+    "Step %lld": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "步驟 %lld"
+          }
+        }
+      }
+    },
+    "Supported Devices": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "裝置"
+          }
+        }
+      }
+    },
+    "System": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系統"
+          }
+        }
+      }
+    },
+    "Tap to send.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "點一下即可傳送。"
+          }
+        }
+      }
+    },
+    "Technical Details": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "技術資訊"
+          }
+        }
+      }
+    },
+    "Tested (original WearBridge)": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原版已實測"
+          }
+        }
+      }
+    },
+    "The watch app listens for ANCS events, fetches notification details (title, message, app name), and posts them as native Android notifications with the correct app icon.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手錶收到通知事件後，會讀取標題、內容和 App 名稱，再以手錶的系統通知顯示，並附上對應的圖示。"
+          }
+        }
+      }
+    },
+    "To auto-send replies, create an iOS Shortcut named **\"WearBridge Reply\"** with these steps:": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若要傳送回覆，請依照以下步驟建立名為**「WearBridge Reply」**的捷徑（名稱必須是英文）："
+          }
+        }
+      }
+    },
+    "Turn on Bluetooth to connect": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟藍牙即可連線"
+          }
+        }
+      }
+    },
+    "Turn on Bluetooth to forward notifications": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟藍牙才能轉送通知"
+          }
+        }
+      }
+    },
+    "Unavailable": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法使用"
+          }
+        }
+      }
+    },
+    "Up to 512 bytes (negotiated)": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多 512 bytes（由雙方協調）"
+          }
+        }
+      }
+    },
+    "Version": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版本"
+          }
+        }
+      }
+    },
+    "Vibrates for new notifications. The pattern can be changed on the watch.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收到新通知時震動，可以在手錶上更改震動方式。"
+          }
+        }
+      }
+    },
+    "Vibration": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "震動"
+          }
+        }
+      }
+    },
+    "Waiting for a watch to connect": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待手錶連線"
+          }
+        }
+      }
+    },
+    "Watch Receives & Displays": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手錶接收並顯示"
+          }
+        }
+      }
+    },
+    "Watch Role": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手錶的角色"
+          }
+        }
+      }
+    },
+    "WearBridge": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WearBridge"
+          }
+        }
+      }
+    },
+    "WearBridge uses Apple's ANCS to forward notifications over Bluetooth. All data stays local.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WearBridge 使用 Apple 的 ANCS，透過藍牙轉送通知。所有資料都留在本機。"
+          }
+        }
+      }
+    },
+    "When a phone call arrives, the watch detects it instantly from the ANCS event and shows a full-screen call overlay with Answer, Decline, and Quick Reply options.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有來電時，手錶會收到通知並以全螢幕顯示，可以接聽、拒接或快速回覆。"
+          }
+        }
+      }
+    },
+    "When you decline a call with a reply on your watch, WearBridge sends the caller name and message to this Shortcut via Bluetooth. If the iPhone is locked or WearBridge is in the background, you get a notification instead: tap it to send the reply (iOS only lets apps run Shortcuts from the foreground).": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在手錶上拒接並選擇回覆時，WearBridge 會把來電者名稱和訊息交給這個捷徑。如果 iPhone 已鎖定，或 WearBridge 在背景，會改為顯示一則通知，點一下才會傳送（iOS 只允許前景的 App 執行捷徑）。"
+          }
+        }
+      }
+    },
+    "When you tap an action on the watch (answer a call, dismiss a notification), the command is sent back to your iPhone over BLE. The iPhone executes the action natively.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在手錶上接聽來電或清除通知時，指令會透過藍牙傳回 iPhone，由 iPhone 執行。"
+          }
+        }
+      }
+    },
+    "Your Watches": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的手錶"
+          }
+        }
+      }
+    },
+    "Your iPhone and Wear OS watch pair over Bluetooth Low Energy (BLE). This creates a secure bond between the two devices. You only need to do this once.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone 和 Wear OS 手錶透過藍牙低功耗（BLE）配對，建立加密連線。只需要做一次。"
+          }
+        }
+      }
+    },
+    "Your iPhone, on your wrist": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone 通知，抬手就看到"
+          }
+        }
+      }
+    },
+    "Your list of replies, kept on this iPhone. The watch doesn't use it yet: it offers its own built-in replies when you decline a call.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這份回覆清單只存在這支 iPhone。手錶目前還不會使用它，拒接時顯示的是手錶內建的回覆。"
+          }
+        }
+      }
+    },
+    "iOS Shortcut Required": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要建立捷徑"
+          }
+        }
+      }
+    },
+    "iOS has a built-in service called ANCS (Apple Notification Center Service). Once bonded, your iPhone automatically shares all notifications with the watch over BLE — no cloud, no relay server.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 內建 ANCS（Apple 通知中心服務）。配對後，iPhone 會自動透過藍牙將通知傳給手錶，不需要雲端或中繼伺服器。"
+          }
+        }
+      }
+    },
+    "iPhone Role": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone 的角色"
+          }
+        }
+      }
+    },
+    "iPhone is discoverable": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手錶可以找到這支 iPhone"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

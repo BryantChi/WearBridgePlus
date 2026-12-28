@@ -48,12 +48,8 @@ struct AddWatchView: View {
                             number: 1,
                             icon: "arrow.down.app",
                             title: "Install WearBridge on your watch",
-                            description: "Download the APK from GitHub Releases and install via ADB, or search for WearBridge on Google Play."
-                        ) {
-                            if let url = URL(string: "https://github.com/k97/AppleToWearOS/releases") {
-                                UIApplication.shared.open(url)
-                            }
-                        }
+                            description: "Install the APK on the watch with ADB. The installation guide lists each step."
+                        )
 
                         Divider().padding(.leading, 56)
 
@@ -61,7 +57,7 @@ struct AddWatchView: View {
                             number: 2,
                             icon: "magnifyingglass",
                             title: "Open WearBridge on the watch",
-                            description: "Launch the app and tap Scan. Your iPhone will appear in the device list."
+                            description: "Open the app, tap Pair New Device, then Start Scanning. The watch connects to this iPhone by itself."
                         )
 
                         Divider().padding(.leading, 56)
@@ -127,7 +123,7 @@ struct AddWatchView: View {
         }
     }
 
-    private func stepCard(number: Int, icon: String, title: String, description: String, action: (() -> Void)? = nil) -> some View {
+    private func stepCard(number: Int, icon: String, title: LocalizedStringKey, description: LocalizedStringKey) -> some View {
         HStack(alignment: .top, spacing: 12) {
             ZStack {
                 Circle()
@@ -146,18 +142,6 @@ struct AddWatchView: View {
                 Text(description)
                     .font(.caption)
                     .foregroundColor(.secondary)
-
-                if let action = action {
-                    Button {
-                        action()
-                    } label: {
-                        Text("Download from GitHub")
-                            .font(.caption)
-                            .fontWeight(.medium)
-                            .foregroundColor(.blue)
-                    }
-                    .padding(.top, 2)
-                }
             }
 
             Spacer()

@@ -68,11 +68,11 @@ final class QuickReplyLauncher: NSObject, UNUserNotificationCenterDelegate {
         let parts = payload.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
         let content = UNMutableNotificationContent()
         if parts.count == 2, !parts[0].isEmpty {
-            content.title = "Reply to \(parts[0])"
-            content.body = "\(parts[1])\nTap to send."
+            content.title = String(localized: "Reply to \(String(parts[0]))")
+            content.body = "\(parts[1])\n" + String(localized: "Tap to send.")
         } else {
-            content.title = "Quick reply from your watch"
-            content.body = "\(payload)\nTap to send."
+            content.title = String(localized: "Quick reply from your watch")
+            content.body = "\(payload)\n" + String(localized: "Tap to send.")
         }
         content.sound = .default
         content.userInfo = [Self.urlKey: url.absoluteString]

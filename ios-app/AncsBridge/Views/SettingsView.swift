@@ -38,7 +38,7 @@ struct SettingsView: View {
                                 .foregroundColor(.green)
                         }
                     }
-                    .onChange(of: liveCallStatusEnabled) { newValue in
+                    .onChange(of: liveCallStatusEnabled) { _, newValue in
                         viewModel.peripheralManager.settingsStore.liveCallStatus = newValue
                         viewModel.peripheralManager.updateCallStateObserving()
                     }

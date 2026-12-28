@@ -15,8 +15,8 @@ targets:
       properties:
         CFBundleDisplayName: "WearBridge"
         LSRequiresIPhoneOS: true
-        NSBluetoothAlwaysUsageDescription: "WearBridge needs Bluetooth to connect to your Pixel Watch and forward notifications."
-        NSBluetoothPeripheralUsageDescription: "WearBridge needs Bluetooth to be discoverable by your Pixel Watch."
+        NSBluetoothAlwaysUsageDescription: "WearBridge needs Bluetooth to connect to your watch and forward notifications."
+        NSBluetoothPeripheralUsageDescription: "WearBridge needs Bluetooth to be discoverable by your watch."
         UIBackgroundModes:
           - bluetooth-peripheral
         UILaunchScreen: {}

@@ -119,7 +119,7 @@ struct StatusView: View {
                             // Trust points
                             VStack(alignment: .leading, spacing: 6) {
                                 trustPoint(icon: "lock.shield", text: "End-to-end local — no servers, no cloud")
-                                trustPoint(icon: "bolt", text: "Instant delivery via BLE, under 1 second")
+                                trustPoint(icon: "bolt", text: "Direct delivery over Bluetooth")
                                 trustPoint(icon: "apps.iphone", text: "75+ apps with native icons")
                             }
                             .padding(.top, 2)
@@ -326,7 +326,7 @@ struct StatusView: View {
 
     // MARK: - Trust Point
 
-    private func trustPoint(icon: String, text: String) -> some View {
+    private func trustPoint(icon: String, text: LocalizedStringKey) -> some View {
         HStack(spacing: 8) {
             Image(systemName: icon)
                 .font(.caption)
@@ -381,7 +381,7 @@ struct StatusView: View {
         viewModel.peripheralManager.discoveredWatches.filter(\.isConnected).count
     }
 
-    private var statusTitle: String {
+    private var statusTitle: LocalizedStringKey {
         let count = connectedWatchCount
         switch viewModel.peripheralManager.bluetoothState {
         case .poweredOn:
@@ -392,12 +392,12 @@ struct StatusView: View {
         }
     }
 
-    private var statusSubtitle: String {
+    private var statusSubtitle: LocalizedStringKey {
         let count = connectedWatchCount
         switch viewModel.peripheralManager.bluetoothState {
         case .poweredOn:
             return count > 0
-                ? "Notifications flowing to \(count) watch\(count > 1 ? "es" : "")"
+                ? "Connected watches: \(count)"
                 : "Waiting for a watch to connect"
         case .poweredOff: return "Turn on Bluetooth to forward notifications"
         case .unauthorized: return "Allow Bluetooth access in Settings"
@@ -429,13 +429,13 @@ struct FeatureDetailSheet: View {
                         featureDetail(icon: "bell.badge", color: .blue, title: "Notifications",
                                       description: "Real-time notification mirroring with 75+ app icon mappings. Messages, emails, calendar alerts, and more.")
                         featureDetail(icon: "text.bubble", color: .purple, title: "Quick Reply",
-                                      description: "Decline calls with a preset message sent via Siri Shortcuts. Customizable in Settings.")
+                                      description: "Decline calls with a preset message sent via Siri Shortcuts.")
                         featureDetail(icon: "arrow.triangle.2.circlepath", color: .orange, title: "Auto Reconnect",
                                       description: "Stays connected with exponential backoff. Auto-starts on watch reboot.")
                         featureDetail(icon: "lock.shield", color: .mint, title: "Fully Local",
                                       description: "No cloud, no server, no account. Direct Bluetooth Low Energy only. Your data never leaves your devices.")
-                        featureDetail(icon: "waveform", color: .pink, title: "Haptic Feedback",
-                                      description: "Category-aware vibration patterns. Gentle tap for messages, double-tap for calls.")
+                        featureDetail(icon: "waveform", color: .pink, title: "Vibration",
+                                      description: "Vibrates for new notifications. The pattern can be changed on the watch.")
                     }
                     .padding(.horizontal)
 
@@ -446,6 +446,8 @@ struct FeatureDetailSheet: View {
                             .padding(.horizontal)
 
                         VStack(spacing: 0) {
+                            deviceRow("Xiaomi Watch 5", verified: false)
+                            Divider().padding(.leading, 16)
                             deviceRow("Google Pixel Watch 2", verified: true)
                             Divider().padding(.leading, 16)
                             deviceRow("Google Pixel Watch 3", verified: false)
@@ -470,7 +472,7 @@ struct FeatureDetailSheet: View {
                         .cornerRadius(12)
                         .padding(.horizontal)
 
-                        Text("Any Wear OS 3+ watch should work. More devices verified based on community testing and feedback.")
+                        Text("Needs Wear OS 4 or later. Results come from the original WearBridge project; this version has not been tested on any watch yet.")
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .padding(.horizontal, 20)
@@ -491,7 +493,7 @@ struct FeatureDetailSheet: View {
         }
     }
 
-    private func featureDetail(icon: String, color: Color, title: String, description: String) -> some View {
+    private func featureDetail(icon: String, color: Color, title: LocalizedStringKey, description: LocalizedStringKey) -> some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: icon)
                 .font(.body)
@@ -517,11 +519,11 @@ struct FeatureDetailSheet: View {
                 .font(.body)
             Spacer()
             if verified {
-                Text("Verified")
+                Text("Tested (original WearBridge)")
                     .font(.caption)
                     .foregroundColor(.green)
             } else {
-                Text("Compatible")
+                Text("Not verified")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
