@@ -4,12 +4,19 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.res.Configuration
 import com.wearos.ancsbridge.ble.AncsConstants
 
 class AncsApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        createNotificationChannels()
+    }
+
+    /** 切換手錶語言時，更新系統設定裡顯示的頻道名稱。 */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
         createNotificationChannels()
     }
 
@@ -29,79 +36,42 @@ class AncsApplication : Application() {
             }
         }
 
+        fun channel(id: String, name: Int, description: Int, importance: Int) =
+            NotificationChannel(id, getString(name), importance).also { it.description = getString(description) }
+
+        val high = NotificationManager.IMPORTANCE_HIGH
+        val low = NotificationManager.IMPORTANCE_LOW
+
+        manager.createNotificationChannel(
+            channel(CHANNEL_SERVICE, R.string.channel_service, R.string.channel_service_desc, low)
+        )
+        manager.createNotificationChannel(
+            channel(CHANNEL_INCOMING_CALL, R.string.channel_calls, R.string.channel_calls_desc, high).apply {
+                setBypassDnd(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+        )
+        manager.createNotificationChannel(
+            channel(CHANNEL_MEDIA, R.string.channel_media, R.string.channel_media_desc, low)
+        )
+
         // Channels use system defaults for vibration and sound — this ensures
         // the app respects the user's watch-level vibration/sound settings and
         // gets proper heads-up/overlay display. No manual overrides.
-        val channels = listOf(
-            NotificationChannel(
-                CHANNEL_SERVICE,
-                "WearBridge Service",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Background connection to iPhone"
-            },
-
-            NotificationChannel(
-                CHANNEL_INCOMING_CALL,
-                "Incoming Calls",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Incoming phone calls from iPhone"
-                setBypassDnd(true)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            },
-
-            NotificationChannel(
-                CHANNEL_MESSAGES,
-                "Messages",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "iMessage, WhatsApp, and other messaging apps"
-            },
-
-            NotificationChannel(
-                CHANNEL_EMAIL,
-                "Email",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Email notifications"
-            },
-
-            NotificationChannel(
-                CHANNEL_SOCIAL,
-                "Social",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Social media notifications"
-            },
-
-            NotificationChannel(
-                CHANNEL_SCHEDULE,
-                "Schedule & Alarms",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Calendar reminders, alarms, and timers from iPhone"
-                setBypassDnd(true)
-            },
-
-            NotificationChannel(
-                CHANNEL_MEDIA,
-                "Now Playing",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Music playing on iPhone"
-            },
-
-            NotificationChannel(
-                CHANNEL_OTHER,
-                "Other",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Other notifications"
-            }
+        val alerting = listOf(
+            Triple(CHANNEL_MESSAGES, R.string.channel_messages, R.string.channel_messages_desc),
+            Triple(CHANNEL_EMAIL, R.string.channel_email, R.string.channel_email_desc),
+            Triple(CHANNEL_SOCIAL, R.string.channel_social, R.string.channel_social_desc),
+            Triple(CHANNEL_SCHEDULE, R.string.channel_schedule, R.string.channel_schedule_desc),
+            Triple(CHANNEL_OTHER, R.string.channel_other, R.string.channel_other_desc)
         )
-
-        channels.forEach { manager.createNotificationChannel(it) }
+        for ((id, name, description) in alerting) {
+            manager.createNotificationChannel(
+                channel(id, name, description, high).apply {
+                    if (id == CHANNEL_SCHEDULE) setBypassDnd(true)
+                }
+            )
+        }
     }
 
     companion object {

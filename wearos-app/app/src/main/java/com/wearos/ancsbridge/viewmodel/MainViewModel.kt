@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ams.AmsMediaSession
 import com.wearos.ancsbridge.ancs.AncsService
 import com.wearos.ancsbridge.ble.AncsAdvertiser
@@ -49,6 +50,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var scanJob: Job? = null
 
+    private fun text(id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
+
+    private val _missingPermissions = MutableStateFlow(emptyList<String>())
+    /** 必要但尚未取得的權限；畫面據此提示使用者，而不是默默地沒有作用。 */
+    val missingPermissions: StateFlow<List<String>> = _missingPermissions.asStateFlow()
+
+    fun setMissingPermissions(permissions: List<String>) {
+        _missingPermissions.value = permissions
+    }
+
     val isBluetoothEnabled: Boolean get() = scanner.isBluetoothEnabled
 
     /**
@@ -58,7 +69,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun scanAndConnect() {
         if (_isScanning.value) return
         _isScanning.value = true
-        _scanStatus.value = "Looking for WearBridge app..."
+        _scanStatus.value = text(R.string.scan_looking)
 
         scanJob = viewModelScope.launch {
             // Phase 1: Scan for companion app (10 seconds)
@@ -66,7 +77,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             launch {
                 delay(10_000)
                 if (_isScanning.value && !found) {
-                    _scanStatus.value = "WearBridge app not found.\nOpen it on your iPhone."
+                    _scanStatus.value = text(R.string.scan_not_found)
                     stopScan()
                 }
             }
@@ -75,14 +86,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 scanner.scanForCompanion().collect { result ->
                     found = true
                     Log.i("MainViewModel", "Found companion rssi=${result.rssi}")
-                    _scanStatus.value = "Found iPhone! Connecting..."
+                    _scanStatus.value = text(R.string.scan_found)
                     stopScan()
                     ReconnectMode.set(getApplication(), ReconnectMode.AUTO_CONNECT)
                     connectToDevice(result.device.address)
                     return@collect
                 }
             } catch (e: Exception) {
-                _scanStatus.value = "Scan error: ${e.message}"
+                _scanStatus.value = text(R.string.scan_error, e.message.orEmpty())
                 _isScanning.value = false
             }
         }
@@ -97,31 +108,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun pairWithoutApp() {
         if (_isScanning.value) return
         _isScanning.value = true
-        _scanStatus.value = "On iPhone: Settings →\nBluetooth → tap\n\"${advertiser.advertisedName}\""
+        _scanStatus.value = text(R.string.advertise_instructions, advertiser.advertisedName)
 
         scanJob = viewModelScope.launch {
             try {
                 val device = withTimeoutOrNull(PAIRING_WINDOW_MS) { advertiser.advertise().first() }
                 if (device == null) {
                     stopScan()
-                    _scanStatus.value = "iPhone didn't connect.\nTap Pair Without App\nto try again."
+                    _scanStatus.value = text(R.string.advertise_timeout)
                     return@launch
                 }
                 Log.i("MainViewModel", "iPhone linked in")
-                _scanStatus.value = "iPhone connected!\nAccept the pairing\nrequest on it."
+                _scanStatus.value = text(R.string.advertise_connected)
                 ReconnectMode.set(getApplication(), ReconnectMode.ADVERTISE)
                 connectToDevice(device.address)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _scanStatus.value = "Advertising error: ${e.message}"
+                _scanStatus.value = text(R.string.advertise_error, e.message.orEmpty())
                 _isScanning.value = false
             }
         }
     }
 
     fun showPairWithoutAppPermissionDenied() {
-        _scanStatus.value = "Nearby devices permission is needed\nfor pairing without the app."
+        _scanStatus.value = text(R.string.advertise_permission)
     }
 
     fun stopScan() {
@@ -193,8 +204,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val context = getApplication<Application>()
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         // Cancel all except the foreground service (ID 1) and now-playing notifications
+        val keep = setOf(1, AmsMediaSession.NOTIFICATION_ID)
         nm.activeNotifications.forEach { sbn ->
-            if (sbn.id != 1 && sbn.id != AmsMediaSession.NOTIFICATION_ID) {
+            if (sbn.id !in keep) {
                 nm.cancel(sbn.id)
             }
         }

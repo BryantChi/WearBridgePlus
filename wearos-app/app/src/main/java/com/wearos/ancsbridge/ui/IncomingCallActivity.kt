@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,20 +65,12 @@ class IncomingCallActivity : ComponentActivity() {
         private const val AUTO_DISMISS_TIMEOUT_MS = 45_000L
         /** After call is answered on iPhone, auto-dismiss after this many ms */
         private const val ACTIVE_CALL_DISMISS_MS = 5_000L
-
-        val QUICK_REPLIES = listOf(
-            "Can't talk right now.",
-            "Hey! Can't talk rn, what's up?",
-            "I'll call you back shortly.",
-            "In a meeting, will call later.",
-            "Driving right now, will call later."
-        )
     }
 
     private var notificationUid: Long = -1
     private var showingReplies = mutableStateOf(false)
-    private var callerNameState = mutableStateOf("Unknown Caller")
-    private var appNameState = mutableStateOf("Phone")
+    private var callerNameState = mutableStateOf("")
+    private var appNameState = mutableStateOf("")
     /** true = call was answered on iPhone, show "Active on iPhone" UI */
     private var callAnsweredOnPhone = mutableStateOf(false)
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -117,8 +110,8 @@ class IncomingCallActivity : ComponentActivity() {
         // Keep screen on while call screen is showing
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        callerNameState.value = intent.getStringExtra(EXTRA_CALLER_NAME) ?: "Unknown Caller"
-        appNameState.value = intent.getStringExtra(EXTRA_APP_NAME) ?: "Phone"
+        callerNameState.value = intent.getStringExtra(EXTRA_CALLER_NAME) ?: getString(R.string.unknown_caller)
+        appNameState.value = intent.getStringExtra(EXTRA_APP_NAME) ?: getString(R.string.phone)
         notificationUid = intent.getLongExtra(EXTRA_NOTIFICATION_UID, -1)
 
         val filter = IntentFilter().apply {
@@ -146,7 +139,7 @@ class IncomingCallActivity : ComponentActivity() {
                 } else if (showReplies) {
                     QuickReplyScreen(
                         callerName = callerName,
-                        replies = QUICK_REPLIES,
+                        replies = resources.getStringArray(R.array.quick_replies).toList(),
                         onReplySelected = { reply ->
                             declineWithMessage(reply)
                         },
@@ -182,8 +175,8 @@ class IncomingCallActivity : ComponentActivity() {
         handler.removeCallbacksAndMessages(null)
         callAnsweredOnPhone.value = false
         showingReplies.value = false
-        callerNameState.value = intent.getStringExtra(EXTRA_CALLER_NAME) ?: "Unknown Caller"
-        appNameState.value = intent.getStringExtra(EXTRA_APP_NAME) ?: "Phone"
+        callerNameState.value = intent.getStringExtra(EXTRA_CALLER_NAME) ?: getString(R.string.unknown_caller)
+        appNameState.value = intent.getStringExtra(EXTRA_APP_NAME) ?: getString(R.string.phone)
         notificationUid = intent.getLongExtra(EXTRA_NOTIFICATION_UID, -1)
         handler.postDelayed({ finish() }, AUTO_DISMISS_TIMEOUT_MS)
     }
@@ -250,13 +243,16 @@ fun IncomingCallScreen(
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
-            maxLines = 2
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            // 圓形錶面在這個高度比較窄，不留邊的話長名字兩端會被切掉
+            modifier = Modifier.padding(horizontal = 16.dp)
         )
 
         Spacer(modifier = Modifier.height(4.dp))
 
         Text(
-            text = "Incoming Call",
+            text = stringResource(R.string.incoming_call),
             fontSize = 12.sp,
             color = Color.Gray,
             textAlign = TextAlign.Center
@@ -281,7 +277,7 @@ fun IncomingCallScreen(
             ) {
                 Icon(
                     painter = painterResource(id = R.drawable.ic_call_decline),
-                    contentDescription = "Decline",
+                    contentDescription = stringResource(R.string.decline),
                     modifier = Modifier.size(22.dp),
                     tint = Color.White
                 )
@@ -300,7 +296,7 @@ fun IncomingCallScreen(
             ) {
                 Icon(
                     painter = painterResource(id = R.drawable.ic_chat_reply),
-                    contentDescription = "Quick Reply",
+                    contentDescription = stringResource(R.string.quick_reply),
                     modifier = Modifier.size(20.dp),
                     tint = Color.White
                 )
@@ -319,7 +315,7 @@ fun IncomingCallScreen(
             ) {
                 Icon(
                     painter = painterResource(id = R.drawable.ic_call_answer),
-                    contentDescription = "Answer",
+                    contentDescription = stringResource(R.string.answer),
                     modifier = Modifier.size(22.dp),
                     tint = Color.White
                 )
@@ -344,7 +340,7 @@ fun QuickReplyScreen(
     ) {
         item {
             Text(
-                text = "Decline & Reply",
+                text = stringResource(R.string.decline_and_reply),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
@@ -385,7 +381,7 @@ fun QuickReplyScreen(
                     containerColor = Color(0xFF374151)
                 )
             ) {
-                Text("Back", fontSize = 13.sp)
+                Text(stringResource(R.string.back), fontSize = 13.sp)
             }
         }
     }
@@ -423,7 +419,7 @@ fun CallActiveOnPhoneScreen(
         Spacer(modifier = Modifier.height(4.dp))
 
         Text(
-            text = "Active on iPhone",
+            text = stringResource(R.string.active_on_iphone),
             fontSize = 12.sp,
             color = Color(0xFF22C55E),
             textAlign = TextAlign.Center
@@ -438,7 +434,7 @@ fun CallActiveOnPhoneScreen(
                 containerColor = Color(0xFF374151)
             )
         ) {
-            Text("Dismiss", fontSize = 13.sp)
+            Text(stringResource(R.string.dismiss), fontSize = 13.sp)
         }
     }
 }

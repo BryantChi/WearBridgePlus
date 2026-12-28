@@ -66,9 +66,9 @@ class AmsMediaSession(
     }
 
     private val extraActions = listOf(
-        ExtraAction("wearbridge.LIKE", "Like", R.drawable.ic_thumb_up, AmsConstants.CMD_LIKE_TRACK),
-        ExtraAction("wearbridge.DISLIKE", "Dislike", R.drawable.ic_thumb_down, AmsConstants.CMD_DISLIKE_TRACK),
-        ExtraAction("wearbridge.BOOKMARK", "Save", R.drawable.ic_bookmark, AmsConstants.CMD_BOOKMARK_TRACK)
+        ExtraAction("wearbridge.LIKE", context.getString(R.string.media_like), R.drawable.ic_thumb_up, AmsConstants.CMD_LIKE_TRACK),
+        ExtraAction("wearbridge.DISLIKE", context.getString(R.string.media_dislike), R.drawable.ic_thumb_down, AmsConstants.CMD_DISLIKE_TRACK),
+        ExtraAction("wearbridge.BOOKMARK", context.getString(R.string.media_save), R.drawable.ic_bookmark, AmsConstants.CMD_BOOKMARK_TRACK)
     )
 
     // Only the actions the app playing on the iPhone advertises. The iPhone accepts the
@@ -130,7 +130,7 @@ class AmsMediaSession(
         if (offered != offeredActions) {
             offeredActions = offered
             session.setCustomLayout(offered.map { it.button })
-            Log.i(TAG, "Extra actions offered: ${offered.map { it.label }}")
+            Log.i(TAG, "Extra actions offered: ${offered.map { it.action }}")
         }
 
         val notification = Notification.Builder(context, AncsApplication.CHANNEL_MEDIA)

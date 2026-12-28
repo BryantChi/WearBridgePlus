@@ -1,437 +1,317 @@
 package com.wearos.ancsbridge.ui
 
-import android.annotation.SuppressLint
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.PhoneIphone
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
+import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
-import androidx.wear.compose.material3.ListHeader
-import androidx.wear.compose.material3.Text
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.PhoneIphone
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
+import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.Icon
+import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.Text
+import androidx.wear.compose.navigation.SwipeDismissableNavHost
+import androidx.wear.compose.navigation.composable
+import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
+import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.viewmodel.MainViewModel
 
-@SuppressLint("MissingPermission")
-@Composable
-fun MainScreen(viewModel: MainViewModel, onPairWithoutApp: () -> Unit) {
-    var showPairScreen by remember { mutableStateOf(false) }
+internal val ConnectedGreen = Color(0xFF34D399)
 
-    if (showPairScreen) {
-        PairNewDeviceScreen(
-            viewModel = viewModel,
-            onDismiss = { showPairScreen = false },
-            onPairWithoutApp = onPairWithoutApp
-        )
-    } else {
-        HomeScreen(
-            viewModel = viewModel,
-            onPairNewDevice = { showPairScreen = true }
-        )
+private object Routes {
+    const val HOME = "home"
+    const val PAIR = "pair"
+}
+
+@Composable
+fun MainScreen(viewModel: MainViewModel, onPairWithoutApp: () -> Unit, onFixPermissions: () -> Unit) {
+    val navController = rememberSwipeDismissableNavController()
+    val connectionState by viewModel.connectionState.collectAsState()
+    val missingPermissions by viewModel.missingPermissions.collectAsState()
+
+    AppScaffold {
+        SwipeDismissableNavHost(navController, startDestination = Routes.HOME) {
+            composable(Routes.HOME) {
+                HomeScreen(
+                    connectionState = connectionState,
+                    // 每次連線狀態改變都重新查詢：配對是在別的畫面完成的
+                    hasPairedIPhone = viewModel.hasBondedIPhone(),
+                    missingPermissions = missingPermissions,
+                    onFixPermissions = onFixPermissions,
+                    onClearNotifications = viewModel::clearAllNotifications,
+                    onDisconnect = viewModel::disconnect,
+                    onReconnect = viewModel::startService,
+                    onPairNewDevice = { navController.navigate(Routes.PAIR) },
+                    onOpenSettings = { navController.navigate(SETTINGS_ROUTE) }
+                )
+            }
+            composable(Routes.PAIR) {
+                val isScanning by viewModel.isScanning.collectAsState()
+                val scanStatus by viewModel.scanStatus.collectAsState()
+                LaunchedEffect(connectionState) {
+                    if (connectionState is ConnectionState.Connected) navController.popBackStack(Routes.HOME, false)
+                }
+                PairNewDeviceScreen(
+                    connectionState = connectionState,
+                    isScanning = isScanning,
+                    scanStatus = scanStatus,
+                    onStartScan = viewModel::scanAndConnect,
+                    onStopScan = viewModel::stopScan,
+                    onPairWithoutApp = onPairWithoutApp
+                )
+            }
+            settingsScreens(navController)
+        }
     }
 }
 
-@SuppressLint("MissingPermission")
+/** 所有頁面共用的捲動清單：頁首、隨圓形螢幕縮放的項目、捲動指示器與旋轉錶冠。 */
 @Composable
-fun HomeScreen(viewModel: MainViewModel, onPairNewDevice: () -> Unit) {
-    val connectionState by viewModel.connectionState.collectAsState()
+internal fun WearList(title: String, content: ScalingLazyListScope.() -> Unit) {
+    val listState = rememberScalingLazyListState()
+    ScreenScaffold(scrollState = listState) { contentPadding ->
+        ScalingLazyColumn(
+            state = listState,
+            contentPadding = contentPadding,
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            item { ListHeader { Text(title, textAlign = TextAlign.Center) } }
+            content()
+        }
+    }
+}
 
-    ScalingLazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally
+@Composable
+internal fun StatusBlock(
+    icon: ImageVector,
+    title: String,
+    detail: String? = null,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        item {
-            ListHeader {
-                Text("WearBridge")
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        if (detail != null) {
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun BusyBlock(text: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(8.dp)) {
+        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+fun HomeScreen(
+    connectionState: ConnectionState,
+    hasPairedIPhone: Boolean,
+    missingPermissions: List<String>,
+    onFixPermissions: () -> Unit,
+    onClearNotifications: () -> Unit,
+    onDisconnect: () -> Unit,
+    onReconnect: () -> Unit,
+    onPairNewDevice: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    WearList(stringResource(R.string.app_name)) {
+        if (missingPermissions.isNotEmpty()) {
+            item {
+                StatusBlock(
+                    Icons.Rounded.Warning,
+                    title = stringResource(R.string.permission_needed),
+                    detail = stringResource(
+                        if (missingPermissions == listOf(android.Manifest.permission.POST_NOTIFICATIONS)) {
+                            R.string.permission_notifications
+                        } else R.string.permission_bluetooth
+                    ),
+                    tint = MaterialTheme.colorScheme.error
+                )
+            }
+            item {
+                Button(onClick = onFixPermissions, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.permission_grant))
+                }
             }
         }
 
         when (connectionState) {
             is ConnectionState.Connected -> {
-                val deviceName = (connectionState as ConnectionState.Connected).deviceName ?: "iPhone"
-
-                // Status
                 item {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.CheckCircle,
-                            contentDescription = null,
-                            tint = Color(0xFF34D399),
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text("Connected", fontSize = 14.sp)
-                            Text(
-                                "Notifications active",
-                                fontSize = 11.sp,
-                                color = Color(0xFF34D399)
-                            )
-                        }
+                    StatusBlock(
+                        Icons.Rounded.CheckCircle,
+                        title = connectionState.deviceName ?: "iPhone",
+                        detail = stringResource(R.string.notifications_active),
+                        tint = ConnectedGreen
+                    )
+                }
+                item {
+                    FilledTonalButton(onClick = onClearNotifications, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.clear_notifications))
                     }
                 }
-
-                // iPhone info
-                item {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth(0.9f)
-                            .padding(vertical = 4.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.PhoneIphone,
-                            contentDescription = null,
-                            tint = Color(0xFF60A5FA),
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(deviceName, fontSize = 14.sp)
-                            Text(
-                                "via ANCS over BLE",
-                                fontSize = 11.sp,
-                                color = Color(0xFF9CA3AF)
-                            )
-                        }
-                    }
-                }
-
-                item { Spacer(modifier = Modifier.height(8.dp)) }
-
-                // Clear notifications
                 item {
                     Button(
-                        onClick = { viewModel.clearAllNotifications() },
-                        modifier = Modifier.fillMaxWidth(0.9f)
-                    ) {
-                        Text("Clear Notifications", fontSize = 12.sp)
-                    }
-                }
-
-                item { Spacer(modifier = Modifier.height(4.dp)) }
-
-                // Disconnect
-                item {
-                    Button(
-                        onClick = { viewModel.disconnect() },
-                        modifier = Modifier.fillMaxWidth(0.9f),
+                        onClick = onDisconnect,
+                        modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFEF4444)
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
                         )
                     ) {
-                        Text("Disconnect", fontSize = 12.sp, color = Color.White)
+                        Text(stringResource(R.string.disconnect))
                     }
                 }
             }
 
-            is ConnectionState.Connecting, is ConnectionState.Bonding -> {
-                item {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(16.dp)
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            when (connectionState) {
-                                is ConnectionState.Connecting ->
-                                    "Connecting to ${(connectionState as ConnectionState.Connecting).deviceName ?: "iPhone"}…"
-                                is ConnectionState.Bonding ->
-                                    "Pairing with ${(connectionState as ConnectionState.Bonding).deviceName ?: "iPhone"}…"
-                                else -> "Connecting…"
-                            },
-                            textAlign = TextAlign.Center,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
+            is ConnectionState.Connecting -> item {
+                BusyBlock(stringResource(R.string.connecting_to, connectionState.deviceName ?: "iPhone"))
+            }
+
+            is ConnectionState.Bonding -> item {
+                BusyBlock(stringResource(R.string.pairing_with, connectionState.deviceName ?: "iPhone"))
             }
 
             else -> {
-                // Idle / Disconnected / Error — show reconnect or pair
-
-                if (viewModel.hasBondedIPhone()) {
-                    // Has a bonded device — show reconnecting state
-                    item {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(16.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.PhoneIphone,
-                                contentDescription = null,
-                                tint = Color(0xFF9CA3AF),
-                                modifier = Modifier.size(28.dp)
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                if (connectionState is ConnectionState.Error)
-                                    (connectionState as ConnectionState.Error).message
-                                else "iPhone not in range",
-                                textAlign = TextAlign.Center,
-                                fontSize = 13.sp,
-                                color = Color(0xFF9CA3AF)
-                            )
-                        }
-                    }
-
-                    item {
-                        Button(
-                            onClick = { viewModel.startService() },
-                            modifier = Modifier.fillMaxWidth(0.9f)
-                        ) {
-                            Text("Reconnect", fontSize = 12.sp)
-                        }
-                    }
-
-                    item { Spacer(modifier = Modifier.height(4.dp)) }
-                } else {
-                    // No bonded device — prompt to pair
-                    item {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(16.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.PhoneIphone,
-                                contentDescription = null,
-                                tint = Color(0xFF9CA3AF),
-                                modifier = Modifier.size(32.dp)
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                "No iPhone paired",
-                                fontSize = 14.sp,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                "Pair your iPhone to start receiving notifications",
-                                fontSize = 11.sp,
-                                color = Color(0xFF9CA3AF),
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                }
-
-                // Always show Pair New Device button
                 item {
-                    Button(
-                        onClick = onPairNewDevice,
-                        modifier = Modifier.fillMaxWidth(0.9f),
-                        colors = if (viewModel.hasBondedIPhone())
-                            ButtonDefaults.buttonColors(containerColor = Color(0xFF374151))
-                        else ButtonDefaults.buttonColors()
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Rounded.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Pair New Device", fontSize = 12.sp)
+                    if (hasPairedIPhone) {
+                        StatusBlock(
+                            Icons.Rounded.PhoneIphone,
+                            title = (connectionState as? ConnectionState.Error)?.message
+                                ?: (connectionState as? ConnectionState.Disconnected)?.reason
+                                ?: stringResource(R.string.iphone_not_in_range)
+                        )
+                    } else {
+                        StatusBlock(
+                            Icons.Rounded.PhoneIphone,
+                            title = stringResource(R.string.no_iphone_paired),
+                            detail = stringResource(R.string.pair_prompt)
+                        )
+                    }
+                }
+                if (hasPairedIPhone) {
+                    item {
+                        Button(onClick = onReconnect, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.reconnect))
                         }
                     }
                 }
+                item { PairButton(isPrimary = !hasPairedIPhone, onPairNewDevice) }
+            }
+        }
+
+        item {
+            FilledTonalButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(20.dp))
+                Text(stringResource(R.string.settings), modifier = Modifier.padding(start = 6.dp))
             }
         }
     }
 }
 
-@SuppressLint("MissingPermission")
+@Composable
+private fun PairButton(isPrimary: Boolean, onClick: () -> Unit) {
+    val content: @Composable () -> Unit = {
+        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+        Text(stringResource(R.string.pair_new_device))
+    }
+    if (isPrimary) {
+        Button(onClick, Modifier.fillMaxWidth()) { content() }
+    } else {
+        FilledTonalButton(onClick, Modifier.fillMaxWidth()) { content() }
+    }
+}
+
 @Composable
 fun PairNewDeviceScreen(
-    viewModel: MainViewModel,
-    onDismiss: () -> Unit,
+    connectionState: ConnectionState,
+    isScanning: Boolean,
+    scanStatus: String,
+    onStartScan: () -> Unit,
+    onStopScan: () -> Unit,
     onPairWithoutApp: () -> Unit
 ) {
-    val connectionState by viewModel.connectionState.collectAsState()
-    val isScanning by viewModel.isScanning.collectAsState()
-    val scanStatus by viewModel.scanStatus.collectAsState()
-
-    // Auto-dismiss when connected
-    if (connectionState is ConnectionState.Connected) {
-        onDismiss()
-        return
-    }
-
-    ScalingLazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        item {
-            ListHeader {
-                Text("Pair New Device")
-            }
-        }
-
-        // Instructions
-        item {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    "Open the WearBridge app on your iPhone, or pair without it from iPhone Settings → Bluetooth",
-                    textAlign = TextAlign.Center,
-                    fontSize = 12.sp,
-                    color = Color(0xFF9CA3AF)
-                )
-            }
-        }
-
-        // Scanning state
+    WearList(stringResource(R.string.pair_new_device)) {
         when (connectionState) {
-            is ConnectionState.Connecting -> {
-                item {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(16.dp)
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            "Connecting to ${(connectionState as ConnectionState.Connecting).deviceName ?: "iPhone"}…",
-                            textAlign = TextAlign.Center,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
+            is ConnectionState.Connecting -> item {
+                BusyBlock(stringResource(R.string.connecting_to, connectionState.deviceName ?: "iPhone"))
             }
 
-            is ConnectionState.Bonding -> {
-                item {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(16.dp)
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            "Accept the pairing dialog on your iPhone",
-                            textAlign = TextAlign.Center,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-            }
+            is ConnectionState.Bonding -> item { BusyBlock(stringResource(R.string.accept_pairing)) }
 
             else -> {
-                // Scan button
-                item {
-                    Button(
-                        onClick = {
-                            if (isScanning) viewModel.stopScan()
-                            else viewModel.scanAndConnect()
-                        },
-                        modifier = Modifier.fillMaxWidth(0.9f)
-                    ) {
+                if (isScanning) {
+                    item { BusyBlock(scanStatus) }
+                } else {
+                    item {
                         Text(
-                            if (isScanning) "Stop Scanning" else "Start Scanning",
-                            fontSize = 12.sp
+                            scanStatus.ifEmpty { stringResource(R.string.pair_instructions) },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
-
+                item {
+                    Button(
+                        onClick = if (isScanning) onStopScan else onStartScan,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(if (isScanning) R.string.stop_scanning else R.string.start_scanning))
+                    }
+                }
                 // No companion app: the watch advertises and the iPhone pairs from Settings
                 if (!isScanning) {
                     item {
-                        Button(
-                            onClick = onPairWithoutApp,
-                            modifier = Modifier.fillMaxWidth(0.9f),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF374151)
-                            )
-                        ) {
-                            Text("Pair Without App", fontSize = 12.sp)
+                        FilledTonalButton(onClick = onPairWithoutApp, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.pair_without_app))
                         }
                     }
-                }
-
-                // Scan status
-                if (isScanning || scanStatus.isNotEmpty()) {
-                    item {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(8.dp)
-                        ) {
-                            if (isScanning) {
-                                CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.height(4.dp))
-                            }
-                            if (scanStatus.isNotEmpty()) {
-                                Text(
-                                    scanStatus,
-                                    textAlign = TextAlign.Center,
-                                    fontSize = 11.sp,
-                                    color = Color(0xFF9CA3AF)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item { Spacer(modifier = Modifier.height(8.dp)) }
-
-        // Back button
-        item {
-            Button(
-                onClick = {
-                    viewModel.stopScan()
-                    onDismiss()
-                },
-                modifier = Modifier.fillMaxWidth(0.9f),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF374151)
-                )
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Rounded.Close,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Back", fontSize = 12.sp)
                 }
             }
         }

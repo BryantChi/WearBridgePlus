@@ -141,7 +141,7 @@ class AncsService : Service() {
         // This lets us show incoming calls via the system call UI
         AncsConnectionService.registerPhoneAccount(this)
 
-        startForeground(SERVICE_NOTIFICATION_ID, buildServiceNotification("Starting..."))
+        startForeground(SERVICE_NOTIFICATION_ID, buildServiceNotification(getString(R.string.status_starting)))
 
         // Listen for Notification Source events
         scope.launch {
@@ -171,16 +171,16 @@ class AncsService : Service() {
                 _sharedConnectionState.value = state
 
                 val text = when (state) {
-                    is ConnectionState.Idle -> "Idle"
-                    is ConnectionState.Scanning -> "Scanning..."
-                    is ConnectionState.Connecting -> "Connecting to ${state.deviceName ?: "iPhone"}..."
-                    is ConnectionState.Bonding -> "Pairing with ${state.deviceName ?: "iPhone"}..."
+                    is ConnectionState.Idle -> getString(R.string.status_idle)
+                    is ConnectionState.Scanning -> getString(R.string.scanning)
+                    is ConnectionState.Connecting -> getString(R.string.connecting_to, state.deviceName ?: "iPhone")
+                    is ConnectionState.Bonding -> getString(R.string.pairing_with, state.deviceName ?: "iPhone")
                     is ConnectionState.Connected -> {
                         subscriptionTime = System.currentTimeMillis()
-                        "Connected to ${state.deviceName ?: "iPhone"}"
+                        getString(R.string.connected_to, state.deviceName ?: "iPhone")
                     }
-                    is ConnectionState.Disconnected -> "Disconnected"
-                    is ConnectionState.Error -> "Error: ${state.message}"
+                    is ConnectionState.Disconnected -> getString(R.string.disconnected)
+                    is ConnectionState.Error -> getString(R.string.error_with_reason, state.message)
                 }
                 // The link dropped while a call was ringing: its REMOVED will never come.
                 if (state !is ConnectionState.Connected && state !is ConnectionState.Connecting &&
@@ -253,7 +253,7 @@ class AncsService : Service() {
             }
             ACTION_SEND_QUICK_REPLY -> {
                 val replyText = intent.getStringExtra(EXTRA_QUICK_REPLY_TEXT) ?: return START_STICKY
-                val callerName = intent.getStringExtra("caller_name") ?: "Unknown"
+                val callerName = intent.getStringExtra("caller_name") ?: getString(R.string.unknown_caller)
                 val payload = "$callerName|$replyText"
                 Log.i(TAG, "Sending quick reply via BLE")
                 connectionManager.writeQuickReply(payload)
@@ -431,13 +431,13 @@ class AncsService : Service() {
                         categoryId = event.categoryId,
                         eventFlags = event.eventFlags,
                         appIdentifier = "com.apple.mobilephone",
-                        title = "Incoming Call",
+                        title = "",
                         subtitle = null,
                         message = "",
                         date = null,
-                        appDisplayName = "Phone",
-                        positiveActionLabel = "Answer",
-                        negativeActionLabel = "Decline"
+                        appDisplayName = null,
+                        positiveActionLabel = null,
+                        negativeActionLabel = null
                     ))
                 }
 
@@ -728,13 +728,13 @@ class AncsService : Service() {
 
     @SuppressLint("WakelockTimeout")
     private fun showIncomingCall(notification: AncsNotification) {
-        val callerName = notification.title.ifEmpty { "Incoming Call" }
-        val appName = notification.appDisplayName ?: "Phone"
+        val callerName = notification.title.ifEmpty { getString(R.string.incoming_call) }
+        val appName = notification.appDisplayName ?: getString(R.string.phone)
 
         // Track active call UID to avoid duplicate showIncomingCall calls
         if (activeCallUid == notification.uid) {
             // Already showing — just update caller name if it changed
-            if (callerName != "Incoming Call") {
+            if (notification.title.isNotEmpty()) {
                 AncsConnectionService.activeConnection?.updateCallerName(callerName)
                 // Also update the IncomingCallActivity via broadcast
                 sendBroadcast(Intent(IncomingCallActivity.ACTION_CALLER_NAME_UPDATED).apply {
@@ -848,7 +848,8 @@ class AncsService : Service() {
         // For now, derive a readable name from the bundle ID
         // A full implementation would use GetAppAttributes, but that requires
         // another CP/DS round trip. We use a simple mapping instead.
-        val name = knownAppNames[appIdentifier] ?: run {
+        val name = if (appIdentifier == "com.apple.mobilephone") getString(R.string.phone)
+        else knownAppNames[appIdentifier] ?: run {
             // Extract last component: "com.apple.MobileSMS" -> "MobileSMS"
             appIdentifier.substringAfterLast(".")
         }
@@ -963,7 +964,6 @@ class AncsService : Service() {
     private val knownAppNames = mapOf(
         // Apple Apps
         "com.apple.MobileSMS" to "Messages",
-        "com.apple.mobilephone" to "Phone",
         "com.apple.mobilemail" to "Mail",
         "com.apple.mobilecal" to "Calendar",
         "com.apple.facetime" to "FaceTime",

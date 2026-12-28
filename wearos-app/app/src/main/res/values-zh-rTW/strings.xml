@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 連線狀態 -->
+    <string name="status_starting">啟動中…</string>
+    <string name="status_idle">待命中</string>
+    <string name="scanning">搜尋中…</string>
+    <string name="connecting_to">正在連線到 %1$s…</string>
+    <string name="pairing_with">正在與 %1$s 配對…</string>
+    <string name="connected_to">已連線到 %1$s</string>
+    <string name="disconnected">已中斷連線</string>
+    <string name="error_with_reason">錯誤：%1$s</string>
+    <string name="notifications_active">正在接收通知</string>
+    <string name="iphone_not_in_range">iPhone 不在範圍內</string>
+    <string name="no_iphone_paired">尚未配對 iPhone</string>
+    <string name="pair_prompt">配對 iPhone 後就能收到通知</string>
+    <string name="error_pairing_failed">配對失敗</string>
+    <string name="error_service_discovery">無法讀取 iPhone 的藍牙服務</string>
+    <string name="error_not_an_iphone">看不到 iPhone 的通知。請確認這是 iPhone，而且已允許「分享系統通知」。</string>
+    <string name="error_ancs_incomplete">iPhone 的通知服務不完整</string>
+    <string name="error_bluetooth_off">藍牙已關閉</string>
+
+    <!-- 按鈕 -->
+    <string name="reconnect">重新連線</string>
+    <string name="disconnect">中斷連線</string>
+    <string name="clear_notifications">清除通知</string>
+    <string name="settings">設定</string>
+    <string name="back">返回</string>
+    <string name="dismiss">關閉</string>
+
+    <!-- 配對 -->
+    <string name="pair_new_device">配對新裝置</string>
+    <string name="pair_instructions">在 iPhone 開啟 WearBridge，或不裝 App，直接從 iPhone「設定 → 藍牙」配對</string>
+    <string name="accept_pairing">請在 iPhone 上同意配對</string>
+    <string name="start_scanning">開始搜尋</string>
+    <string name="stop_scanning">停止搜尋</string>
+    <string name="pair_without_app">不裝 App 直接配對</string>
+    <string name="scan_looking">正在尋找 iPhone 上的 WearBridge…</string>
+    <string name="scan_not_found">找不到 WearBridge。\n請在 iPhone 上開啟 App。</string>
+    <string name="scan_found">找到 iPhone，連線中…</string>
+    <string name="scan_error">藍牙搜尋失敗：%1$s</string>
+    <string name="advertise_instructions">在 iPhone：設定 →\n藍牙 → 點選\n「%1$s」</string>
+    <string name="advertise_timeout">iPhone 沒有連線。\n請再按一次\n「不裝 App 直接配對」。</string>
+    <string name="advertise_connected">iPhone 已連線！\n請在 iPhone 上\n同意配對要求。</string>
+    <string name="advertise_error">無法開始配對：%1$s</string>
+    <string name="advertise_permission">不裝 App 直接配對\n需要「鄰近裝置」權限。</string>
+
+    <!-- 權限 -->
+    <string name="permission_needed">需要權限</string>
+    <string name="permission_bluetooth">沒有「鄰近裝置」權限，手錶就無法連線到 iPhone。</string>
+    <string name="permission_notifications">沒有「通知」權限，手錶連上了也不會顯示通知。</string>
+    <string name="permission_grant">前往授權</string>
+
+    <!-- 來電 -->
+    <string name="phone">電話</string>
+    <string name="incoming_call">來電</string>
+    <string name="unknown_caller">不明來電者</string>
+    <string name="answer">接聽</string>
+    <string name="decline">拒接</string>
+    <string name="quick_reply">快速回覆</string>
+    <string name="decline_and_reply">拒接並回覆</string>
+    <string name="active_on_iphone">iPhone 通話中</string>
+    <string name="on_iphone">在 iPhone 上</string>
+    <string name="end_call">結束通話</string>
+    <string name="call">通話</string>
+
+    <!-- 通知頻道 -->
+    <string name="channel_service">連線服務</string>
+    <string name="channel_service_desc">在背景維持與 iPhone 的連線</string>
+    <string name="channel_calls">來電</string>
+    <string name="channel_calls_desc">iPhone 的來電</string>
+    <string name="channel_messages">訊息</string>
+    <string name="channel_messages_desc">iMessage、未接來電和語音信箱</string>
+    <string name="channel_email">電子郵件</string>
+    <string name="channel_email_desc">電子郵件通知</string>
+    <string name="channel_social">社群</string>
+    <string name="channel_social_desc">聊天與社群 App 的通知</string>
+    <string name="channel_schedule">行程與鬧鐘</string>
+    <string name="channel_schedule_desc">iPhone 的行事曆提醒、鬧鐘和計時器</string>
+    <string name="channel_media">正在播放</string>
+    <string name="channel_media_desc">iPhone 正在播放的音樂</string>
+    <string name="channel_other">其他</string>
+    <string name="channel_other_desc">其他通知</string>
+
+    <!-- 音樂 -->
+    <string name="media_like">喜歡</string>
+    <string name="media_dislike">不喜歡</string>
+    <string name="media_save">儲存</string>
+
+    <!-- 設定 -->
+    <string name="settings_about">關於</string>
+
+    <!-- 關於 -->
+    <string name="about_version">版本 %1$s</string>
+    <string name="about_privacy">所有資料只留在手錶和 iPhone。這個 App 沒有網路權限。</string>
+    <string name="about_license">以 k97 的 WearBridge 為基礎（MIT 授權）</string>
+
+    <!-- 會原文傳給來電者 -->
+    <string-array name="quick_replies">
+        <item>現在不方便接電話。</item>
+        <item>現在不方便說話，有什麼事嗎？</item>
+        <item>我等一下回電。</item>
+        <item>開會中，稍後回電。</item>
+        <item>開車中，稍後回電。</item>
+    </string-array>
+</resources>

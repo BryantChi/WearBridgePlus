@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,7 +65,7 @@ class ActiveCallActivity : ComponentActivity() {
 
         val callerName = intent.getStringExtra(EXTRA_CALLER_NAME).orEmpty()
         val notificationUid = intent.getLongExtra(EXTRA_NOTIFICATION_UID, -1)
-        val endLabel = intent.getStringExtra(EXTRA_END_LABEL) ?: "End Call"
+        val endLabel = intent.getStringExtra(EXTRA_END_LABEL) ?: getString(R.string.end_call)
 
         registerReceiver(
             callEndedReceiver,
@@ -116,7 +117,7 @@ fun ActiveCallScreen(
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            text = callerName.ifBlank { "Call" },
+            text = callerName.ifBlank { stringResource(R.string.call) },
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
@@ -127,7 +128,7 @@ fun ActiveCallScreen(
         Spacer(modifier = Modifier.height(2.dp))
 
         Text(
-            text = "On iPhone",
+            text = stringResource(R.string.on_iphone),
             fontSize = 12.sp,
             color = Color(0xFF22C55E),
             textAlign = TextAlign.Center

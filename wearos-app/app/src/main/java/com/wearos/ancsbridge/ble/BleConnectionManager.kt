@@ -12,6 +12,7 @@ import android.os.Looper
 import android.util.Log
 import com.wearos.ancsbridge.ams.AmsClient
 import com.wearos.ancsbridge.ams.AmsConstants
+import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.model.ConnectionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -141,7 +142,7 @@ class BleConnectionManager(private val context: Context) {
         onBondFailed = { device ->
             if (!isTarget(device)) return@BondStateReceiver
             Log.e(TAG, "Bond failed")
-            _connectionState.value = ConnectionState.Error("Pairing failed")
+            _connectionState.value = ConnectionState.Error(context.getString(R.string.error_pairing_failed))
             disconnect()
         }
     )
@@ -169,7 +170,7 @@ class BleConnectionManager(private val context: Context) {
         onServicesDiscoveredCallback = { gatt, status ->
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 Log.e(TAG, "Service discovery failed: $status")
-                _connectionState.value = ConnectionState.Error("Service discovery failed")
+                _connectionState.value = ConnectionState.Error(context.getString(R.string.error_service_discovery))
                 // Drop the link so the normal reconnect starts over, instead of
                 // leaving a live link with nothing subscribed.
                 gatt.disconnect()
@@ -197,7 +198,7 @@ class BleConnectionManager(private val context: Context) {
                         }
                     } else {
                         Log.e(TAG, "ANCS not found after $MAX_SERVICE_DISCOVERY_RETRIES retries — not an iPhone?")
-                        _connectionState.value = ConnectionState.Error("Not an iPhone (no ANCS)")
+                        _connectionState.value = ConnectionState.Error(context.getString(R.string.error_not_an_iphone))
                         scope.launch {
                             gatt.disconnect()
                             gatt.close()
@@ -225,7 +226,7 @@ class BleConnectionManager(private val context: Context) {
 
             if (notificationSourceChar == null || dataSourceChar == null) {
                 Log.e(TAG, "Missing ANCS characteristics")
-                _connectionState.value = ConnectionState.Error("ANCS characteristics missing")
+                _connectionState.value = ConnectionState.Error(context.getString(R.string.error_ancs_incomplete))
                 return@GattCallback
             }
 
@@ -404,7 +405,7 @@ class BleConnectionManager(private val context: Context) {
         clearCharacteristics()
         gatt?.close()
         gatt = null
-        _connectionState.value = ConnectionState.Disconnected("Bluetooth off")
+        _connectionState.value = ConnectionState.Disconnected(context.getString(R.string.error_bluetooth_off))
     }
 
     /**

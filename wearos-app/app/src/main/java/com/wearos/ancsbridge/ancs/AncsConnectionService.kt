@@ -14,6 +14,7 @@ import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.util.Log
+import com.wearos.ancsbridge.R
 
 /**
  * ConnectionService that integrates ANCS incoming calls with Android's Telecom framework.
@@ -63,7 +64,7 @@ class AncsConnectionService : ConnectionService() {
                 return
             }
             val handle = getPhoneAccountHandle(context)
-            val account = PhoneAccount.builder(handle, "WearBridge")
+            val account = PhoneAccount.builder(handle, context.getString(R.string.app_name))
                 .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
                 .build()
 
@@ -119,8 +120,8 @@ class AncsConnectionService : ConnectionService() {
     ): Connection {
         val extras = request?.extras ?: Bundle()
         val uid = extras.getLong(EXTRA_NOTIFICATION_UID, -1)
-        val callerName = extras.getString(EXTRA_CALLER_NAME, "Incoming Call")
-        val appName = extras.getString(EXTRA_APP_NAME, "Phone")
+        val callerName = extras.getString(EXTRA_CALLER_NAME) ?: getString(R.string.incoming_call)
+        val appName = extras.getString(EXTRA_APP_NAME) ?: getString(R.string.phone)
 
         Log.i(TAG, "onCreateIncomingConnection: uid=$uid")
 
