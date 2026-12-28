@@ -100,6 +100,17 @@ class ScreensTest {
         scrollTo("配對新裝置")
     }
 
+    /** 手錶只知道還沒連上。寫「不在範圍內」的話，iPhone 就在旁邊時會讓人找錯方向。 */
+    @Test
+    fun `home when not connected says what to do instead of guessing`() {
+        home(ConnectionState.Disconnected())
+        save("home_disconnected")
+        compose.onNodeWithText("尚未連上 iPhone").assertIsDisplayed()
+        compose.onNodeWithText("請按「重新連線」", substring = true).assertIsDisplayed()
+        scrollTo("重新連線")
+        scrollTo("配對新裝置")
+    }
+
     /** iPhone 已經忘記這支手錶時，連線會一直等下去；沒有這個按鈕就到不了重新配對。 */
     @Test
     fun `home offers a way out while connecting`() {

@@ -232,22 +232,7 @@ fun HomeScreen(
             }
 
             else -> {
-                item {
-                    if (hasPairedIPhone) {
-                        StatusBlock(
-                            Icons.Rounded.PhoneIphone,
-                            title = (connectionState as? ConnectionState.Error)?.message
-                                ?: (connectionState as? ConnectionState.Disconnected)?.reason
-                                ?: stringResource(R.string.iphone_not_in_range)
-                        )
-                    } else {
-                        StatusBlock(
-                            Icons.Rounded.PhoneIphone,
-                            title = stringResource(R.string.no_iphone_paired),
-                            detail = stringResource(R.string.pair_prompt)
-                        )
-                    }
-                }
+                item { NotConnectedBlock(connectionState, hasPairedIPhone) }
                 if (hasPairedIPhone) {
                     item {
                         Button(onClick = onReconnect, modifier = Modifier.fillMaxWidth()) {
@@ -268,6 +253,19 @@ fun HomeScreen(
             }
         }
     }
+}
+
+@Composable
+private fun NotConnectedBlock(connectionState: ConnectionState, hasPairedIPhone: Boolean) {
+    val reason = (connectionState as? ConnectionState.Error)?.message
+        ?: (connectionState as? ConnectionState.Disconnected)?.reason
+    val (title, detail) = when {
+        !hasPairedIPhone -> stringResource(R.string.no_iphone_paired) to stringResource(R.string.pair_prompt)
+        reason != null -> reason to null
+        // 手錶只知道還沒連上，不知道原因。以前寫「不在範圍內」，iPhone 就在旁邊時會誤導人
+        else -> stringResource(R.string.iphone_not_connected) to stringResource(R.string.iphone_not_connected_hint)
+    }
+    StatusBlock(Icons.Rounded.PhoneIphone, title, detail = detail)
 }
 
 @Composable

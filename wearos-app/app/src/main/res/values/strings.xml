@@ -12,7 +12,8 @@
     <string name="disconnected">Disconnected</string>
     <string name="error_with_reason">Error: %1$s</string>
     <string name="notifications_active">Notifications active</string>
-    <string name="iphone_not_in_range">iPhone not in range</string>
+    <string name="iphone_not_connected">Not connected to iPhone</string>
+    <string name="iphone_not_connected_hint">If your iPhone is nearby, tap Reconnect. If that keeps failing, tap Pair New Device to pair again.</string>
     <string name="no_iphone_paired">No iPhone paired</string>
     <string name="pair_prompt">Pair your iPhone here to receive notifications. Pairing in the watch\'s Bluetooth settings is not enough.</string>
     <string name="error_pairing_failed">Pairing was not completed. Forget this watch on your iPhone, then try again.</string>

@@ -11,7 +11,8 @@
     <string name="disconnected">已中斷連線</string>
     <string name="error_with_reason">錯誤：%1$s</string>
     <string name="notifications_active">正在接收通知</string>
-    <string name="iphone_not_in_range">iPhone 不在範圍內</string>
+    <string name="iphone_not_connected">尚未連上 iPhone</string>
+    <string name="iphone_not_connected_hint">iPhone 就在旁邊時，請按「重新連線」。一直連不上，請按「配對新裝置」重新配對。</string>
     <string name="no_iphone_paired">尚未配對 iPhone</string>
     <string name="pair_prompt">從這裡配對 iPhone 才能收到通知，只在手錶的藍牙設定配對不夠</string>
     <string name="error_pairing_failed">配對沒有完成。請先在 iPhone 忘記這支手錶，再試一次。</string>
