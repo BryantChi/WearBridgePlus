@@ -35,7 +35,7 @@
 
 ## 階段 7：發布
 
-手錶端更新與發版腳本（`scripts/release.sh`）已完成。新版本放在公開的 GitHub 倉庫，用 Tag 與 Release 區分版本，倉庫尚未建立。發布前需要決定正式的 App 名稱與識別碼。
+手錶端更新與發版腳本（`scripts/release.sh`）已完成。公開的 GitHub 倉庫已建立：平常在 `develop` 開發，`release` 分支只放已發布的版本，每個版本用 Tag 與 Release 標記。還沒有發布過版本。發布前需要決定正式的 App 名稱與識別碼。
 
 ## 不在計畫內
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 測試、編譯、簽章並檢查正式版；加上 --publish 才會推送 Tag 並建立 GitHub Release。
+# 測試、編譯、簽章並檢查正式版；加上 --publish 才會推送 release 分支與 Tag，並建立 GitHub Release。
 # 用法：scripts/release.sh [--publish <更新說明檔>]
 set -euo pipefail
 
@@ -34,6 +34,8 @@ fi
 if $publish; then
   # 只認自己的倉庫，避免誤推到上游
   [[ "$(git remote get-url --push origin 2>/dev/null)" =~ github\.com[:/]"$REPO"(\.git)?$ ]] || stop "origin 不是 $REPO"
+  # release 分支只放已經發布的版本，開發中的內容才不會誤送到手錶上
+  [ "$(git branch --show-current)" = release ] || stop "只能從 release 分支發布，步驟見 docs/BUILD_GUIDE.md"
 fi
 
 sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
@@ -62,5 +64,5 @@ if ! $publish; then
   exit 0
 fi
 git tag -a "$tag" -m "$tag"
-git push origin "$tag"
+git push --atomic origin release "$tag" # 分支推不上去時，Tag 也不會推
 gh release create "$tag" "$out" --repo "$REPO" --verify-tag --title "$tag" --notes-file "$notes"

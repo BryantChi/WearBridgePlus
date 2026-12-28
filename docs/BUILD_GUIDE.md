@@ -49,12 +49,18 @@ BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
 
 手錶會讀取 GitHub 上最新的 Release，用 Tag（例如 `v1.0.3`）判斷有沒有新版本。原始碼用同一個 Tag 標記，所以每個安裝檔都能對應到確切的程式碼。
 
+平常在 `develop` 開發。`release` 分支只放已經發布的版本，發布時才從 `develop` 合併過去：
+
 ```bash
-scripts/release.sh                          # 測試、編譯、簽章、檢查，不會上傳任何東西
-scripts/release.sh --publish 更新說明.md     # 完成以上步驟後，推送 Tag 並建立 GitHub Release
+scripts/release.sh                          # 先在 develop 試一次：測試、編譯、簽章、檢查，不會上傳任何東西
+
+git switch release                          # 第一次發布時還沒有這個分支，改用 git switch -c release
+git merge --ff-only develop
+scripts/release.sh --publish 更新說明.md     # 完成同樣的步驟後，推送 release 分支與 Tag，並建立 GitHub Release
+git switch develop
 ```
 
-發布前要先改好 `versionCode`、`versionName` 並 commit。腳本會擋下這些情況：有未提交的修改、Tag 已存在、`versionCode` 沒有增加、`origin` 不是本專案的倉庫。簽章密碼從 macOS 鑰匙圈的 `wearbridge-release-key` 讀取，也可以改用環境變數 `WB_PW`。
+發布前要先改好 `versionCode`、`versionName` 並 commit。腳本會擋下這些情況：有未提交的修改、Tag 已存在、`versionCode` 沒有增加、`origin` 不是本專案的倉庫、不在 `release` 分支上發布。簽章密碼從 macOS 鑰匙圈的 `wearbridge-release-key` 讀取，也可以改用環境變數 `WB_PW`。
 
 更新說明會顯示在手錶上，請寫成幾行純文字（超過 400 字會被截斷）。
 
