@@ -89,7 +89,7 @@ dependencies {
     // Media3 session — exposes the iPhone's playback (AMS) to the watch's media controls
     implementation("androidx.media3:media3-session:1.5.1")
     constraints {
-        implementation("com.google.guava:guava:33.7.2-android") {
+        implementation("com.google.guava:guava:33.8.0-android") {
             because("media3 帶入的 33.3.1 有 CVE-2026-102554")
         }
     }
