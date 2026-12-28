@@ -13,8 +13,10 @@ import com.wearos.ancsbridge.ble.BleConnectionManager
 import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.notification.AppRule
+import com.wearos.ancsbridge.viewmodel.MainViewModel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -149,6 +151,16 @@ class AncsServiceTest {
         linkInWithoutApp()
         idleFor(Duration.ofMinutes(2))
         assertEquals(pairingFailed, state)
+    }
+
+    /** 「iPhone 已連線，請同意配對」只在等待時有意義；留到失敗後會讓人以為還在進行。 */
+    @Test
+    fun `the pairing hint is cleared once the connection starts`() {
+        val viewModel = MainViewModel(app)
+        viewModel.showPairWithoutAppPermissionDenied()
+        assertNotEquals("", viewModel.scanStatus.value)
+        linkInWithoutApp()
+        assertEquals("", viewModel.scanStatus.value)
     }
 
     /** 背景廣播只接受已配對的 iPhone。還沒配對就廣播，會搶走 iPhone 重試的連線再忽略它。 */

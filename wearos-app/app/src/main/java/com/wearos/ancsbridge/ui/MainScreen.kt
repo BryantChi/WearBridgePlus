@@ -315,7 +315,8 @@ fun PairNewDeviceScreen(
                 } else {
                     item {
                         Text(
-                            scanStatus.ifEmpty { stringResource(R.string.pair_instructions) },
+                            (connectionState as? ConnectionState.Error)?.message
+                                ?: scanStatus.ifEmpty { stringResource(R.string.pair_instructions) },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,

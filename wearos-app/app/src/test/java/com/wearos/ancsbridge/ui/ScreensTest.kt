@@ -130,6 +130,15 @@ class ScreensTest {
         scrollTo("不裝 App 直接配對")
     }
 
+    /** 失敗後會回到這一頁：要說明原因，並且能馬上再試。 */
+    @Test
+    fun `pairing says why it failed`() {
+        show { PairNewDeviceScreen(ConnectionState.Error("配對失敗"), false, "", {}, {}, {}) }
+        save("pair_failed")
+        compose.onNodeWithText("配對失敗").assertIsDisplayed()
+        scrollTo("不裝 App 直接配對")
+    }
+
     @Test
     fun `notification settings show and change the privacy mode`() {
         var changed: NotificationSettings? = null

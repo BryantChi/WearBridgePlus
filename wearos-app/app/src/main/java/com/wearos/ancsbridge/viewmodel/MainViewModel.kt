@@ -49,6 +49,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _scanStatus = MutableStateFlow("")
     val scanStatus: StateFlow<String> = _scanStatus.asStateFlow()
 
+    init {
+        // 開始連線後改由連線狀態說明進度；「iPhone 已連線，請同意配對」留著的話，失敗後會誤導使用者
+        viewModelScope.launch {
+            connectionState.collect { if (it is ConnectionState.Connecting && !_isScanning.value) _scanStatus.value = "" }
+        }
+    }
+
     private var scanJob: Job? = null
 
     private fun text(id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
