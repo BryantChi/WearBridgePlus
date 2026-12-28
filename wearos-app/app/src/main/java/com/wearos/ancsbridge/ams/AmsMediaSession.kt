@@ -17,6 +17,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -97,7 +98,7 @@ class AmsMediaSession(
             args: Bundle
         ): ListenableFuture<SessionResult> {
             val extra = extraActions.firstOrNull { it.action == customCommand.customAction }
-                ?: return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+                ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
             Log.i(TAG, "Custom action ${extra.action} -> AMS command ${extra.amsCommand}")
             sendCommand(extra.amsCommand)
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))

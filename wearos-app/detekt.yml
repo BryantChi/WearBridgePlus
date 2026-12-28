@@ -1,0 +1,46 @@
+# 只列出與預設不同的設定
+style:
+  MagicNumber:
+    active: false # 協定位元組、dp、毫秒大多是一看就懂的數字
+  ReturnCount:
+    active: false # 解析封包時提早返回比巢狀 if 好讀
+  MaxLineLength:
+    maxLineLength: 140
+  ForbiddenComment:
+    active: false
+
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+
+complexity:
+  LongParameterList:
+    ignoreAnnotated: ['Composable']
+  TooManyFunctions:
+    ignoreAnnotatedFunctions: ['Composable']
+    ignoreOverridden: true # 數量由介面決定，實作端無法減少
+  LongMethod:
+    ignoreAnnotated: ['Composable']
+
+formatting:
+  MaximumLineLength:
+    maxLineLength: 140
+  # 以下是純排版規則，上游沒有採用
+  TrailingCommaOnCallSite:
+    active: false
+  TrailingCommaOnDeclarationSite:
+    active: false
+  FunctionSignature:
+    active: false
+  ArgumentListWrapping:
+    active: false
+  ParameterListWrapping:
+    active: false
+  PropertyWrapping:
+    active: false
+  Wrapping:
+    active: false
+  MultiLineIfElse:
+    active: false
+  SpacingBetweenDeclarationsWithComments:
+    active: false

@@ -2,6 +2,20 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("io.gitlab.arturbosch.detekt")
+    id("org.cyclonedx.bom")
+}
+
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom("$rootDir/detekt.yml")
+    // 上游既有的寫法先記在 baseline，不為了格式大改原始碼；新寫的程式碼要通過檢查
+    baseline = file("$rootDir/detekt-baseline.xml")
+}
+
+// SBOM 只列出真正會打包進 APK 的套件
+tasks.cyclonedxDirectBom {
+    includeConfigs = listOf("releaseRuntimeClasspath")
 }
 
 android {
@@ -84,6 +98,8 @@ dependencies {
 
     // Core
     implementation("androidx.core:core-ktx:1.15.0")
+
+    detektPlugins("io.gitlab.arturbosch.detekt:detekt-formatting:1.23.8") // ktlint 規則
 
     // Testing
     testImplementation("junit:junit:4.13.2")
