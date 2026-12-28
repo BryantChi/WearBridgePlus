@@ -8,8 +8,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.wearos.ancsbridge.AncsApplication
+import com.wearos.ancsbridge.health.WorkoutService
 import com.wearos.ancsbridge.ui.theme.AncsBridgeTheme
 import com.wearos.ancsbridge.viewmodel.MainViewModel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 internal val STARTUP_REQUIRED_PERMISSIONS = listOf(
     Manifest.permission.BLUETOOTH_CONNECT,
@@ -42,6 +50,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         requestPermissionsIfNeeded()
+        keepWorkoutInForeground()
 
         setContent {
             AncsBridgeTheme {
@@ -50,6 +59,21 @@ class MainActivity : ComponentActivity() {
                     onPairWithoutApp = ::requestAdvertisePermissionAndPair,
                     onFixPermissions = ::openAppSettings
                 )
+            }
+        }
+    }
+
+    /**
+     * 運動進行中要有前景服務，關掉螢幕後才收得到資料。系統只允許畫面看得到時啟動它，所以由畫面負責；
+     * App 在運動途中被關閉後重開，也會從這裡補上。
+     */
+    private fun keepWorkoutInForeground() {
+        val workouts = (application as AncsApplication).workouts
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                workouts.live.map { it != null }.distinctUntilChanged().collect { running ->
+                    if (running) WorkoutService.start(this@MainActivity)
+                }
             }
         }
     }

@@ -72,7 +72,7 @@ class ScreensTest {
     }
 
     private fun home(state: ConnectionState, paired: Boolean = true, missing: List<String> = emptyList(), onOpenSettings: () -> Unit = {}) =
-        show { HomeScreen(state, paired, missing, {}, {}, {}, {}, {}, onOpenSettings) }
+        show { HomeScreen(state, paired, missing, {}, {}, {}, {}, {}, false, {}, onOpenSettings) }
 
     @Test
     fun `home when connected`() {

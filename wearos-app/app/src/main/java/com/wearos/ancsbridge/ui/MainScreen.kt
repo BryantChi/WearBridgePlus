@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PhoneIphone
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Warning
@@ -56,6 +57,7 @@ fun MainScreen(viewModel: MainViewModel, onPairWithoutApp: () -> Unit, onFixPerm
     val navController = rememberSwipeDismissableNavController()
     val connectionState by viewModel.connectionState.collectAsState()
     val missingPermissions by viewModel.missingPermissions.collectAsState()
+    val liveWorkout by app().workouts.live.collectAsState()
 
     AppScaffold {
         SwipeDismissableNavHost(navController, startDestination = Routes.HOME) {
@@ -70,6 +72,8 @@ fun MainScreen(viewModel: MainViewModel, onPairWithoutApp: () -> Unit, onFixPerm
                     onDisconnect = viewModel::disconnect,
                     onReconnect = viewModel::startService,
                     onPairNewDevice = { navController.navigate(Routes.PAIR) },
+                    workoutRunning = liveWorkout != null,
+                    onOpenHealth = { navController.navigate(if (liveWorkout != null) LIVE_WORKOUT_ROUTE else HEALTH_ROUTE) },
                     onOpenSettings = { navController.navigate(SETTINGS_ROUTE) }
                 )
             }
@@ -88,6 +92,7 @@ fun MainScreen(viewModel: MainViewModel, onPairWithoutApp: () -> Unit, onFixPerm
                     onPairWithoutApp = onPairWithoutApp
                 )
             }
+            healthScreens(navController)
             settingsScreens(navController)
         }
     }
@@ -156,6 +161,8 @@ fun HomeScreen(
     onDisconnect: () -> Unit,
     onReconnect: () -> Unit,
     onPairNewDevice: () -> Unit,
+    workoutRunning: Boolean,
+    onOpenHealth: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     WearList(stringResource(R.string.app_name)) {
@@ -244,6 +251,8 @@ fun HomeScreen(
             }
         }
 
+        item { HealthButton(workoutRunning, onOpenHealth) }
+
         item {
             FilledTonalButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -263,6 +272,17 @@ private fun PairButton(isPrimary: Boolean, onClick: () -> Unit) {
         Button(onClick, Modifier.fillMaxWidth()) { content() }
     } else {
         FilledTonalButton(onClick, Modifier.fillMaxWidth()) { content() }
+    }
+}
+
+@Composable
+private fun HealthButton(workoutRunning: Boolean, onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Icon(Icons.Rounded.FavoriteBorder, contentDescription = null, modifier = Modifier.size(20.dp))
+        Text(
+            stringResource(if (workoutRunning) R.string.workout_return else R.string.health_title),
+            modifier = Modifier.padding(start = 6.dp)
+        )
     }
 }
 

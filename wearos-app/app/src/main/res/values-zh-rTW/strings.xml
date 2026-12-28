@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+
     <!-- 連線狀態 -->
     <string name="status_starting">啟動中…</string>
     <string name="status_idle">待命中</string>
@@ -176,16 +177,59 @@
     <string name="event_bluetooth_on">藍牙開啟</string>
 
     <!-- 健康與運動 -->
+    <string name="health_title">健康與運動</string>
+    <string name="health_nothing_enabled">還沒有記錄任何項目。請到「記錄項目」選擇。</string>
+    <string name="health_heart_rate_today">今日心率</string>
+    <string name="unit_bpm_range">%1$d–%2$d 下／分</string>
+    <string name="unit_vo2">%1$s ml/kg/min</string>
+    <string name="workout_vo2_max">最大攝氧量（估算）</string>
+    <string name="recording_title">記錄項目</string>
+    <string name="recording_note">由手錶自行量測，不是小米 App 的紀錄。只存在手錶上。</string>
     <string name="recording_activity">每日活動</string>
     <string name="recording_activity_desc">步數、距離、熱量、樓層</string>
     <string name="recording_sleep">睡眠時間</string>
     <string name="recording_sleep_desc">何時睡著、何時醒來</string>
     <string name="recording_heart_rate">背景心率</string>
     <string name="recording_heart_rate_desc">每分鐘最多一筆，保留 30 天</string>
+    <string name="recording_unsupported">這支手錶沒有提供這一項，或服務沒有回應。</string>
+    <string name="sleep_title">睡眠</string>
+    <string name="sleep_empty">還沒有睡眠紀錄。睡醒後才會出現。</string>
+    <string name="sleep_off">請先到「記錄項目」開啟「睡眠時間」。</string>
+    <string name="sleep_awake">中途醒來 %1$d 次，共 %2$d 分鐘</string>
+    <string name="sleep_heart_rate">睡眠平均心率 %1$d</string>
+    <string name="sleep_note">手錶只回報睡著或醒著，沒有深睡、淺睡或 REM。</string>
+    <string name="duration_hours">%1$d 小時 %2$d 分</string>
+    <string name="sensors_sleep">睡著或醒著</string>
+    <string name="sensors_background_heart_rate">背景心率</string>
+    <string name="sensors_other">廠商提供的其他感測器</string>
+    <string name="sensors_other_note">只列出名稱，App 不會讀取。有些要授權後才會出現。</string>
+    <string name="health_waiting">正在等第一筆資料，可能需要幾分鐘。</string>
+    <string name="health_unavailable">這支手錶沒有提供健康資料，或服務沒有回應。請稍後再試。</string>
+    <string name="health_permission">需要先授權。請到這個 App 的設定頁允許。</string>
+    <string name="health_updated">更新於 %1$s</string>
     <string name="health_steps">步數</string>
     <string name="health_distance">距離</string>
     <string name="health_calories">總熱量</string>
     <string name="health_floors">樓層</string>
+    <string name="heart_rate_title">心率</string>
+    <string name="heart_rate_measuring">測量中…請保持不動。</string>
+    <string name="heart_rate_not_worn">請把手錶戴緊再測量。</string>
+    <string name="heart_rate_range">最低 %1$d · 最高 %2$d</string>
+    <string name="heart_rate_note">只在這一頁開著時測量，不會儲存。不能用於醫療。</string>
+    <string name="sensors_title">感測器支援</string>
+    <string name="sensors_note">由這支手錶回報。</string>
+    <string name="sensors_yes">有</string>
+    <string name="sensors_no">沒有</string>
+    <string name="sensors_route">路線</string>
+    <string name="unit_km">%1$s 公里</string>
+    <string name="unit_kcal">%1$,d 大卡</string>
+    <string name="unit_bpm">%1$d 下／分</string>
+    <string name="unit_m">%1$d 公尺</string>
+    <string name="unit_kmh">時速 %1$s 公里</string>
+    <string name="unit_pace">每公里 %1$s</string>
+
+    <string name="workout_start">開始運動</string>
+    <string name="workout_return">運動進行中</string>
     <string name="workout_recording">記錄中</string>
     <string name="workout_outdoor_run">戶外跑步</string>
     <string name="workout_treadmill">跑步機</string>
@@ -198,7 +242,32 @@
     <string name="workout_yoga">瑜伽</string>
     <string name="workout_hiit">高強度間歇訓練</string>
     <string name="workout_other">自由訓練</string>
+    <string name="workout_other_app">另一個 App 正在記錄運動。在這裡開始會結束那一筆。</string>
+    <string name="workout_replace">結束它並開始</string>
+    <string name="workout_failed">無法開始，請再試一次。</string>
+    <string name="workout_starting">準備中…</string>
+    <string name="workout_paused">已暫停</string>
+    <string name="workout_end_failed">手錶仍在記錄，沒有結束成功。請再按一次結束。</string>
+    <string name="workout_ending">儲存中…</string>
+    <string name="workout_pause">暫停</string>
+    <string name="workout_resume">繼續</string>
+    <string name="workout_end">結束</string>
+    <string name="workout_end_confirm">再按一次結束</string>
+    <string name="workout_stopped_by_system">手錶或其他 App 結束了這次運動，在那之前的資料都有保存。</string>
+    <string name="workout_history">運動紀錄</string>
+    <string name="workout_history_empty">還沒有運動紀錄。</string>
+    <string name="workout_time">時間</string>
+    <string name="workout_pace">平均配速</string>
+    <string name="workout_speed">平均速度</string>
+    <string name="workout_speed_max">最高速度</string>
+    <string name="workout_heart_rate_avg">平均心率</string>
+    <string name="workout_heart_rate_max">最高心率</string>
     <string name="workout_elevation">爬升</string>
+    <string name="workout_route">GPS 路線點數</string>
+    <string name="workout_source">來源</string>
+    <string name="workout_source_value">WearBridge 自行量測</string>
+    <string name="workout_delete">刪除這筆紀錄</string>
+    <string name="workout_delete_confirm">再按一次刪除</string>
 
     <!-- 關於 -->
     <string name="about_version">版本 %1$s</string>
