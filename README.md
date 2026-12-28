@@ -1,150 +1,80 @@
 <p align="center">
-  <img src="master-docs/AppleToWearOS/icon-light.png" width="120" alt="WearBridge icon" />
+  <img src="master-docs/AppleToWearOS/icon-light.png" width="120" alt="WearBridge 圖示" />
 </p>
 
-# WearBridge
+# WearBridge Plus
 
-Mirror iPhone notifications to Wear OS watches over Bluetooth Low Energy using Apple's ANCS (Apple Notification Center Service) protocol. Fully local — no cloud relay, no companion phone app required.
+讓 Wear OS 手錶接收 iPhone 的通知、來電與音樂控制，並可在手錶上記錄睡眠、心率與運動。資料只在 iPhone 與手錶之間以藍牙傳輸，沒有雲端、帳號、廣告或訂閱。
 
-```
-iPhone (iOS 26)                       Wear OS Watch
-┌─────────────────────┐               ┌──────────────────────────┐
-│                     │               │                          │
-│  System ANCS        │◄──BLE bond──►│  BLE Central / GATT      │
-│  (built-in)         │               │  ANCS Protocol Parser    │
-│                     │               │  Notification Manager    │
-│                     │               │  Foreground Service      │
-│                     │               │                          │
-└─────────────────────┘               └──────────────────────────┘
-```
+修改自 [k97/WearBridge](https://github.com/k97/WearBridge)（MIT 授權，作者 Karthik Rajendran），主要目標是小米 Watch 5 國際版搭配 iPhone。
 
-## Features
+> **開發中，尚未在任何實體手錶上驗證。** 程式可以編譯，自動化測試也通過，但藍牙連線與通知的實際表現仍待測試。小米官方不支援 Watch 5 搭配 iPhone，手錶首次設定需要 Android 手機。
 
-- **Real-time notification mirroring** — messages, emails, calls, calendar alerts, and more
-- **75+ app icon mappings** — WhatsApp, Slack, Gmail, Instagram, Telegram, Discord, and many more show their own icons (Material Design, 25% padded for Wear OS)
-- **Incoming call overlay** — integrated with Android Telecom framework (ConnectionService) for system-level call UI that shows over charging screen and lock screen, with Answer, Decline, and Quick Reply
-- **WhatsApp/FaceTime call detection** — detects VoIP calls via message content heuristics
-- **Smart notification filtering** — skips pre-existing notifications on reconnect, 60-second grace period to avoid vibration storms
-- **Heads-up overlays** — PRIORITY_HIGH + IMPORTANCE_HIGH channels for reliable notification popups
-- **Music control** — the iPhone's playback is mirrored over Apple Media Service (AMS) as a Media3 session, so the watch's system media controls show the track and drive play/pause, next/previous and volume. No companion app needed
-- **Auto-reconnection** — exponential backoff with `autoConnect` for bonded devices
-- **Boot persistence** — service auto-starts on watch reboot
-- **Haptic feedback** — category-aware vibration patterns via direct Vibrator API (50ms for messages, double-tap for calls)
-- **No cloud dependency** — everything runs over local BLE
-- **iOS companion app** — single-screen status UI with auto-detection of connected watches, "How it Works" explainer, and iOS 26 icon theming
+*English: A fork of WearBridge that mirrors iPhone notifications, calls and media controls to Wear OS watches over Bluetooth (ANCS/AMS), and can record sleep times, heart rate and workouts on the watch (off by default, stored on the watch only). No cloud, no accounts, no internet permission. The UI is available in English and Traditional Chinese. This version has **not** been verified on real hardware yet.*
 
-## Tested Hardware
+## 功能
 
-| Device | Role |
-|--------|------|
-| iPhone 17 Pro Max (iOS 26) | Notification source |
-| Google Pixel Watch 2 (Wear OS 5) | Primary watch |
-| Samsung Galaxy Watch (Wear OS) | Secondary — same APK |
-| OnePlus Watch 2 (Wear OS 5) | Community-tested ([#1](https://github.com/k97/WearBridge/issues/1)). No Telecom on this watch, so calls use the app's own call screen |
+| | |
+|---|---|
+| 通知 | LINE、WhatsApp、Messenger、簡訊、Gmail 等 iPhone 會顯示的通知；中文與 Emoji；與 iPhone 同步移除 |
+| 過濾 | 每個 App 可設為正常、一律提醒、靜音或不顯示；靜音時段 |
+| 隱私 | 預設遮住驗證碼；可只顯示 App 名稱；通知內容不寫入系統記錄 |
+| 來電 | 來電畫面、接聽、拒接 |
+| 音樂 | 歌名、播放、切歌、音量 |
+| 健康（預設關閉） | 步數、睡眠時間、心率、11 種運動紀錄。由手錶自行量測，只存在手錶上；能用哪些項目由手錶決定 |
+| 連線 | 自動重連、開機啟動、診斷頁 |
 
-## How It Works
+**做不到的事**：在手錶上輸入文字回覆 LINE 等訊息、用手錶講電話、讀取小米原廠的睡眠與血氧紀錄、顯示深睡或 REM。原因見 [已知問題](docs/KNOWN_ISSUES.md)。
 
-ANCS is a system-level BLE service built into iOS. Any bonded BLE accessory can subscribe to iPhone notifications without needing an iOS app. The watch acts as a BLE central device and GATT client:
+**還沒做的事**：把健康資料同步到 Apple Health。見 [開發規劃](ROADMAP.md)。
 
-1. Watch scans and bonds with iPhone
-2. Subscribes to ANCS characteristics (Data Source, then Notification Source)
-3. Receives 8-byte notification events in real-time
-4. Fetches notification attributes (title, message, app ID) via Control Point
-5. Reassembles fragmented responses and posts native Android notifications
+與上游的逐項比較見 [功能對照表](docs/FEATURE_MATRIX.md)。
 
-## Project Structure
+## 需要什麼
 
-```
-├── wearos-app/          # Wear OS app (Kotlin, Jetpack Compose)
-│   └── app/src/main/java/com/wearos/ancsbridge/
-│       ├── ble/         # BLE scanning, connection, GATT callbacks
-│       ├── ancs/        # ANCS protocol, service, Telecom ConnectionService
-│       ├── model/       # Data classes
-│       ├── ui/          # Compose UI + Material Icons (main, call screen)
-│       └── viewmodel/   # ViewModel
-│
-├── ios-app/             # iOS companion app (Swift, optional)
-│   └── AncsBridge/
-│       ├── BLE/         # Peripheral + Central manager, watch detection
-│       ├── Views/       # Single-screen status UI, How it Works
-│       └── ViewModels/  # BLE view model
-│
-└── master-docs/         # Research notes and ANCS spec references
-```
+- Wear OS 4 以上的手錶，已完成原廠設定
+- iPhone。**通知功能不需要安裝 iPhone App**；選用的 iPhone App 需要 iOS 26
+- 一台電腦，用來編譯與安裝
 
-## Build
+### 費用
 
-### Prebuilt from CI
+手錶 App 與通知功能不需要付費。選用的 iPhone App 必須由你自己簽章：免費 Apple 帳號安裝的 App 7 天後到期，長期使用需要付費的 Apple 開發者帳號。
 
-Every push to `main` and every pull request is built by [GitHub Actions](https://github.com/k97/WearBridge/actions/workflows/ci.yml). Open a green run and download from **Artifacts**:
+## 開始使用
 
-- `WearBridge-wearos-debug-apk`: install with `adb install -r app-debug.apk`
-- `WearBridge-ios-unsigned-ipa`: unsigned, so re-sign it with your own Apple ID in a sideloading tool (AltStore, SideStore, Sideloadly)
-
-Artifacts are kept for 14 days.
-
-### Wear OS App
-
-Needs JDK 17 and the Android SDK (platform 35).
+1. [編譯 APK](docs/BUILD_GUIDE.md)
+2. [安裝並配對](docs/INSTALLATION_GUIDE.md)
+3. 有問題時看 [疑難排解](docs/TROUBLESHOOTING.md)
 
 ```bash
 cd wearos-app
-./gradlew testDebugUnitTest assembleDebug
+./gradlew testDebugUnitTest assembleRelease
 ```
 
-Install on watch via ADB:
+## 運作方式
 
-```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+iPhone                                   Wear OS 手錶
+┌──────────────────────┐                ┌──────────────────────┐
+│ ANCS（通知服務）      │── 已配對的藍牙 ─→│ 接收、過濾、顯示      │
+│ AMS（音樂服務）       │←── 接聽、切歌 ──│                      │
+│ iPhone App（選用）    │                │ 沒有網路權限          │
+└──────────────────────┘                └──────────────────────┘
 ```
 
-### iOS Companion App (Optional)
+ANCS（Apple Notification Center Service）與 AMS（Apple Media Service）是 iOS 內建的藍牙服務，任何已配對的藍牙裝置都可以使用，不需要越獄或私有 API。
 
-Open `ios-app/AncsBridge.xcodeproj` in Xcode and build. The companion app provides pairing status UI but is **not required** — ANCS works without it once the watch is bonded.
+## 文件
 
-## Setup
+| 主題 | 文件 |
+|---|---|
+| 進度 | [開發進度](docs/DEVELOPMENT_PROGRESS.md)、[開發規劃](ROADMAP.md)、[變更紀錄](CHANGELOG.md) |
+| 使用 | [安裝](docs/INSTALLATION_GUIDE.md)、[疑難排解](docs/TROUBLESHOOTING.md)、[已知問題](docs/KNOWN_ISSUES.md)、[裝置相容性](docs/DEVICE_COMPATIBILITY.md)、[電池](docs/BATTERY_REPORT.md) |
+| 安全與隱私 | [隱私權政策](docs/PRIVACY_POLICY.md)、[資安審查](docs/SECURITY_AUDIT.md)、[威脅模型](docs/THREAT_MODEL.md)、[依賴審查](docs/DEPENDENCY_AUDIT.md)、[回報漏洞](SECURITY.md) |
+| 開發 | [專案分析](docs/PROJECT_ANALYSIS.md)、[架構](docs/ARCHITECTURE.md)、[編譯](docs/BUILD_GUIDE.md)、[ANCS 實作](docs/ANCS_IMPLEMENTATION.md)、[藍牙協定](docs/BLE_PROTOCOL.md)、[參與開發](CONTRIBUTING.md) |
+| 測試 | [測試計畫](docs/TEST_PLAN.md)、[測試結果](docs/TEST_RESULTS.md) |
+| 健康 | [能力矩陣](docs/HEALTH_CAPABILITY_MATRIX.md)、[Health Services](docs/HEALTH_SERVICES.md)、[HealthKit](docs/HEALTHKIT_INTEGRATION.md) |
 
-1. Install the APK on your Wear OS watch
-2. Open the app and tap **Scan**
-3. Select your iPhone from the device list
-4. Accept the Bluetooth pairing dialog on the iPhone
-5. Notifications will start mirroring automatically
+## 授權
 
-### Pairing without the companion app
-
-On the watch's **Pair New Device** screen, tap **Pair Without App**. For 2 minutes the watch advertises as an ANCS accessory:
-
-1. On the iPhone, open **Settings → Bluetooth** and tap the watch's Bluetooth name. **On iOS 26 the watch isn't listed there**: instead, open any BLE app on the iPhone (for example nRF Connect), find the watch in its scan (it solicits Apple Notification Center Service) and tap **Connect**. You only need the app this once.
-2. Accept the pairing request, and allow notifications if asked (**ⓘ → Share System Notifications** must be on)
-
-If the watch is already paired with the iPhone as a regular Bluetooth device (listed under its full watch name), forget it on the iPhone first: while that link is up, the iPhone hides the watch's advertisement.
-
-A watch paired this way doesn't reconnect with `autoConnect`, which some iPhones never accept. Instead it advertises while disconnected, and the iPhone reconnects to it by itself. Pairing through the companion app again switches back to `autoConnect`. Tested on a OnePlus Watch 2 (Wear OS 5).
-
-## Supported Apps
-
-75+ iOS apps are mapped with custom icons, including:
-
-WhatsApp, iMessage, Gmail, Outlook, Slack, Discord, Telegram, Signal, Instagram, Threads, Facebook Messenger, Google Maps, Apple Music, YouTube, Uber, Uber Eats, Notion, GitHub, LinkedIn, Twitter/X, Apple Calendar, Apple Reminders, Apple Wallet, and many more.
-
-Unknown apps fall back to category-based icons (phone for calls, envelope for email, etc.).
-
-## Roadmap
-
-- [x] **Incoming Call Overlay** — Telecom ConnectionService integration for system-level call UI
-- [x] **Quick Reply UI** — 3 preset messages on decline (UI ready, BLE transport pending)
-- [x] **Vibration Tuning** — Category-aware haptics via direct Vibrator API (50ms messages, double-tap calls)
-- [x] **Notification Icons** — 37 padded Material Design icons + Lucide call icons
-- [x] **WhatsApp Call Detection** — Heuristic detection of VoIP calls from WhatsApp/FaceTime
-- [x] **Quick Reply BLE Transport** — Decline-with-message text sent to the iOS companion over a custom BLE characteristic
-- [ ] **App Icon Support** — Expand to full-color Play Store PNGs as `largeIcon`
-- [ ] **Multi-Device Pairing** — Support switching between multiple Wear OS watches
-- [ ] **Health Data Bridge** — Transfer Wear OS health/fitness data to iPhone via BLE + HealthKit
-
-## Contributing
-
-Contributions are welcome! Feel free to open issues or submit pull requests. CI runs the Wear OS unit tests and both builds on every pull request. If you have built something in a fork, please open a PR: fork branches aren't visible here unless you do.
-
-## License
-
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+MIT，見 [LICENSE](LICENSE)。第三方素材與套件見 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md)。

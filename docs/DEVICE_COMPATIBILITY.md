@@ -1,0 +1,50 @@
+# 裝置相容性
+
+> **這個版本還沒有在任何實體手錶上執行過。** 上游在其他手錶上的測試結果，不代表小米 Watch 5 可用，也不代表修改後的版本可用。
+
+標示方式（依規格）：已實機驗證／已自動化測試／原始碼支援／理論可行／尚未驗證／不支援。
+
+## 手錶
+
+| 裝置 | 本版本 | 上游版本的紀錄 | 說明 |
+|---|---|---|---|
+| 小米 Watch 5 國際版 | **尚未驗證**（理論可行） | 無 | 見下方 |
+| Google Pixel Watch 2（Wear OS 5） | 尚未驗證 | 上游作者主要測試機 | |
+| Samsung Galaxy Watch 5 | 尚未驗證 | 上游作者次要測試機 | 彈出通知要用 MessagingStyle 才會顯示內文 |
+| OnePlus Watch 2（Wear OS 5） | 尚未驗證 | 社群回報可用 | 沒有系統來電功能，改用 App 自己的來電畫面 |
+| 其他 Wear OS 4 以上（API 33+） | 原始碼支援 | – | 需要藍牙 LE |
+| Wear OS 3 以下 | 不支援 | – | `minSdk` 是 33 |
+
+## iPhone
+
+| 裝置 | 狀態 |
+|---|---|
+| iPhone 17 Pro Max（iOS 26） | 尚未驗證。上游作者使用同款測試 |
+| 其他 iPhone | 通知功能理論可行（ANCS 是 iOS 內建服務）；iPhone App 需要 iOS 26 |
+
+## 小米 Watch 5：已知與未知
+
+| 項目 | 內容 | 依據 |
+|---|---|---|
+| 官方是否支援 iPhone | **不支援**，官方要求 Android 手機 | 小米官網（搜尋摘要；官網拒絕自動讀取，請自行確認） |
+| 系統 | Wear OS 6 | 媒體報導（Notebookcheck、TechRadar） |
+| 晶片 | Snapdragon W5 Gen 1 加 BES2800 | 同上 |
+| 螢幕 | 1.54 吋圓形、480×480 | 同上。本專案的畫面測試使用這個尺寸 |
+| 藍牙 | 5.4 | 同上 |
+| Android API Level | 尚未確認 | 需要實機 |
+| Health Services 支援項目（含睡眠） | 尚未確認 | 需要實機，看「健康與運動 → 感測器支援」 |
+| 系統來電功能（Telecom） | 尚未確認 | 沒有也能用，會改用 App 的來電畫面 |
+
+官方不支援 iPhone，代表**手錶首次設定與 Mi Fitness 仍然需要一支 Android 手機**。本專案要做到的是設定完成後，日常通知不再依賴它。
+
+另外，小米 Watch **S5** 支援 iOS，但那是不同產品、不同系統，不能互相參考。
+
+### 拿到手錶後先收集這些資訊
+
+```bash
+adb shell getprop ro.build.version.sdk          # API Level
+adb shell getprop ro.build.version.release
+adb shell pm list features | grep -E 'telecom|bluetooth_le|sensor|watch'
+```
+
+再開啟手錶 App 的「設定 → 診斷」，記下每個檢查項目的結果。完整清單見 [TEST_PLAN](TEST_PLAN.md)。
