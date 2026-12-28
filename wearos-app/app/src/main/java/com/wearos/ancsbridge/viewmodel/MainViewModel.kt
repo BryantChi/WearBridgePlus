@@ -1,11 +1,12 @@
 package com.wearos.ancsbridge.viewmodel
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Application
-import android.bluetooth.BluetoothManager
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -177,19 +178,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         context.startService(intent)
     }
 
+    /** 尚未授權藍牙時視為沒有：查詢配對清單需要 BLUETOOTH_CONNECT，首次開啟時還沒取得。 */
     fun hasBondedIPhone(): Boolean {
         val context = getApplication<Application>()
-        if (BleConnectionManager.savedIPhone(context) != null) return true
-        val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-        val adapter = manager.adapter ?: return false
-        return adapter.bondedDevices.any { device ->
-            val name = device.name ?: ""
-            name.contains("iPhone", ignoreCase = true) ||
-                name.contains("AncsBrid", ignoreCase = true) ||
-                name.contains("AncsBridge", ignoreCase = true) ||
-                name.contains("WearBridge", ignoreCase = true) ||
-                name.contains("WearBrid", ignoreCase = true)
-        }
+        return context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
+            PackageManager.PERMISSION_GRANTED && BleConnectionManager.bondedIPhone(context) != null
     }
 
     /**
