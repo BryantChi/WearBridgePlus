@@ -23,7 +23,7 @@ class NotificationPlanTest {
     @Test
     fun `a normal message shows sender, text and app`() {
         assertEquals(
-            NotificationPlan(AncsApplication.CHANNEL_SOCIAL, "小美", "晚上吃飯嗎？", "LINE"),
+            NotificationPlan(AncsApplication.CHANNEL_SOCIAL, "小美", "晚上吃飯嗎？", "LINE", sender = "小美"),
             plan(notification())
         )
     }
@@ -70,5 +70,46 @@ class NotificationPlanTest {
     @Test
     fun `a notification without a title is labelled with its app`() {
         assertEquals("LINE", plan(notification(title = "")).title)
+    }
+
+    @Test
+    fun `sender, group and text are tidied`() {
+        val plan = plan(notification(title = "\u200E小美 ", subtitle = " 大學\n同學 ", message = "小美：到了\n\n\n\n在門口 "))
+        assertEquals("小美", plan.title)
+        assertEquals("LINE · 大學 同學", plan.conversationTitle)
+        assertEquals("到了\n\n在門口", plan.text)
+    }
+
+    @Test
+    fun `a name shown once is not repeated above the message`() {
+        assertEquals("LINE", plan(notification(subtitle = "小美")).conversationTitle)
+        assertEquals("LINE", plan(notification(subtitle = "LINE")).conversationTitle)
+    }
+
+    @Test
+    fun `an app that puts its own name in the title shows the subtitle instead`() {
+        val plan = plan(notification(title = "LINE", subtitle = "小美"))
+        assertEquals("小美", plan.title)
+        assertEquals("LINE", plan.conversationTitle)
+    }
+
+    /** 先遮驗證碼再整理文字。反過來做，被縮短或刪掉的文字可能剛好是用來認出驗證碼的字眼。 */
+    @Test
+    fun `tidying never brings back a code`() {
+        val byTitle = plan(notification(title = "驗證碼", message = "驗證碼：482913"))
+        assertEquals("••••••", byTitle.text)
+        val byLink = plan(notification(title = "銀行", message = "482913 https://bank.example/passcode/aaaaaaaaaaaaaaaa"))
+        assertEquals("•••••• bank.example/…", byLink.text)
+        val inLink = plan(notification(message = "驗證碼連結 https://bank.example/login?code=482913&from=sms&x=1"))
+        assertEquals("驗證碼連結 bank.example/…", inLink.text)
+    }
+
+    @Test
+    fun `only messages from people have a sender`() {
+        assertEquals("小美", plan(notification()).sender)
+        assertEquals("小美", plan(notification(app = "com.tinyspeck.chatlyio", category = AncsConstants.CATEGORY_BUSINESS_FINANCE)).sender)
+        assertEquals(null, plan(notification(app = "com.example.bank", title = "刷卡通知", category = AncsConstants.CATEGORY_OTHER)).sender)
+        assertEquals(null, plan(notification(title = "")).sender)
+        assertEquals(null, plan(notification(), NotificationSettings(privacy = ContentPrivacy.HIDE_CONTENT)).sender)
     }
 }
