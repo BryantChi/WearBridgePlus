@@ -63,6 +63,10 @@
     <string name="end_call">結束通話</string>
     <string name="call">通話</string>
 
+    <!-- 通知 -->
+    <string name="action_expired">這則通知已失效，請改用 iPhone 操作。</string>
+    <string name="action_failed">沒有送出，請檢查與 iPhone 的連線。</string>
+
     <!-- 通知頻道 -->
     <string name="channel_service">連線服務</string>
     <string name="channel_service_desc">在背景維持與 iPhone 的連線</string>

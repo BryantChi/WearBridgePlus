@@ -17,6 +17,8 @@ import java.nio.ByteOrder
  *   [0]    CommandID = 0x00
  *   [1-4]  NotificationUID (uint32 LE)
  *   [5+]   Attribute tuples: [AttrID(1)] [Length(2 LE)] [Data(Length bytes)]
+ *
+ * GetAppAttributes (Command 1) responses are parsed by [AppNameResponse].
  */
 class DataSourceAssembler {
 

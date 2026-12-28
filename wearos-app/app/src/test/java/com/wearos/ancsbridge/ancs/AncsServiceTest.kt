@@ -1,0 +1,154 @@
+package com.wearos.ancsbridge.ancs
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Intent
+import com.wearos.ancsbridge.AncsApplication
+import com.wearos.ancsbridge.ble.AncsConstants
+import com.wearos.ancsbridge.model.ConnectionState
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+private const val LINE = "jp.naver.line"
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AncsServiceTest {
+
+    private val app = RuntimeEnvironment.getApplication() as AncsApplication
+    private val iPhone: FakeIPhone
+    private val service = Robolectric.buildService(AncsService::class.java)
+
+    init {
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        iPhone = FakeIPhone(app)
+    }
+
+    @After
+    fun stop() {
+        service.destroy()
+        idle()
+    }
+
+    private fun send(action: String, extras: Intent.() -> Unit = {}) {
+        service.get().onStartCommand(Intent(action).apply(extras), 0, 0)
+        idle()
+    }
+
+    private fun start() {
+        service.create()
+        send(AncsService.ACTION_START)
+        iPhone.accept()
+    }
+
+    private fun connect() {
+        start()
+        assertTrue("connected", AncsService.sharedConnectionState.value is ConnectionState.Connected)
+    }
+
+    private val notifications get() = shadowOf(app.getSystemService(NotificationManager::class.java))
+    private fun shown(uid: Int): Notification? = notifications.getNotification(1000 + uid)
+    private val ringing: Notification? get() = notifications.getNotification(AncsService.NOTIFICATION_ID_CALL)
+    private val Notification.text get() = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+
+    @Test
+    fun `a message is read and shown with the name of its app`() {
+        connect()
+        iPhone.notify(uid = 1)
+        iPhone.answer(1, LINE, "小明", "晚上吃什麼？")
+        iPhone.answerAppName(LINE, "LINE")
+        assertEquals("晚上吃什麼？", shown(1)?.text)
+        assertEquals("LINE", shown(1)?.extras?.getCharSequence(Notification.EXTRA_SUB_TEXT))
+    }
+
+    // region 處理途中就失效的通知
+
+    @Test
+    fun `a message cleared on the iPhone while its text is being read is not shown`() {
+        connect()
+        iPhone.notify(uid = 1)
+        iPhone.remove(uid = 1)
+        iPhone.answer(1, LINE, "小明", "已收回")
+        iPhone.answerAppName(LINE, "LINE")
+        assertNull(shown(1))
+    }
+
+    @Test
+    fun `a message cleared while the app name is being read is not shown`() {
+        connect()
+        iPhone.notify(uid = 1)
+        iPhone.answer(1, LINE, "小明", "已收回")
+        assertEquals("waiting for the app name", AncsConstants.COMMAND_GET_APP_ATTRIBUTES, iPhone.lastCommand)
+        iPhone.remove(uid = 1)
+        iPhone.answerAppName(LINE, "LINE")
+        assertNull(shown(1))
+    }
+
+    /** 斷線後的編號已失效：按鈕不能用，iPhone 上清除時手錶也不會知道。 */
+    @Test
+    fun `a message still being read when the link drops is not shown`() {
+        connect()
+        iPhone.notify(uid = 1)
+        iPhone.answer(1, LINE, "小明", "嗨")
+        iPhone.dropLink()
+        assertNull(shown(1))
+    }
+
+    @Test
+    fun `the next message is still shown after one is cleared halfway`() {
+        connect()
+        iPhone.notify(uid = 1)
+        iPhone.notify(uid = 2)
+        iPhone.remove(uid = 1)
+        iPhone.answer(1, LINE, "小明", "已收回")
+        iPhone.answer(2, LINE, "小華", "嗨")
+        iPhone.answerAppName(LINE, "LINE")
+        assertNull(shown(1))
+        assertEquals("嗨", shown(2)?.text)
+    }
+
+    @Test
+    fun `a call that ended while the caller was being read does not ring again`() {
+        connect()
+        iPhone.notify(uid = 1, category = AncsConstants.CATEGORY_INCOMING_CALL)
+        assertNotNull("rings before the caller is known", ringing)
+        iPhone.remove(uid = 1, category = AncsConstants.CATEGORY_INCOMING_CALL)
+        iPhone.answer(1, "com.apple.mobilephone", "小明", "")
+        assertNull(ringing)
+    }
+
+    /** iPhone 上的 App 可能比 ANCS 更早回報通話結束。 */
+    @Test
+    fun `a call reported as ended by the iPhone app does not ring again`() {
+        connect()
+        iPhone.notify(uid = 1, category = AncsConstants.CATEGORY_INCOMING_CALL)
+        iPhone.reportCall(AncsConstants.CALL_STATE_ENDED)
+        assertNull(ringing)
+        iPhone.answer(1, "com.apple.mobilephone", "小明", "")
+        assertNull(ringing)
+    }
+
+    /** 進行中的通話通知不能滑掉；結束後才貼上去，就會一直留在錶面。 */
+    @Test
+    fun `a call in progress that already ended leaves nothing behind`() {
+        connect()
+        iPhone.notify(uid = 1, category = AncsConstants.CATEGORY_ACTIVE_CALL)
+        iPhone.answer(1, "com.apple.mobilephone", "小明", "")
+        iPhone.remove(uid = 1, category = AncsConstants.CATEGORY_ACTIVE_CALL)
+        iPhone.answerAppName("com.apple.mobilephone", "電話")
+        assertNull(shown(1))
+    }
+
+    // endregion
+}

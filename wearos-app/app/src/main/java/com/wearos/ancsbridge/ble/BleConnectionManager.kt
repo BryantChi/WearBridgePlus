@@ -90,6 +90,11 @@ class BleConnectionManager(private val context: Context) {
     private val _callStateEvents = MutableSharedFlow<ByteArray>(extraBufferCapacity = 16)
     val callStateEvents: SharedFlow<ByteArray> = _callStateEvents.asSharedFlow()
 
+    /** iPhone 拒絕了一筆「讀取」請求（例如通知已不存在）；不包含接聽、清除等操作的失敗。 */
+    private val _readRequestRejections = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    val readRequestRejections: SharedFlow<Unit> = _readRequestRejections.asSharedFlow()
+    private var lastControlPointCommand = -1
+
     private var gatt: BluetoothGatt? = null
 
     /** Apple Media Service client (music control), sharing this GATT connection. */
@@ -295,6 +300,11 @@ class BleConnectionManager(private val context: Context) {
         onCharacteristicWritten = { characteristic, status ->
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 Log.e(TAG, "Characteristic write failed: $status for ${characteristic.uuid}")
+                if (characteristic.uuid == AncsConstants.CONTROL_POINT_UUID &&
+                    lastControlPointCommand != AncsConstants.COMMAND_PERFORM_NOTIFICATION_ACTION
+                ) {
+                    _readRequestRejections.tryEmit(Unit)
+                }
             }
             ams.onCharacteristicWritten(characteristic.uuid, status)
         },
@@ -417,7 +427,10 @@ class BleConnectionManager(private val context: Context) {
 
         char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         char.value = data
-        return gatt.writeCharacteristic(char)
+        // 被系統拒絕的寫入不會有 callback，所以只在成功送出時記錄
+        return gatt.writeCharacteristic(char).also { sent ->
+            if (sent) lastControlPointCommand = data[0].toInt()
+        }
     }
 
     /** Cached real device name read from GAP characteristic */

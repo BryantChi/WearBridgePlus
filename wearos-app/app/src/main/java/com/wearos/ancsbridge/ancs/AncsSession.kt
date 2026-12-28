@@ -1,0 +1,47 @@
+package com.wearos.ancsbridge.ancs
+
+import java.text.ParseException
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+
+/**
+ * 一次 ANCS 連線（從訂閱 Notification Source 到斷線為止）。
+ *
+ * Apple 規格明訂通知編號（NotificationUID）只在同一次連線內有效，
+ * 因此跨連線保存的編號不能再拿來操作通知。
+ */
+class AncsSession(private val startedAt: Long) {
+
+    /** 連線的識別碼，會跟著通知按鈕一起保存。用開始時間，服務重啟後也不會重複。 */
+    val id: Long get() = startedAt
+
+    /**
+     * iOS 有時會在重連後重送舊通知，卻沒有標上 PreExisting。
+     * 只有在連線後的短時間內，而且通知時間明顯早於連線時間，才視為重送的舊通知。
+     * 沒有時間的通知一律顯示：多顯示一則，好過漏掉一則。
+     */
+    fun isBacklog(notificationTime: Long?, now: Long): Boolean =
+        now - startedAt < GRACE_PERIOD_MS &&
+            notificationTime != null &&
+            notificationTime < startedAt - CLOCK_TOLERANCE_MS
+
+    fun accepts(sessionId: Long): Boolean = sessionId == id
+
+    companion object {
+        private const val GRACE_PERIOD_MS = 60_000L
+
+        // 手錶與 iPhone 的時鐘可能有些微誤差
+        private const val CLOCK_TOLERANCE_MS = 120_000L
+
+        /** ANCS 的時間是 iPhone 當地時間，不含時區，以手錶的時區解讀。 */
+        fun parseDate(date: String?, zone: TimeZone = TimeZone.getDefault()): Long? {
+            if (date.isNullOrEmpty()) return null
+            return try {
+                SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US).apply { timeZone = zone }.parse(date)?.time
+            } catch (_: ParseException) {
+                null
+            }
+        }
+    }
+}

@@ -16,16 +16,18 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_POSITIVE = "com.wearos.ancsbridge.ACTION_POSITIVE"
         const val ACTION_NEGATIVE = "com.wearos.ancsbridge.ACTION_NEGATIVE"
         const val EXTRA_NOTIFICATION_UID = "notification_uid"
+        const val EXTRA_SESSION_ID = "session_id"
 
         /**
          * Intent for a notification action button. It names this receiver explicitly:
          * the receiver is declared without an intent filter, so an implicit intent
          * (action + package only) matches nothing and the button silently does nothing.
          */
-        fun intent(context: Context, action: String, notificationUid: Long): Intent =
+        fun intent(context: Context, action: String, notificationUid: Long, sessionId: Long): Intent =
             Intent(context, NotificationActionReceiver::class.java)
                 .setAction(action)
                 .putExtra(EXTRA_NOTIFICATION_UID, notificationUid)
+                .putExtra(EXTRA_SESSION_ID, sessionId)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -50,6 +52,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         val serviceIntent = Intent(context, AncsService::class.java).apply {
             action = AncsService.ACTION_PERFORM_NOTIFICATION_ACTION
             putExtra(EXTRA_NOTIFICATION_UID, uid)
+            putExtra(EXTRA_SESSION_ID, intent.getLongExtra(EXTRA_SESSION_ID, -1))
             putExtra(AncsService.EXTRA_ACTION_ID, actionId)
         }
         context.startService(serviceIntent)

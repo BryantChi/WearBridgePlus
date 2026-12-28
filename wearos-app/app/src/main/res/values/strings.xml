@@ -65,6 +65,10 @@
     <string name="end_call">End Call</string>
     <string name="call">Call</string>
 
+    <!-- 通知 -->
+    <string name="action_expired">This notification is out of date. Use your iPhone instead.</string>
+    <string name="action_failed">Not sent. Check the connection to your iPhone.</string>
+
     <!-- 通知頻道 -->
     <string name="channel_service">Connection</string>
     <string name="channel_service_desc">Background connection to iPhone</string>
