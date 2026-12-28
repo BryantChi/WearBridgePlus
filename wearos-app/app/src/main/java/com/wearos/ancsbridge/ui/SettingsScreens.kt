@@ -387,7 +387,11 @@ fun DiagnosticsScreen(checks: List<SystemCheck>, state: DiagnosticsState, batter
         subHeader(R.string.diag_log)
         items(state.connectionLog) { entry ->
             CONNECTION_LABELS[entry.event]?.let { label ->
-                ValueRow(stringResource(label), timeFormat.format(Date(entry.time)))
+                val text = stringResource(label)
+                ValueRow(
+                    entry.code?.let { stringResource(R.string.event_with_code, text, it) } ?: text,
+                    timeFormat.format(Date(entry.time))
+                )
             }
         }
     }
@@ -408,7 +412,12 @@ private val CONNECTION_LABELS = mapOf(
     DiagnosticEvent.DISCONNECTED to R.string.event_disconnected,
     DiagnosticEvent.CONNECTION_ERROR to R.string.event_error,
     DiagnosticEvent.BLUETOOTH_OFF to R.string.event_bluetooth_off,
-    DiagnosticEvent.BLUETOOTH_ON to R.string.event_bluetooth_on
+    DiagnosticEvent.BLUETOOTH_ON to R.string.event_bluetooth_on,
+    DiagnosticEvent.REACHED_OUT to R.string.event_reached_out,
+    DiagnosticEvent.CONNECT_FAILED to R.string.event_connect_failed,
+    DiagnosticEvent.LINKED_IN to R.string.event_linked_in,
+    DiagnosticEvent.UNLISTED_LINKED_IN to R.string.event_unlisted_linked_in,
+    DiagnosticEvent.ADVERTISE_FAILED to R.string.event_advertise_failed
 )
 
 /** 部分手錶拿掉了某些系統設定頁，打不開時要告訴使用者，不能閃退。 */

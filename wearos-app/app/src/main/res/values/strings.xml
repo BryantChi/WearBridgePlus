@@ -178,6 +178,12 @@
     <string name="event_error">Connection error</string>
     <string name="event_bluetooth_off">Bluetooth off</string>
     <string name="event_bluetooth_on">Bluetooth on</string>
+    <string name="event_reached_out">Watch reaches out</string>
+    <string name="event_connect_failed">No connection</string>
+    <string name="event_linked_in">iPhone linked in</string>
+    <string name="event_unlisted_linked_in">Unknown address linked in</string>
+    <string name="event_advertise_failed">Cannot advertise</string>
+    <string name="event_with_code">%1$s · %2$d</string>
 
     <!-- 健康與運動 -->
     <string name="health_title">Health &amp; workouts</string>

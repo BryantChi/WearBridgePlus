@@ -177,6 +177,12 @@
     <string name="event_error">連線錯誤</string>
     <string name="event_bluetooth_off">藍牙關閉</string>
     <string name="event_bluetooth_on">藍牙開啟</string>
+    <string name="event_reached_out">手錶主動連線</string>
+    <string name="event_connect_failed">連線失敗</string>
+    <string name="event_linked_in">iPhone 連入</string>
+    <string name="event_unlisted_linked_in">未知位址連入</string>
+    <string name="event_advertise_failed">無法廣播</string>
+    <string name="event_with_code">%1$s · %2$d</string>
 
     <!-- 健康與運動 -->
     <string name="health_title">健康與運動</string>

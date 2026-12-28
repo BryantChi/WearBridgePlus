@@ -234,6 +234,7 @@ class ScreensTest {
         val diagnostics = Diagnostics { now }.apply {
             serviceStarted(90)
             record(DiagnosticEvent.CONNECTED)
+            record(DiagnosticEvent.CONNECT_FAILED, 133)
             repeat(12) { record(DiagnosticEvent.NOTIFICATION_SHOWN) }
         }
         val checks = listOf(
@@ -247,6 +248,7 @@ class ScreensTest {
         compose.onNodeWithText("需要處理").assertIsDisplayed()
         scrollTo("9 小時 5 分")
         scrollTo("90% → 72%")
+        scrollTo("連線失敗 · 133")
         scrollTo("12")
         save("diagnostics_counts")
     }
