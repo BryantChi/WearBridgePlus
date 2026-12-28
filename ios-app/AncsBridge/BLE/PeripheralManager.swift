@@ -43,9 +43,14 @@ class PeripheralManager: NSObject, ObservableObject {
     /// Known Wear OS watch name patterns
     private static let watchNamePatterns = [
         "pixel watch", "galaxy watch", "ticwatch", "fossil",
-        "oppo watch", "oneplus watch", "mobvoi", "wear os",
+        "oppo watch", "oneplus watch", "xiaomi watch", "mobvoi", "wear os",
         "ancs"  // Our own app's advertised name during pairing
     ]
+
+    static func isWatchName(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return watchNamePatterns.contains { lower.contains($0) }
+    }
 
     override init() {
         super.init()
@@ -119,8 +124,7 @@ class PeripheralManager: NSObject, ObservableObject {
 
         for peripheral in found.values {
             guard let name = peripheral.name, !name.isEmpty else { continue }
-            let lower = name.lowercased()
-            let isWatch = Self.watchNamePatterns.contains { lower.contains($0) }
+            let isWatch = Self.isWatchName(name)
             let savedWatches = loadPersistedWatches()
             let wasPreviouslySeen = savedWatches.contains { $0.id == peripheral.identifier.uuidString }
 

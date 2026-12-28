@@ -84,4 +84,10 @@ final class AncsBridgeTests: XCTestCase {
         XCTAssertNil(CompanionService(restoring: [old]))
         XCTAssertNil(CompanionService(restoring: []))
     }
+
+    func testXiaomiWatchIsRecognisedAsAWatch() {
+        XCTAssertTrue(PeripheralManager.isWatchName("Xiaomi Watch 5 1A2B"))
+        XCTAssertTrue(PeripheralManager.isWatchName("Google Pixel Watch 2"))
+        XCTAssertFalse(PeripheralManager.isWatchName("AirPods Pro"))
+    }
 }
