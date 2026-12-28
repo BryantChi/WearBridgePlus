@@ -2,6 +2,8 @@
 
 iPhone → Wear OS notification mirroring via BLE/ANCS. All local, no cloud relay.
 
+This is **WearBridge Plus**, a fork of [k97/WearBridge](https://github.com/k97/WearBridge) (MIT). Primary target: Xiaomi Watch 5. **Nothing in the fork has been verified on hardware yet** — see `docs/DEVELOPMENT_PROGRESS.md`. User-facing docs are in Traditional Chinese under `docs/`.
+
 **Display Name**: WearBridge (package names unchanged: `com.wearos.ancsbridge`)
 **iOS Bundle ID**: `com.wearos.ancsbridge.companion`
 
@@ -12,7 +14,8 @@ iPhone → Wear OS notification mirroring via BLE/ANCS. All local, no cloud rela
 cd wearos-app
 export JAVA_HOME="$(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents/Home"
 export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
-./gradlew testDebugUnitTest assembleDebug
+./gradlew testDebugUnitTest lintDebug detekt assembleDebug assembleRelease
+../scripts/verify-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk --release
 
 # Deploy to watch
 adb install -r app/build/outputs/apk/debug/app-debug.apk
@@ -27,7 +30,7 @@ xcodebuild -project AncsBridge.xcodeproj -scheme AncsBridge -sdk iphoneos build
 adb logcat --pid=$(adb shell pidof com.wearos.ancsbridge)
 ```
 
-## Hardware
+## Hardware (upstream's test devices, not re-tested on this fork)
 
 - **Phone**: iPhone 17 Pro Max (iOS 26)
 - **Primary Watch**: Google Pixel Watch 2 (Wear OS 5)
@@ -39,18 +42,23 @@ adb logcat --pid=$(adb shell pidof com.wearos.ancsbridge)
 - **Notification channels are versioned** (`_v7`) — bump version to change settings, Android caches permanently
 - **Subscribe Data Source BEFORE Notification Source** — Apple ANCS requirement
 - **Skip pre-existing notifications at NS event level** — prevents GATT writes which trigger system haptics
+- **Never log notification text, caller names, device names or addresses** — `LogPrivacyTest` fails the build; release strips `Log.v/d/i/w`
+- **No INTERNET permission**; a new permission also needs an entry in `scripts/allowed-permissions.txt`
+- **Health data is off by default, measured by us, never labelled as Xiaomi data**, and unmeasured values stay null (`docs/HEALTH_SERVICES.md`)
+- **UI text goes in both `values/` and `values-zh-rTW/`** — `LocalizationTest` checks
+- **Notification UIDs are only valid within one ANCS session** — actions carry the session ID (`AncsSession`)
 - **macOS**: avoid `find ~` — triggers privacy permission dialogs
 
 ## Rules
 
 - [BLE & ANCS Protocol](/.claude/rules/ble-ancs-protocol.md) — connection flow, Telecom calls, channels, icon mapping
-- [Gotchas & Past Bugs](/.claude/rules/gotchas.md) — 19 documented footguns
+- [Gotchas & Past Bugs](/.claude/rules/gotchas.md) — documented footguns
 - [Future Work](/.claude/rules/future-work.md) — full-color icons, multi-device, health data
 
 ## Verification
 
 After making changes:
-- `cd wearos-app && ./gradlew testDebugUnitTest assembleDebug` — Unit tests + build Wear OS app (env above)
+- `cd wearos-app && ./gradlew testDebugUnitTest lintDebug detekt assembleRelease` — tests, static analysis, release build (env above). Screen tests save PNGs to `app/build/reports/screens/`
 - CI (`.github/workflows/ci.yml`) runs the same on every PR, plus iOS simulator tests and an unsigned device build
 - `cd ios-app && xcodebuild -project AncsBridge.xcodeproj -scheme AncsBridge -sdk iphoneos build` — Build iOS app
 - `adb install -r app/build/outputs/apk/debug/app-debug.apk` — Deploy and test on watch

@@ -25,7 +25,8 @@
 - `autoConnect=true` in `connectGatt()` for bonded devices (chipset whitelist, battery efficient)
 - **`ReconnectMode`** (SharedPreferences `wearbridge`/`reconnect_mode`) is set by the pairing path: companion-app pairing → `AUTO_CONNECT` (default, everything below); **Pair Without App** → `ADVERTISE`
 - `ADVERTISE` mode: `AncsAdvertiser` advertises ANCS service solicitation (name in the scan response) while Disconnected/Error, restarted every 60 s; a bonded iPhone linking into its GATT server gets `connect(autoReconnect = false)`. `scheduleReconnect()` and `onBluetoothOn()` do nothing in this mode. User Disconnect stops advertising (`isUserDisconnected`) until the app reopens or Reconnect is tapped
-- Exponential backoff: 3s → 6s → 12s → 30s cap
+- Exponential backoff: 3s → 6s → 12s → 24s → 30s cap; resets once ANCS is subscribed, not on link-up
+- Bonded but no ANCS service: a known iPhone keeps the link and waits for `onServiceChanged`, then drops it and retries with the backoff (never gives up); an unknown device gets 2 quick retries, then an error
 - `START_STICKY` service + `BootReceiver` for persistence
 - `getBondedIPhone()` matches device names containing "iPhone", "AncsBrid", "AncsBridge", "WearBrid", "WearBridge"
 - GAP Device Name characteristic (0x2A00) read after ANCS connects for real iPhone name
@@ -36,14 +37,17 @@
 ## Silent/Pre-existing Notification Handling
 
 - Pre-existing notifications (`EVENT_FLAG_PRE_EXISTING`) are skipped at NS event level — no GATT writes, no haptics
-- 60-second reconnection grace period skips all non-call NS events to avoid vibration storms
+- Backlog that iOS re-sends without the flag is recognised by its Date attribute (`AncsSession.isBacklog`: first 60 s, dated more than 2 min before the session). It is fetched but not shown. The old rule — drop every non-call event for 60 s — lost real messages
+- One Control Point request at a time (`AncsRequester`, 5 s timeout); responses for another UID are discarded
+- Events that are removed, or whose session ended, while being read are dropped (`QueuedEvent.isRemoved`, `isStale`)
+- Message length is requested as 1024 bytes; at the limit the text is cut on a UTF-8 boundary and ends with "…"
 - **Never use `setNotificationSilent()`** — it kills heads-up overlays on Wear OS (sole exception: the call-in-progress ongoing notification)
 
 ## Notification Channels
 
 Channels are **versioned** (suffix `_v7` etc.) because Android permanently caches channel settings. Bump version in `AncsApplication.kt` to change settings.
 
-Current channels: `service` (LOW), `incoming_call`, `messages`, `email`, `social`, `schedule`, `other` — all at `IMPORTANCE_HIGH` with system-default sound. Vibration handled via direct Vibrator API only.
+Current channels: `service`, `media`, `quiet` (LOW), `incoming_call`, `messages`, `email`, `social`, `schedule`, `other` (`IMPORTANCE_HIGH`, system-default sound). `quiet` is for apps set to Quiet and for quiet hours — a LOW channel, not `setNotificationSilent()`. Vibration comes from the channels: a non-default vibration style uses its own channel set (`alertChannelId(base, vibration)`).
 
 ## Telecom Framework (Incoming Calls)
 
@@ -64,6 +68,8 @@ When a call is answered on the iPhone, the watch overlay transitions from "Incom
 
 ## Companion Service Characteristics
 
+All three require an encrypted (bonded) link: `readEncryptionRequired`, `writeEncryptionRequired`, `notifyEncryptionRequired`. A restored service without them is discarded.
+
 | Characteristic | UUID | Role |
 |---|---|---|
 | Connection Status | `A0E3D5B2-4C6F-4E8A-9B2D-7F1E3A5C8D0B` | Read/Notify — watch reads to signal connection |
@@ -72,11 +78,11 @@ When a call is answered on the iPhone, the watch overlay transitions from "Incom
 
 ## Quick Reply Flow
 
-1. Watch: user taps quick reply → ANCS negative action + BLE write to quick reply characteristic
+1. Watch: user taps quick reply → ANCS negative action + BLE write to quick reply characteristic (retried while the first write is in flight; a failure shows a toast)
 2. iPhone: `PeripheralManager` receives write → `QuickReplyLauncher` opens `shortcuts://run-shortcut?name=WearBridge%20Reply&input=text&text=…` (`&`, `=`, `+` percent-encoded)
 3. iOS only opens URLs from the foreground: with the app in the background (the usual case), the reply becomes a local notification and tapping it runs the shortcut
 4. User creates iOS Shortcut "WearBridge Reply" to send SMS/iMessage with the input text
-5. The reply list edited in the iOS app is not synced: the watch offers its built-in list (`IncomingCallActivity.QUICK_REPLIES`)
+5. The reply list edited in the iOS app is not synced: the watch offers its built-in list (`R.array.quick_replies`)
 
 ## iPhone Companion App Watch Detection
 
@@ -84,4 +90,4 @@ The iPhone can't detect ANCS connections (system-level). Instead, `CBCentralMana
 
 ## App Icon Mapping
 
-75 iOS bundle IDs mapped in `AppIconMapper.kt`. 37 notification icons with 25% padding (viewport 32, translate 4). Call screen uses 3 Lucide stroke icons. Watch UI uses Material Icons Extended.
+Icons are mapped by iOS bundle ID in `AppIconMapper.kt`; app names come from the iPhone (`GetAppAttributes`, cached per process) with the built-in list as fallback. 37 notification icons with 25% padding (viewport 32, translate 4). Call screen uses 3 Lucide stroke icons. Watch UI uses Material Icons Extended.

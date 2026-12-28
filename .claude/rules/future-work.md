@@ -10,11 +10,12 @@
 - Only one watch active at a time (BLE limitation with ANCS)
 
 ## Health Data Bridge
-- Transfer Wear OS health/fitness data to iPhone via BLE + HealthKit
-- Requires custom BLE service on both sides + HealthKit entitlement
+- Recording on the watch is done (`health/`, see `docs/HEALTH_SERVICES.md`); the transfer to iPhone is not
+- Requires a versioned custom BLE service on both sides + HealthKit entitlement (`docs/HEALTHKIT_INTEGRATION.md`)
+- Sleep stages, SpO2, HRV and stress are not in the public watch API: never estimate them
 
 ## Quick Reply List Sync
-- The iOS app's editable reply list stays on the iPhone; the watch uses its hard-coded `QUICK_REPLIES`
+- The iOS app's editable reply list stays on the iPhone; the watch uses its built-in `R.array.quick_replies`
 - Sync it over a companion characteristic (read on connect, notify on change)
 
 ## iOS Shortcut Template

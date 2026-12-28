@@ -12,13 +12,13 @@
 
 6. **macOS `find` commands**: Avoid `find ~` on the home directory — triggers macOS privacy permission dialogs for Music, Desktop, Documents, etc.
 
-7. **`setNotificationSilent()` kills heads-up overlays**: On Wear OS, calling `setNotificationSilent()` on a notification sets `sound=null` which prevents heads-up/overlay display even with IMPORTANCE_HIGH channels. Never use it — let channel settings handle sound, use direct Vibrator API for haptics. The one deliberate exception is the "call in progress" ongoing-activity notification (`showAsOngoingCall` in `AncsService`, ANCS category 12): the call was just answered on the iPhone, so no heads-up is wanted there.
+7. **`setNotificationSilent()` kills heads-up overlays**: On Wear OS, calling `setNotificationSilent()` on a notification sets `sound=null` which prevents heads-up/overlay display even with IMPORTANCE_HIGH channels. Never use it — let channel settings handle sound, use direct Vibrator API for haptics. The one deliberate exception is the "call in progress" ongoing-activity notification (`showAsOngoingCall` in `AncsService`, ANCS category 12): the call was just answered on the iPhone, so no heads-up is wanted there. For quiet delivery use the LOW `quiet` channel.
 
 8. **`USE_FULL_SCREEN_INTENT` permission**: On Android 14+ (API 34), this is a special app-op that must be explicitly granted: `adb shell appops set <pkg> USE_FULL_SCREEN_INTENT allow`. Without it, full-screen intents are silently rejected.
 
 9. **Telecom self-managed ConnectionService**: Self-managed calls do NOT use the system's InCallService UI. The app must handle its own call UI. Only `CallProvider` connections (like the native dialer) get the system call screen. Our self-managed connection still gets priority over the charging screen though.
 
-10. **GATT writes trigger system haptics**: During attribute fetching, GATT characteristic writes trigger system haptic feedback on Wear OS. This caused constant vibration on reconnect when pre-existing notifications triggered attribute fetches. Fixed by skipping pre-existing notifications at NS event level — no attribute fetch = no GATT writes = no haptics.
+10. **GATT writes trigger system haptics**: During attribute fetching, GATT characteristic writes trigger system haptic feedback on Wear OS. This caused constant vibration on reconnect when pre-existing notifications triggered attribute fetches. Fixed by skipping pre-existing notifications at NS event level — no attribute fetch = no GATT writes = no haptics. Unflagged backlog after a reconnect is still fetched to read its date, so this may show up again: check on hardware (`docs/TEST_PLAN.md` B10).
 
 11. **Notification channel sound for overlays**: Channels must have a sound set (even the default `notification_sound`) for heads-up overlays to trigger. Channels with `setSound(null, null)` won't show overlays regardless of importance level.
 
@@ -37,3 +37,25 @@
 18. **A Bluetooth restart leaves a dead `BluetoothGatt` with no callback**: Toggle, stack crash or OTA reboot kills every GATT client without `onConnectionStateChange`, so state stayed `Connecting` and `reconnect()` skipped as "already connecting". Listen to `ACTION_STATE_CHANGED`: reset on TURNING_OFF/OFF, reconnect on ON (falling back to the bonded iPhone, since a service started with Bluetooth off never set a target).
 
 19. **ANCS attribute tuples split anywhere across GATT packets**: The parser must not start a tuple until ID + 2-byte length are buffered. JVM unit tests need `unitTests.isReturnDefaultValues = true`, or `android.util.Log` throws and every parser test fails before asserting (this hid the bug).
+
+20. **`onResume` must not restart the service**: starting `AncsService` on every resume undid the user's Disconnect. `MainActivity` only starts it again when the missing permissions changed.
+
+21. **A UTF-8 character can straddle the ANCS length limit**: decoding the raw bytes leaves a `U+FFFD` at the end of long Chinese or emoji text. Cut on a character boundary first (`Utf8.kt`).
+
+22. **`verify-apk.sh` can check a stale APK**: if lint fails, Gradle stops before the release APK is rebuilt. Delete the old APK first.
+
+23. **Only one GATT write may be in flight**: a second write is rejected on the spot with no callback. "Decline with message" sends two in a row, so the quick reply was lost every time. Go through `retryWrite` in `AncsService`.
+
+24. **A notification can go stale while it is being read**: attributes and the app name each take a round trip. Check `isStale(queued)` after every suspension point before posting, or cleared messages appear and ended calls ring again.
+
+25. **A bonded iPhone may not offer ANCS** (rebooted and still locked, or Share System Notifications off). Reset `reconnectDelay` only once ANCS is subscribed, never on link-up, or it reconnects every 2 s forever. `onServiceChanged` triggers discovery when ANCS appears.
+
+26. **Health Services missing = `CancellationException`**: the library throws it when the service cannot be bound, which silently ends the coroutine. Always call through `healthCall { }`.
+
+27. **`ActiveDurationCheckpoint.activeDuration` is not the current duration**: it is the value at the last start/pause. Add the time since the checkpoint while active (`activeMillis()`).
+
+28. **Passive monitoring keeps one registration per app**: registering replaces the previous one, and a reboot forgets it. `BackgroundRecording` always sends every enabled item.
+
+29. **`produceState`/`LaunchedEffect` keep running after the crown is pressed**: the composition survives in the background, so sensors stay on. Wrap collection in `repeatOnLifecycle(STARTED)`.
+
+30. **Never start the health foreground service without a sensor permission**: Android 14+ throws, and stopping before `startForeground` crashes the app too. `WorkoutService.start` checks first.
