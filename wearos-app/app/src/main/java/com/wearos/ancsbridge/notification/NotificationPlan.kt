@@ -9,8 +9,8 @@ data class NotificationPlan(
     val channelId: String,
     val title: String,
     val text: String,
-    /** 顯示在訊息上方，例如「LINE · 大學同學」 */
-    val conversationTitle: String,
+    /** 群組名稱；一對一的訊息為 null */
+    val group: String? = null,
     /** 傳訊息的人；不是由人傳來的通知（例如刷卡通知）為 null。 */
     val sender: String? = null
 )
@@ -33,32 +33,45 @@ fun planNotification(
     appLabel: String,
     hiddenText: String
 ): NotificationPlan {
-    val channelId = if (delivery == Delivery.QUIET) {
-        AncsApplication.CHANNEL_QUIET
-    } else {
-        val base = if (notification.appIdentifier in SCHEDULE_APPS) AncsApplication.CHANNEL_SCHEDULE
-        else AncsApplication.channelForCategory(notification.categoryId)
-        AncsApplication.alertChannelId(base, settings.vibration)
-    }
+    val channelId = channelFor(notification, settings, delivery)
 
     // 先遮住驗證碼，再整理文字：反過來做，被縮短的網址裡可能剛好有用來認出驗證碼的字眼
     val subtitle = notification.subtitle.orEmpty()
     val hasText = tidyText(notification.message).isNotEmpty()
-    val visible = settings.visible(notification.title, if (hasText) notification.message else subtitle)
-        ?: return NotificationPlan(channelId, appLabel, hiddenText, appLabel)
+    val visible = settings.visible(notification.title, if (hasText) notification.message else subtitle, context = subtitle)
+        ?: return NotificationPlan(channelId, appLabel, hiddenText)
 
-    // 副標題通常是群組名稱。沒有內文時它已經被當成內文，不再重複
-    val group = if (hasText) tidyTitle(settings.visible(subtitle, notification.message)?.title.orEmpty()) else ""
+    // 副標題在聊天時是群組名稱，在郵件是主旨。沒有內文時它已經被當成內文，不再重複
+    val shown = if (hasText) settings.visible(subtitle, notification.message, context = notification.title) else null
+    val detail = tidyTitle(shown?.title.orEmpty())
     // 有些 App 的標題只是自己的名稱，真正的對象放在副標題
-    val title = tidyTitle(visible.title).takeUnless { it.isEmpty() || it == appLabel } ?: group.ifEmpty { appLabel }
+    val title = tidyTitle(visible.title).takeUnless { it.isEmpty() || it == appLabel } ?: detail.ifEmpty { appLabel }
+    val text = withoutRepeatedTitle(tidyText(visible.message), title)
+    val extra = detail.takeUnless { it.isEmpty() || it == title || it == appLabel }
+    val isGroup = extra != null && isChat(notification)
     return NotificationPlan(
         channelId = channelId,
         title = title,
-        text = withoutRepeatedTitle(tidyText(visible.message), title),
-        conversationTitle = if (group.isEmpty() || group == title || group == appLabel) appLabel else "$appLabel · $group",
+        // 不是群組名稱的話，放在標題會把寄件人擠掉，所以跟 iPhone 一樣當成內文的第一行
+        text = if (extra == null || isGroup || text.startsWithPhrase(extra)) text else "$extra\n$text",
+        group = extra.takeIf { isGroup },
         sender = title.takeIf { it != appLabel && isFromPerson(notification) }
     )
 }
+
+private fun channelFor(notification: AncsNotification, settings: NotificationSettings, delivery: Delivery): String {
+    if (delivery == Delivery.QUIET) return AncsApplication.CHANNEL_QUIET
+    val base = if (notification.appIdentifier in SCHEDULE_APPS) AncsApplication.CHANNEL_SCHEDULE
+    else AncsApplication.channelForCategory(notification.categoryId)
+    return AncsApplication.alertChannelId(base, settings.vibration)
+}
+
+/** Gmail 的內文開頭就是主旨。後面要有空白才算，否則「發票」和「發票已開立」會被當成重複。 */
+private fun String.startsWithPhrase(phrase: String): Boolean =
+    startsWith(phrase) && getOrNull(phrase.length)?.isWhitespace() != false
+
+private fun isChat(notification: AncsNotification): Boolean =
+    notification.categoryId == AncsConstants.CATEGORY_SOCIAL || notification.appIdentifier in WORK_CHAT_APPS
 
 private fun isFromPerson(notification: AncsNotification): Boolean =
     notification.categoryId in PERSONAL_CATEGORIES || notification.appIdentifier in WORK_CHAT_APPS

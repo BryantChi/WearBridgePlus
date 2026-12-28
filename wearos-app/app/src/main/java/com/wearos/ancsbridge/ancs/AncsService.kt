@@ -11,11 +11,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.Build
 import android.os.IBinder
 import android.os.Vibrator
 import android.util.Log
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
+import androidx.core.graphics.drawable.IconCompat
 import androidx.wear.ongoing.OngoingActivity
 import androidx.wear.ongoing.Status
 import com.wearos.ancsbridge.AncsApplication
@@ -27,16 +30,17 @@ import com.wearos.ancsbridge.ble.BleConnectionManager
 import com.wearos.ancsbridge.ble.BleScanner
 import com.wearos.ancsbridge.ble.BondStateReceiver
 import com.wearos.ancsbridge.ble.IPhoneWaiter
+import com.wearos.ancsbridge.ble.LinkWatcher
 import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
-import com.wearos.ancsbridge.ble.LinkWatcher
 import com.wearos.ancsbridge.model.AncsEvent
 import com.wearos.ancsbridge.model.AncsNotification
 import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.notification.Avatar
 import com.wearos.ancsbridge.notification.Delivery
 import com.wearos.ancsbridge.notification.HistoryItem
+import com.wearos.ancsbridge.notification.NotificationPlan
 import com.wearos.ancsbridge.notification.planNotification
 import com.wearos.ancsbridge.ui.ActiveCallActivity
 import com.wearos.ancsbridge.ui.IncomingCallActivity
@@ -148,11 +152,11 @@ class AncsService : Service() {
 
         // Register bond state receiver
         registerReceiver(connectionManager.bondStateReceiver, BondStateReceiver.intentFilter)
+        registerReceiver(connectionManager.linkWatcher, LinkWatcher.intentFilter)
         // Reset on Bluetooth off, reconnect as soon as it comes back on
         registerReceiver(bluetoothStateReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
 
         // Register PhoneAccount for Telecom framework integration
-        registerReceiver(connectionManager.linkWatcher, LinkWatcher.intentFilter)
         // This lets us show incoming calls via the system call UI
         AncsConnectionService.registerPhoneAccount(this)
 
@@ -332,12 +336,12 @@ class AncsService : Service() {
             unregisterReceiver(connectionManager.bondStateReceiver)
         } catch (_: IllegalArgumentException) { }
         try {
+            unregisterReceiver(connectionManager.linkWatcher)
+        } catch (_: IllegalArgumentException) { }
+        try {
             unregisterReceiver(bluetoothStateReceiver)
         } catch (_: IllegalArgumentException) { }
         amsMediaSession.release()
-        try {
-            unregisterReceiver(connectionManager.linkWatcher)
-        } catch (_: IllegalArgumentException) { }
         connectionManager.destroy()
         advertiser.close()
         eventQueue.close()
@@ -661,16 +665,7 @@ class AncsService : Service() {
         // in the heads-up overlay, matching native Android-paired notification style.
         // BigTextStyle only shows body in expanded view, not the overlay.
         if (messagePreview.isNotEmpty()) {
-            val person = androidx.core.app.Person.Builder()
-                .setName(senderName)
-                .setIcon(avatar)
-                .build()
-            builder.setStyle(
-                NotificationCompat.MessagingStyle(person)
-                    // Without a conversation title, OnePlus's watch UI prints "null" in the header
-                    .setConversationTitle(plan.conversationTitle)
-                    .addMessage(messagePreview, notifTime, person)
-            )
+            builder.setStyle(messagingStyle(plan, avatar, appLabel, notifTime))
         }
 
         // Add action buttons if available
@@ -713,6 +708,21 @@ class AncsService : Service() {
             HistoryItem(notification.uid, appLabel, senderName, messagePreview, notifTime),
             enabled = settings.keepHistory
         )
+    }
+
+    private fun messagingStyle(
+        plan: NotificationPlan, avatar: IconCompat, appLabel: String, time: Long
+    ): NotificationCompat.MessagingStyle {
+        val sender = Person.Builder().setName(plan.title).setIcon(avatar).build()
+        // 「我」不能和寄件人是同一個人，否則手錶會把收到的訊息排成像是自己傳的
+        val me = Person.Builder().setName(getString(R.string.me)).build()
+        // 系統會把這個標題接在寄件人前面，只在群組需要；App 名稱已經在 subText。
+        // OnePlus 的手錶沒有它就會顯示「null」，所以給 App 名稱
+        val conversationTitle = plan.group ?: appLabel.takeIf { Build.MANUFACTURER.equals("OnePlus", ignoreCase = true) }
+        return NotificationCompat.MessagingStyle(me)
+            .setConversationTitle(conversationTitle)
+            .setGroupConversation(plan.group != null)
+            .addMessage(plan.text, time, sender)
     }
 
     private fun ringsAsCall(notification: AncsNotification): Boolean {

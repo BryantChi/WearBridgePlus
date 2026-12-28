@@ -57,6 +57,7 @@
     <!-- 來電 -->
     <string name="phone">電話</string>
     <string name="incoming_call">來電</string>
+    <string name="me">我</string>
     <string name="unknown_caller">不明來電者</string>
     <string name="answer">接聽</string>
     <string name="decline">拒接</string>

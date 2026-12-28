@@ -10,7 +10,9 @@ import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.notification.ContentPrivacy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,6 +22,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowBuild
 
 private const val LINE = "jp.naver.line"
 
@@ -54,8 +57,10 @@ class MessageAppearanceTest {
     private fun shown(uid: Int): Notification? =
         shadowOf(app.getSystemService(NotificationManager::class.java)).getNotification(1000 + uid)
     private val Notification.text get() = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
-    private val Notification.avatar
-        get() = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(this)?.messages?.last()?.person?.icon
+    private val Notification.style
+        get() = checkNotNull(NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(this))
+    private val Notification.sender get() = style.messages.last().person
+    private val Notification.avatar get() = sender?.icon
 
     @Test
     fun `a message is shown in the color of its app with an avatar of its sender`() {
@@ -66,6 +71,46 @@ class MessageAppearanceTest {
         assertEquals("晚上吃什麼？", shown(1)?.text)
         assertEquals(AppIconMapper.getColor(LINE), shown(1)?.color)
         assertNotNull("頭像", shown(1)?.avatar)
+    }
+
+    /** 手錶用「我」是誰來決定泡泡的方向：和寄件人相同時，收到的訊息會排在右邊，像是自己傳的，也看不到是誰傳來。 */
+    @Test
+    fun `a received message is not shown as if the user had sent it`() {
+        connect()
+        iPhone.notify(uid = 1)
+        iPhone.answer(1, LINE, "小明", "晚上吃什麼？")
+        iPhone.answerAppName(LINE, "LINE")
+        assertEquals("小明", shown(1)?.sender?.name)
+        assertNotEquals("小明", shown(1)?.style?.user?.name)
+    }
+
+    /** 系統會把對話標題接在寄件人前面。放 App 名稱的話，手錶上只看得到「LINE · 大學同學：小…」。 */
+    @Test
+    fun `the title has room for the sender`() {
+        connect()
+        iPhone.notify(uid = 1)
+        iPhone.answer(1, LINE, "小明", "晚上吃什麼？")
+        iPhone.answerAppName(LINE, "LINE")
+        assertNull(shown(1)?.style?.conversationTitle)
+        assertEquals(false, shown(1)?.style?.isGroupConversation)
+
+        iPhone.notify(uid = 2)
+        iPhone.answer(2, LINE, "小明", "週六去爬山？", subtitle = "大學同學")
+        assertEquals("大學同學", shown(2)?.style?.conversationTitle)
+        assertEquals(true, shown(2)?.style?.isGroupConversation)
+        assertEquals("LINE", shown(2)?.extras?.getCharSequence(Notification.EXTRA_SUB_TEXT))
+    }
+
+    /** OnePlus 的手錶沒有對話標題時會顯示「null」。 */
+    @Test
+    fun `a OnePlus watch always gets a conversation title`() {
+        ShadowBuild.setManufacturer("OnePlus")
+        connect()
+        iPhone.notify(uid = 1)
+        iPhone.answer(1, LINE, "小明", "晚上吃什麼？")
+        iPhone.answerAppName(LINE, "LINE")
+        assertEquals("LINE", shown(1)?.style?.conversationTitle)
+        assertEquals(false, shown(1)?.style?.isGroupConversation)
     }
 
     @Test

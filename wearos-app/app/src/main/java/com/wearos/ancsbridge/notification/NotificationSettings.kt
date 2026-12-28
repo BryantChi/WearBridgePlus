@@ -78,12 +78,15 @@ data class NotificationSettings(
         AppRule.NORMAL -> allowsCall(minuteOfDay)
     }
 
-    /** 可以顯示的文字；null 表示標題和內文都要隱藏。 */
-    fun visible(title: String, message: String): VisibleText? = when (privacy) {
+    /**
+     * 可以顯示的文字；null 表示標題和內文都要隱藏。
+     * [context] 是同一則通知的其他文字：「驗證碼」三個字可能只出現在那裡。
+     */
+    fun visible(title: String, message: String, context: String = ""): VisibleText? = when (privacy) {
         ContentPrivacy.SHOW_ALL -> VisibleText(title, message)
         ContentPrivacy.HIDE_CODES -> VisibleText(
-            title = VerificationCodes.mask(title, context = message),
-            message = VerificationCodes.mask(message, context = title)
+            title = VerificationCodes.mask(title, context = "$message\n$context"),
+            message = VerificationCodes.mask(message, context = "$title\n$context")
         )
         ContentPrivacy.HIDE_CONTENT -> null
     }

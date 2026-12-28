@@ -58,6 +58,7 @@
     <!-- 來電 -->
     <string name="phone">Phone</string>
     <string name="incoming_call">Incoming Call</string>
+    <string name="me">Me</string>
     <string name="unknown_caller">Unknown Caller</string>
     <string name="answer">Answer</string>
     <string name="decline">Decline</string>
