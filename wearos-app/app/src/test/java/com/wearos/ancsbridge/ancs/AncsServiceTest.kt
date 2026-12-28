@@ -20,6 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 import java.time.Duration
 
 private const val LINE = "jp.naver.line"
@@ -197,6 +198,45 @@ class AncsServiceTest {
         assertEquals(
             ConnectionState.Error(app.getString(R.string.error_not_an_iphone)), AncsService.sharedConnectionState.value
         )
+    }
+
+    // endregion
+
+    // region 快速回覆
+
+    private fun reply() = send(AncsService.ACTION_SEND_QUICK_REPLY) {
+        putExtra(AncsService.EXTRA_QUICK_REPLY_TEXT, "等等回電")
+        putExtra("caller_name", "小明")
+    }
+
+    @Test
+    fun `a quick reply waits for the Bluetooth link to be free`() {
+        iPhone.offersCompanion = true
+        connect()
+        iPhone.link.setWriteCharacteristicResult(1)
+        reply()
+        iPhone.link.setWriteCharacteristicResult(0)
+        idleFor(Duration.ofMillis(300)) // 再久就會輪到訂閱通話狀態，最後寫入的就不是回覆了
+        assertEquals("小明|等等回電", iPhone.link.latestWrittenBytes?.decodeToString())
+        assertNull(ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun `a quick reply that cannot be sent says so`() {
+        connect() // iPhone 上沒有開 WearBridge App
+        reply()
+        idleFor(Duration.ofSeconds(2))
+        assertEquals(app.getString(R.string.action_failed), ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun `a quick reply refused by the iPhone says so`() {
+        iPhone.offersCompanion = true
+        connect()
+        reply()
+        assertNull(ShadowToast.getTextOfLatestToast())
+        iPhone.rejectQuickReply()
+        assertEquals(app.getString(R.string.action_failed), ShadowToast.getTextOfLatestToast())
     }
 
     // endregion

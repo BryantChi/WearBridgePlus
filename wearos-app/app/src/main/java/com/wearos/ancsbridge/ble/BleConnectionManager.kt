@@ -96,6 +96,10 @@ class BleConnectionManager(private val context: Context) {
     val readRequestRejections: SharedFlow<Unit> = _readRequestRejections.asSharedFlow()
     private var lastControlPointCommand = -1
 
+    /** 快速回覆已經送出，但 iPhone 沒有收下。 */
+    private val _quickReplyFailures = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val quickReplyFailures: SharedFlow<Unit> = _quickReplyFailures.asSharedFlow()
+
     private var gatt: BluetoothGatt? = null
 
     /** Apple Media Service client (music control), sharing this GATT connection. */
@@ -289,6 +293,7 @@ class BleConnectionManager(private val context: Context) {
                 ) {
                     _readRequestRejections.tryEmit(Unit)
                 }
+                if (characteristic.uuid == AncsConstants.QUICK_REPLY_CHARACTERISTIC_UUID) _quickReplyFailures.tryEmit(Unit)
             }
             ams.onCharacteristicWritten(characteristic.uuid, status)
         },
@@ -563,25 +568,28 @@ class BleConnectionManager(private val context: Context) {
     /**
      * Write quick reply payload to the iPhone companion app via BLE.
      * Format: "callerName|replyMessage"
+     *
+     * @return whether the write was sent; false while another GATT operation is in flight
      */
-    fun writeQuickReply(payload: String) {
+    fun writeQuickReply(payload: String): Boolean {
         val gatt = this.gatt ?: run {
             Log.e(TAG, "writeQuickReply: no GATT connection")
-            return
+            return false
         }
         val service = gatt.getService(AncsConstants.COMPANION_SERVICE_UUID) ?: run {
             Log.e(TAG, "writeQuickReply: companion service not found")
-            return
+            return false
         }
         val char = service.getCharacteristic(AncsConstants.QUICK_REPLY_CHARACTERISTIC_UUID) ?: run {
             Log.e(TAG, "writeQuickReply: quick reply characteristic not found")
-            return
+            return false
         }
         val data = payload.toByteArray(Charsets.UTF_8)
         char.value = data
         char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         val success = gatt.writeCharacteristic(char)
         Log.i(TAG, "writeQuickReply: wrote ${data.size} bytes, success=$success")
+        return success
     }
 
     fun disconnect() {

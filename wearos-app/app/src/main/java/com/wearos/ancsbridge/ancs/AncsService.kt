@@ -75,8 +75,8 @@ class AncsService : Service() {
         const val EXTRA_ACTION_ID = "action_id"
         const val EXTRA_QUICK_REPLY_TEXT = "quick_reply_text"
         const val NOTIFICATION_ID_CALL = 999
-        private const val CONTROL_POINT_WRITE_ATTEMPTS = 5
-        private const val CONTROL_POINT_RETRY_DELAY_MS = 200L
+        private const val WRITE_ATTEMPTS = 5
+        private const val WRITE_RETRY_DELAY_MS = 200L
         // App 名稱只是輔助資訊，等太久會拖慢通知，寧可先用內建名稱
         private const val APP_NAME_TIMEOUT_MS = 1_500L
         private const val MAX_ACTIVE_NOTIFICATIONS = 20 // Android limit is 25; keep headroom
@@ -163,6 +163,9 @@ class AncsService : Service() {
         }
         scope.launch {
             connectionManager.readRequestRejections.collect { requester.onRequestRejected() }
+        }
+        scope.launch {
+            connectionManager.quickReplyFailures.collect { reportFailedAction() }
         }
 
         // Listen for companion app call state events (Live Call Status feature)
@@ -270,7 +273,9 @@ class AncsService : Service() {
                 val callerName = intent.getStringExtra("caller_name") ?: getString(R.string.unknown_caller)
                 val payload = "$callerName|$replyText"
                 Log.i(TAG, "Sending quick reply via BLE")
-                connectionManager.writeQuickReply(payload)
+                scope.launch {
+                    if (!retryWrite { connectionManager.writeQuickReply(payload) }) reportFailedAction()
+                }
             }
             ACTION_CLEAR_ALL -> {
                 Log.i(TAG, "Clearing all notifications (${activeNotificationIds.size} tracked)")
@@ -779,12 +784,13 @@ class AncsService : Service() {
      * the request is lost — e.g. the attributes of the notification that arrives right
      * after a call is answered from the watch, whose action write is still in flight.
      */
-    private suspend fun writeControlPointWithRetry(data: ByteArray): Boolean {
-        repeat(CONTROL_POINT_WRITE_ATTEMPTS) { attempt ->
-            if (connectionManager.writeControlPoint(data)) return true
-            if (attempt < CONTROL_POINT_WRITE_ATTEMPTS - 1) {
-                kotlinx.coroutines.delay(CONTROL_POINT_RETRY_DELAY_MS)
-            }
+    private suspend fun writeControlPointWithRetry(data: ByteArray): Boolean =
+        retryWrite { connectionManager.writeControlPoint(data) }
+
+    private suspend fun retryWrite(write: () -> Boolean): Boolean {
+        repeat(WRITE_ATTEMPTS) { attempt ->
+            if (write()) return true
+            if (attempt < WRITE_ATTEMPTS - 1) delay(WRITE_RETRY_DELAY_MS)
         }
         return false
     }
