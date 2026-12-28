@@ -366,6 +366,8 @@ class AncsService : Service() {
     private fun startAdvertisingForBondedIPhone() {
         if (ReconnectMode.get(this) != ReconnectMode.ADVERTISE) return
         if (connectionManager.isUserDisconnected) return
+        // 已經連上就不必廣播：重新開啟 App 時也會走到這裡，否則會一直廣播到下次斷線
+        if (connectionManager.connectionState.value is ConnectionState.Connected) return
         // 還沒配對過就不廣播：連入的 iPhone 會被下面忽略，還會占住連線，讓配對畫面等不到它
         if (!connectionManager.expectsIPhone) return
         if (advertiseJob?.isActive == true) return

@@ -187,6 +187,14 @@ class AncsServiceTest {
         restarted.destroy()
     }
 
+    @Test
+    fun `opening the app while connected does not start advertising`() {
+        linkInWithoutApp()
+        iPhone.acceptPairing()
+        send(AncsService.ACTION_START)
+        assertEquals(0, iPhone.advertisements)
+    }
+
     // endregion
 
     // region 處理途中就失效的通知
