@@ -24,10 +24,8 @@ class PeripheralManager: NSObject, ObservableObject {
 
     let settingsStore = SettingsStore()
 
-    private var companionService: CBMutableService?
-    private var statusCharacteristic: CBMutableCharacteristic?
-    private var callStateCharacteristic: CBMutableCharacteristic?
-    private var serviceAdded = false
+    /// 已註冊到系統的服務；nil 表示尚未註冊
+    private var companion: CompanionService?
     private var scanTimer: Timer?
 
     /// Monitors phone call state via CallKit for live call status sync
@@ -85,7 +83,7 @@ class PeripheralManager: NSObject, ObservableObject {
 
     /// Push call state to all subscribed watches via BLE notification.
     private func notifyCallState(_ state: UInt8) {
-        guard let char = callStateCharacteristic else { return }
+        guard let char = companion?.callState else { return }
         let data = Data([state])
         let sent = peripheralManager.updateValue(data, for: char, onSubscribedCentrals: nil)
         let stateStr: String
@@ -226,37 +224,12 @@ class PeripheralManager: NSObject, ObservableObject {
     }
 
     private func setupServices() {
-        guard !serviceAdded else { return }
-
-        statusCharacteristic = CBMutableCharacteristic(
-            type: BLEConstants.connectionStatusUUID,
-            properties: [.read, .notify],
-            value: nil,
-            permissions: [.readable]
-        )
-
-        let quickReplyCharacteristic = CBMutableCharacteristic(
-            type: BLEConstants.quickReplyCharacteristicUUID,
-            properties: [.write, .writeWithoutResponse],
-            value: nil,
-            permissions: [.writeable]
-        )
-
-        callStateCharacteristic = CBMutableCharacteristic(
-            type: BLEConstants.callStateCharacteristicUUID,
-            properties: [.read, .notify],
-            value: nil,
-            permissions: [.readable]
-        )
-
-        companionService = CBMutableService(
-            type: BLEConstants.companionServiceUUID,
-            primary: true
-        )
-        companionService?.characteristics = [statusCharacteristic!, quickReplyCharacteristic, callStateCharacteristic!]
-
-        peripheralManager.add(companionService!)
-        serviceAdded = true
+        guard companion == nil else { return }
+        // 清掉 iOS 還原的舊服務（可能是舊版 App 留下、未要求加密的）
+        peripheralManager.removeAllServices()
+        let companion = CompanionService()
+        peripheralManager.add(companion.service)
+        self.companion = companion
         logger.info("Companion service added")
     }
 }
@@ -316,7 +289,7 @@ extension PeripheralManager: CBPeripheralManagerDelegate {
             if request.characteristic.uuid == BLEConstants.quickReplyCharacteristicUUID,
                let data = request.value,
                let payload = String(data: data, encoding: .utf8) {
-                logger.info("Quick reply received: \(payload)")
+                logger.info("Quick reply received")
                 handleQuickReply(payload)
             }
             peripheral.respond(to: request, withResult: .success)
@@ -332,7 +305,7 @@ extension PeripheralManager: CBPeripheralManagerDelegate {
     func peripheralManager(_ peripheral: CBPeripheralManager, willRestoreState dict: [String: Any]) {
         logger.info("Restoring peripheral manager state")
         if let services = dict[CBPeripheralManagerRestoredStateServicesKey] as? [CBMutableService] {
-            serviceAdded = !services.isEmpty
+            companion = CompanionService(restoring: services)
         }
         if peripheral.isAdvertising {
             isAdvertising = true
@@ -369,4 +342,51 @@ struct DiscoveredWatch: Identifiable {
 struct PersistedWatch: Codable {
     let id: String // UUID string
     let name: String
+}
+
+// MARK: - Companion GATT Service
+
+/// 提供給手錶的自訂服務。每個特徵值都要求加密連線，也就是只有配對過的裝置能讀寫。
+///
+/// 快速回覆會執行使用者的「WearBridge Reply」捷徑來傳訊息。若不要求加密，
+/// 附近任何藍牙裝置都能冒充手錶，用使用者的名義傳送任意內容。
+/// 手錶在完成 ANCS 配對後才存取這些特徵值，因此正常使用時不會多跳配對視窗。
+struct CompanionService {
+    let service: CBMutableService
+    let callState: CBMutableCharacteristic
+
+    init() {
+        let status = CBMutableCharacteristic(
+            type: BLEConstants.connectionStatusUUID,
+            properties: [.read, .notifyEncryptionRequired],
+            value: nil,
+            permissions: [.readEncryptionRequired]
+        )
+        // 不提供 writeWithoutResponse：未加密的寫入要能明確被拒絕，而不是無聲消失
+        let quickReply = CBMutableCharacteristic(
+            type: BLEConstants.quickReplyCharacteristicUUID,
+            properties: [.write],
+            value: nil,
+            permissions: [.writeEncryptionRequired]
+        )
+        callState = CBMutableCharacteristic(
+            type: BLEConstants.callStateCharacteristicUUID,
+            properties: [.read, .notifyEncryptionRequired],
+            value: nil,
+            permissions: [.readEncryptionRequired]
+        )
+        service = CBMutableService(type: BLEConstants.companionServiceUUID, primary: true)
+        service.characteristics = [status, quickReply, callState]
+    }
+
+    /// 沿用 iOS 在背景重新啟動 App 時還原的服務。只要有任何特徵值未要求加密就不沿用。
+    init?(restoring services: [CBMutableService]) {
+        guard let service = services.first(where: { $0.uuid == BLEConstants.companionServiceUUID }),
+              let characteristics = service.characteristics as? [CBMutableCharacteristic],
+              characteristics.allSatisfy({ $0.permissions.isDisjoint(with: [.readable, .writeable]) }),
+              let callState = characteristics.first(where: { $0.uuid == BLEConstants.callStateCharacteristicUUID })
+        else { return nil }
+        self.service = service
+        self.callState = callState
+    }
 }

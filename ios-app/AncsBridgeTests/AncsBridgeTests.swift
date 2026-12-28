@@ -1,3 +1,4 @@
+import CoreBluetooth
 import XCTest
 @testable import AncsBridge
 
@@ -52,5 +53,35 @@ final class AncsBridgeTests: XCTestCase {
                        BLEConstants.callStateRinging)
         XCTAssertEqual(CallStateObserver.state(of: [outgoing, ended], previous: BLEConstants.callStateRinging),
                        BLEConstants.callStateEnded)
+    }
+
+    // MARK: - Companion service security
+
+    /// 沒有要求加密的特徵值，附近任何裝置不必配對就能讀寫：
+    /// 可以偽造「快速回覆」讓 iPhone 用使用者的名義傳訊息，也能偷看來電狀態。
+    func testEveryCompanionCharacteristicRequiresAnEncryptedLink() {
+        let characteristics = CompanionService().service.characteristics as? [CBMutableCharacteristic] ?? []
+        XCTAssertEqual(characteristics.count, 3)
+        for characteristic in characteristics {
+            let id = characteristic.uuid.uuidString
+            XCTAssertTrue(characteristic.permissions.isDisjoint(with: [.readable, .writeable]), id)
+            XCTAssertFalse(characteristic.permissions.isDisjoint(with: [.readEncryptionRequired, .writeEncryptionRequired]), id)
+            XCTAssertFalse(characteristic.properties.contains(.notify), "\(id) 的通知未要求加密")
+        }
+    }
+
+    func testRestoredServiceIsReusedOnlyWhenItRequiresEncryption() {
+        // 沿用還原的服務，手錶才不必重新訂閱來電狀態
+        let current = CompanionService()
+        XCTAssertTrue(CompanionService(restoring: [current.service])?.callState === current.callState)
+
+        // 舊版 App 留下的未加密服務，更新後不能繼續沿用
+        let old = CBMutableService(type: BLEConstants.companionServiceUUID, primary: true)
+        old.characteristics = [BLEConstants.connectionStatusUUID, BLEConstants.quickReplyCharacteristicUUID,
+                               BLEConstants.callStateCharacteristicUUID].map {
+            CBMutableCharacteristic(type: $0, properties: [.read], value: nil, permissions: [.readable])
+        }
+        XCTAssertNil(CompanionService(restoring: [old]))
+        XCTAssertNil(CompanionService(restoring: []))
     }
 }
