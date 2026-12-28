@@ -89,6 +89,8 @@
     <string name="channel_other_desc">Other notifications</string>
     <string name="channel_quiet">Quiet</string>
     <string name="channel_quiet_desc">Apps set to quiet, and notifications during quiet hours</string>
+    <string name="channel_workout">Workout in progress</string>
+    <string name="channel_workout_desc">Shown while a workout is being recorded</string>
 
     <!-- 音樂 -->
     <string name="media_like">Like</string>
@@ -138,7 +140,7 @@
     <string name="clear_data">Clear all data</string>
     <string name="clear_data_confirm">Tap again to clear</string>
     <string name="clear_data_done">Cleared</string>
-    <string name="clear_data_desc">Disconnects and deletes settings, the app list, recent notifications and the saved iPhone.</string>
+    <string name="clear_data_desc">Disconnects and deletes settings, the app list, recent notifications, health and workout records and the saved iPhone.</string>
     <string name="unpair">Unpair in Bluetooth settings</string>
     <string name="manage_permissions">Manage permissions</string>
     <string name="settings_not_available">This watch has no such page. Use its Settings app.</string>
@@ -174,6 +176,31 @@
     <string name="event_error">Connection error</string>
     <string name="event_bluetooth_off">Bluetooth off</string>
     <string name="event_bluetooth_on">Bluetooth on</string>
+
+    <!-- 健康與運動 -->
+    <string name="recording_activity">Daily activity</string>
+    <string name="recording_activity_desc">Steps, distance, calories, floors</string>
+    <string name="recording_sleep">Sleep time</string>
+    <string name="recording_sleep_desc">When you fall asleep and wake up</string>
+    <string name="recording_heart_rate">Background heart rate</string>
+    <string name="recording_heart_rate_desc">One reading a minute at most, kept for 30 days</string>
+    <string name="health_steps">Steps</string>
+    <string name="health_distance">Distance</string>
+    <string name="health_calories">Total calories</string>
+    <string name="health_floors">Floors</string>
+    <string name="workout_recording">Recording</string>
+    <string name="workout_outdoor_run">Outdoor run</string>
+    <string name="workout_treadmill">Treadmill</string>
+    <string name="workout_walk">Walk</string>
+    <string name="workout_hike">Hike</string>
+    <string name="workout_bike">Bike</string>
+    <string name="workout_pool_swim">Pool swim</string>
+    <string name="workout_open_water_swim">Open water swim</string>
+    <string name="workout_strength">Strength training</string>
+    <string name="workout_yoga">Yoga</string>
+    <string name="workout_hiit">HIIT</string>
+    <string name="workout_other">Other workout</string>
+    <string name="workout_elevation">Elevation gain</string>
 
     <!-- 關於 -->
     <string name="about_version">Version %1$s</string>

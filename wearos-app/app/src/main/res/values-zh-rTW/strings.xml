@@ -87,6 +87,8 @@
     <string name="channel_other_desc">其他通知</string>
     <string name="channel_quiet">靜音通知</string>
     <string name="channel_quiet_desc">設為靜音的 App，以及靜音時段內的通知</string>
+    <string name="channel_workout">運動進行中</string>
+    <string name="channel_workout_desc">記錄運動時顯示</string>
 
     <!-- 音樂 -->
     <string name="media_like">喜歡</string>
@@ -136,7 +138,7 @@
     <string name="clear_data">清除所有資料</string>
     <string name="clear_data_confirm">再按一次確認清除</string>
     <string name="clear_data_done">已清除</string>
-    <string name="clear_data_desc">會中斷連線，並刪除設定、App 清單、最近的通知，以及記住的 iPhone。</string>
+    <string name="clear_data_desc">會中斷連線，並刪除設定、App 清單、最近的通知、健康與運動紀錄，以及記住的 iPhone。</string>
     <string name="unpair">到藍牙設定解除配對</string>
     <string name="manage_permissions">管理權限</string>
     <string name="settings_not_available">這支手錶沒有這個頁面，請從手錶的「設定」操作。</string>
@@ -172,6 +174,31 @@
     <string name="event_error">連線錯誤</string>
     <string name="event_bluetooth_off">藍牙關閉</string>
     <string name="event_bluetooth_on">藍牙開啟</string>
+
+    <!-- 健康與運動 -->
+    <string name="recording_activity">每日活動</string>
+    <string name="recording_activity_desc">步數、距離、熱量、樓層</string>
+    <string name="recording_sleep">睡眠時間</string>
+    <string name="recording_sleep_desc">何時睡著、何時醒來</string>
+    <string name="recording_heart_rate">背景心率</string>
+    <string name="recording_heart_rate_desc">每分鐘最多一筆，保留 30 天</string>
+    <string name="health_steps">步數</string>
+    <string name="health_distance">距離</string>
+    <string name="health_calories">總熱量</string>
+    <string name="health_floors">樓層</string>
+    <string name="workout_recording">記錄中</string>
+    <string name="workout_outdoor_run">戶外跑步</string>
+    <string name="workout_treadmill">跑步機</string>
+    <string name="workout_walk">健走</string>
+    <string name="workout_hike">登山</string>
+    <string name="workout_bike">自行車</string>
+    <string name="workout_pool_swim">泳池游泳</string>
+    <string name="workout_open_water_swim">開放水域游泳</string>
+    <string name="workout_strength">重量訓練</string>
+    <string name="workout_yoga">瑜伽</string>
+    <string name="workout_hiit">高強度間歇訓練</string>
+    <string name="workout_other">自由訓練</string>
+    <string name="workout_elevation">爬升</string>
 
     <!-- 關於 -->
     <string name="about_version">版本 %1$s</string>

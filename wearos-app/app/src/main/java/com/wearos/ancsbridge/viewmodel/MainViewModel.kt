@@ -17,6 +17,7 @@ import com.wearos.ancsbridge.ble.AncsAdvertiser
 import com.wearos.ancsbridge.ble.BleConnectionManager
 import com.wearos.ancsbridge.ble.BleScanner
 import com.wearos.ancsbridge.ble.ReconnectMode
+import com.wearos.ancsbridge.health.WorkoutService
 import com.wearos.ancsbridge.model.ConnectionState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -203,8 +204,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearAllNotifications() {
         val context = getApplication<Application>()
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        // Cancel all except the foreground service (ID 1) and now-playing notifications
-        val keep = setOf(1, AmsMediaSession.NOTIFICATION_ID)
+        // Cancel all except the foreground services and now-playing notifications
+        val keep = setOf(1, AmsMediaSession.NOTIFICATION_ID, WorkoutService.NOTIFICATION_ID)
         nm.activeNotifications.forEach { sbn ->
             if (sbn.id !in keep) {
                 nm.cancel(sbn.id)

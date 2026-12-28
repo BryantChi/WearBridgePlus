@@ -12,13 +12,25 @@ import com.wearos.ancsbridge.ancs.AncsService
 import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.ble.BleConnectionManager
 import com.wearos.ancsbridge.diagnostics.Diagnostics
+import com.wearos.ancsbridge.health.BackgroundRecording
+import com.wearos.ancsbridge.health.HealthDatabase
+import com.wearos.ancsbridge.health.HealthProvider
+import com.wearos.ancsbridge.health.HealthServicesProvider
+import com.wearos.ancsbridge.health.Recording
+import com.wearos.ancsbridge.health.WorkoutController
 import com.wearos.ancsbridge.notification.NotificationHistory
 import com.wearos.ancsbridge.notification.NotificationSettings
 import com.wearos.ancsbridge.notification.NotificationSettingsStore
 import com.wearos.ancsbridge.notification.VibrationStyle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 整個 App 共用的狀態放在這裡，服務與畫面看到的才會是同一份。 */
-class AncsApplication : Application() {
+open class AncsApplication : Application() {
 
     val notificationSettings by lazy {
         NotificationSettingsStore(getSharedPreferences(NotificationSettingsStore.PREFS_NAME, MODE_PRIVATE))
@@ -26,9 +38,52 @@ class AncsApplication : Application() {
     val history = NotificationHistory()
     val diagnostics = Diagnostics()
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** 健康資料庫的讀寫一次只跑一件，寫入順序才不會顛倒。 */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val healthDispatcher = Dispatchers.IO.limitedParallelism(1)
+
+    val healthProvider: HealthProvider by lazy { createHealthProvider() }
+    val healthDatabase by lazy { HealthDatabase(this) }
+    val backgroundRecording by lazy {
+        BackgroundRecording(
+            getSharedPreferences("health", MODE_PRIVATE),
+            capabilities = { healthProvider.capabilities() },
+            register = { healthProvider.registerPassive(it) },
+            unregister = { healthProvider.unregisterPassive() }
+        )
+    }
+    val workouts by lazy { WorkoutController(healthProvider, healthDatabase, scope, healthDispatcher) }
+
+    /** 健康資料的來源只在這裡決定，換成其他來源時不必改畫面與儲存。 */
+    protected open fun createHealthProvider(): HealthProvider = HealthServicesProvider(this)
+
     override fun onCreate() {
         super.onCreate()
         createNotificationChannels()
+        // 開機時 BootReceiver 也會讓這裡執行一次
+        scope.launch { backgroundRecording.restore() }
+        scope.launch { workouts.recover() }
+    }
+
+    fun onHealthThread(block: () -> Unit) {
+        scope.launch(healthDispatcher) { block() }
+    }
+
+    fun stopRecording(item: Recording) {
+        scope.launch { if (!backgroundRecording.disable(setOf(item))) backgroundRecording.restore() }
+    }
+
+    /** 使用者收回其中一項權限時，系統會停掉整個註冊；還有權限的項目要重新註冊。 */
+    fun stopRecordingsWithoutPermission() {
+        val lost = Recording.entries.filter { item ->
+            item.permissions.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        }
+        scope.launch {
+            backgroundRecording.disable(lost.toSet())
+            backgroundRecording.restore()
+        }
     }
 
     /** 切換手錶語言時，更新系統設定裡顯示的頻道名稱。 */
@@ -59,6 +114,12 @@ class AncsApplication : Application() {
         history.clear()
         notificationSettings.clear()
         BleConnectionManager.forgetIPhone(this)
+        scope.launch {
+            // 先停止量測再刪除，否則剛刪完又寫進新的一筆
+            backgroundRecording.disable(Recording.entries.toSet())
+            workouts.discard()
+            withContext(healthDispatcher) { healthDatabase.clear() }
+        }
         createNotificationChannels()
     }
 
@@ -98,6 +159,10 @@ class AncsApplication : Application() {
         )
         manager.createNotificationChannel(
             channel(CHANNEL_QUIET, R.string.channel_quiet, R.string.channel_quiet_desc, low)
+        )
+
+        manager.createNotificationChannel(
+            channel(CHANNEL_WORKOUT, R.string.channel_workout, R.string.channel_workout_desc, low)
         )
 
         // Channels use system defaults for vibration and sound — this ensures
@@ -140,6 +205,7 @@ class AncsApplication : Application() {
         const val CHANNEL_SCHEDULE = "ancs_schedule_$CHANNEL_VERSION"
         const val CHANNEL_OTHER = "ancs_other_$CHANNEL_VERSION"
         const val CHANNEL_MEDIA = "ancs_media_$CHANNEL_VERSION"
+        const val CHANNEL_WORKOUT = "ancs_workout_$CHANNEL_VERSION"
         const val CHANNEL_QUIET = "ancs_quiet_$CHANNEL_VERSION"
 
         fun alertChannelId(base: String, vibration: VibrationStyle): String =

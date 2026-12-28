@@ -79,6 +79,9 @@ dependencies {
         }
     }
 
+    // 步數、心率與運動紀錄。只在手錶內部與系統的 Health Services 溝通，不連網
+    implementation("androidx.health:health-services-client:1.1.0")
+
     // Core
     implementation("androidx.core:core-ktx:1.15.0")
 
