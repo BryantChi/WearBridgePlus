@@ -13,8 +13,8 @@ class SyncSettings(context: Context) {
 
     private val prefs = context.getSharedPreferences("health_sync", Context.MODE_PRIVATE)
 
-    /** 預設關閉。關閉時不送出任何資料，心率的保留天數也不變。 */
-    val isEnabled: Boolean get() = prefs.getBoolean(ENABLED, false)
+    /** 預設關閉。關閉時不送出任何資料，心率的保留天數也不變。沒有識別碼就無法同步，也當成關閉，再開啟一次會補上。 */
+    val isEnabled: Boolean get() = prefs.getBoolean(ENABLED, false) && prefs.contains(WATCH_ID)
 
     /** 亂數，與手錶的序號無關。iPhone 用它避免重複寫入，所以產生後不能換。從沒開啟過同步時是 null。 */
     val watchId: UUID? get() = prefs.getString(WATCH_ID, null)?.let(UUID::fromString)
@@ -32,7 +32,7 @@ class SyncSettings(context: Context) {
         putBoolean(ENABLED, true)
     }
 
-    fun disable() = prefs.edit { putBoolean(ENABLED, false) }
+    fun disable() = prefs.edit { remove(ENABLED) }
 
     /** 先讀再寫，所以只在健康資料的執行緒呼叫，才不會漏算。 */
     fun addExpired(count: Int) {

@@ -93,4 +93,14 @@ class PassiveDataServiceTest {
         assertNull(settings.watchId)
         assertEquals("no file is created", emptyList<String>(), File(app.dataDir, "shared_prefs").list().orEmpty().filter { "sync" in it })
     }
+
+    /** 與同步流程的判斷一致：沒有識別碼就傳不出去，不能照開啟時的規則多留 60 天。 */
+    @Test
+    fun `sync that is on without an identifier counts as off`() {
+        assertTrue(runBlocking { app.backgroundRecording.enable(Recording.HEART_RATE) })
+        app.getSharedPreferences("health_sync", 0).edit().putBoolean("enabled", true).commit()
+        listOf(1L, 20).forEach(::storedAfter)
+        assertEquals("deleted after 30 days", listOf(20, 32), storedAfter(32))
+        assertEquals("not counted", 0, SyncSettings(app).expiredCount)
+    }
 }

@@ -89,6 +89,7 @@ class HealthSync(
      * 不能改成等前一個 [job]：還沒開始就被取消的工作會立刻算結束，更早的那一則卻可能還在寫入。
      */
     private val turn = Mutex()
+    private var clearing = 0 // 正在進行的清除，可能同時不只一次
     private var replies = Channel<SyncMessage>(Channel.UNLIMITED)
     private var lastStart: Long? = null
 
@@ -135,10 +136,13 @@ class HealthSync(
         if (message is SyncNow) sync(isRequested = true) else replies.trySend(message)
     }
 
-    fun enable() {
+    /** @return 是否已開啟。正在清除時不會開啟，否則清除完又會無聲變回關閉 */
+    fun enable(): Boolean {
+        if (clearing > 0) return false
         settings.enable()
         if (connection == null) _status.value = idleStatus()
         sync(isRequested = true)
+        return true
     }
 
     /** 立即停止。待傳的資料不會刪除，但之後的保留期限和沒有開啟同步時一樣。 */
@@ -159,11 +163,25 @@ class HealthSync(
         if (now - connectedAt >= START_DELAY_MS && !isTooSoon) sync(isRequested = false)
     }
 
-    /** 停止同步並忘記所有設定，包括開關與識別碼。返回後不會再送出資料，也不會再寫入設定。 */
-    suspend fun clear() {
-        disable() // 先關閉，等待期間才不會又開始新的一次
-        turn.withLock { withContext(io) { settings.clear() } }
-        _status.value = idleStatus()
+    /**
+     * 停止同步，忘記所有設定（包括開關與識別碼），並刪除資料。返回後不會再送出資料，也不會再寫入設定。
+     *
+     * @param deleteData 在 [io] 執行。要放在這裡面刪除，返回後才刪的話，中間又開啟同步就會送出使用者剛要求清除的資料
+     */
+    suspend fun clear(deleteData: () -> Unit = {}) {
+        clearing++
+        try {
+            disable()
+            turn.withLock {
+                withContext(io) {
+                    settings.clear()
+                    deleteData()
+                }
+            }
+        } finally {
+            clearing--
+            _status.value = idleStatus()
+        }
     }
 
     /** @param isRequested 使用者要求的，不是自動觸發 */
@@ -255,9 +273,11 @@ class HealthSync(
         /** @return 新的工作階段，iPhone 已經同意接收心率 */
         private suspend fun greet(): Long {
             val hello = withContext(io) {
+                // 設定可能在別的地方被清掉了
+                val watchId = settings.watchId ?: throw Stop(StopReason.TEMPORARY)
                 Hello(
                     session = newSession(), minVersion = MIN_VERSION, maxVersion = MAX_VERSION, kinds = Hello.KIND_HEART_RATE,
-                    watchId = checkNotNull(settings.watchId), watchTime = 0, pending = pendingCount().toLong(),
+                    watchId = watchId, watchTime = 0, pending = pendingCount().toLong(),
                     manufacturer = watch.manufacturer, model = watch.model, appVersion = watch.appVersion
                 )
             }
