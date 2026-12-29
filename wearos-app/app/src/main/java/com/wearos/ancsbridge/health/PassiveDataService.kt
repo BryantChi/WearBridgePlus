@@ -5,6 +5,7 @@ import androidx.health.services.client.data.DataPointContainer
 import androidx.health.services.client.data.UserActivityInfo
 import androidx.health.services.client.data.UserActivityState
 import com.wearos.ancsbridge.AncsApplication
+import com.wearos.ancsbridge.health.sync.SyncSettings
 import java.time.ZoneId
 
 /** 系統有新的背景資料時會自行啟動這個服務，App 不需要一直執行。 */
@@ -23,7 +24,17 @@ class PassiveDataService : PassiveListenerService() {
         if (totals.isEmpty() && beats.isEmpty()) return
         app.onHealthThread {
             if (totals.isNotEmpty()) app.healthDatabase.saveDaily(totals)
-            if (beats.isNotEmpty()) app.healthDatabase.addBackgroundHeartRates(beats, zone.id)
+            if (beats.isNotEmpty()) store(beats, zone.id)
+        }
+    }
+
+    private fun store(beats: List<HeartRateSample>, zone: String) {
+        val sync = SyncSettings(this)
+        if (sync.isEnabled) {
+            // 還沒傳就刪除的要計數，之後才能告訴使用者，不能無聲刪除
+            sync.addExpired(app.healthDatabase.addBackgroundHeartRates(beats, zone, SyncSettings.KEEP_PENDING_MS))
+        } else {
+            app.healthDatabase.addBackgroundHeartRates(beats, zone)
         }
     }
 
