@@ -224,6 +224,28 @@ class FullDiskTest {
         assertEquals("totals are complete", 60_000L, database.workout("a")!!.activeMillis)
     }
 
+    /** 重試是為了檔案損毀後存進新的資料庫。磁碟已滿時再試也沒有用，一直重試只會耗電，還會擋住後面的寫入。 */
+    @Test
+    fun `a write that keeps failing is tried again only once`() = runTest {
+        val controller = controller()
+        controller.start(WorkoutType.OUTDOOR_RUN, emptySet())
+        var attempts = 0
+        database.writableDatabase.apply {
+            // 第三次就放得下，這樣即使程式改成一直重試，測試也會結束
+            setCustomScalarFunction("needed") { if (++attempts <= 2) "100000" else "0" }
+            execSQL("CREATE TABLE extra (data)")
+            execSQL(
+                """CREATE TRIGGER t BEFORE INSERT ON workout
+                   BEGIN INSERT INTO extra VALUES (zeroblob(CAST(needed('') AS INTEGER))); END"""
+            )
+        }
+        limitPages(1)
+        provider.send(WorkoutPhase.ENDED, 60_000)
+        runCurrent()
+        assertEquals(2, attempts)
+        assertNotNull("not saved", database.unfinishedWorkout())
+    }
+
     /** 清空資料表時需要空間卻已經滿了：觸發器讓刪除動作真的需要新的頁。 */
     @Test
     fun `clearing works on a full disk`() {

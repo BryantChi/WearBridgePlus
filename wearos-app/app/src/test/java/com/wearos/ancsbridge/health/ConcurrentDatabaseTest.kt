@@ -1,6 +1,7 @@
 package com.wearos.ancsbridge.health
 
 import android.app.Application
+import android.content.ContextWrapper
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.junit.After
@@ -16,6 +17,7 @@ import java.io.RandomAccessFile
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 private const val LIMIT_SECONDS = 10L
@@ -165,6 +167,36 @@ class ConcurrentDatabaseTest {
         assertEquals(true, cleared)
         assertEquals(true, saved)
         assertEquals("nothing old, and nothing new is lost", listOf("new"), savedIds())
+    }
+
+    /**
+     * 清空失敗之後、刪除檔案之前也不能有別的寫入：它會回報成功，資料卻跟著檔案一起被刪掉。
+     * write 與 close 各自有鎖，所以只有 clear 整段鎖住才擋得下來。
+     * clear 關閉資料庫後才會問檔案的位置，測試就停在那裡。
+     */
+    @Test
+    fun `a write waits between the failed clearing and the deletion`() {
+        val pause = Pause()
+        val pauseOnce = AtomicReference<Pause?>()
+        val pausing = object : ContextWrapper(context) {
+            override fun getDatabasePath(name: String): File {
+                if (name == file.name) pauseOnce.getAndSet(null)?.here()
+                return super.getDatabasePath(name)
+            }
+        }
+        HealthDatabase(pausing).use { database ->
+            database.saveWorkout(workout("old"))
+            database.writableDatabase.apply {
+                execSQL("CREATE TABLE extra (data)")
+                execSQL("CREATE TRIGGER t BEFORE DELETE ON workout BEGIN INSERT INTO extra VALUES (zeroblob(100000)); END")
+                rawQuery("PRAGMA max_page_count = 1", null).use { it.moveToFirst() }
+            }
+            pauseOnce.set(pause) // 資料庫已經打開，下一次問位置的就是 clear
+            val (cleared, saved) = overlap(pause, { database.clear() }, { database.saveWorkout(workout("new")) })
+            assertEquals(true, cleared)
+            assertEquals(true, saved)
+            assertEquals("reported as saved, so it must be there", listOf("new"), savedIds(database))
+        }
     }
 
     @Test
