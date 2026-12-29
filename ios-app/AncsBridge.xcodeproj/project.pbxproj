@@ -27,6 +27,8 @@
 		C64BBEB053EDA70670D3A4F7 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE23C48EE7171805E83E7C74 /* SettingsView.swift */; };
 		E0FE400394C388A4F3E3D11E /* PeripheralManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CD7E830A5834A54112C3678 /* PeripheralManager.swift */; };
 		EE03FF684C5486654CB942D5 /* AncsBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DAFE504FCCF42292D6F4FE8 /* AncsBridgeTests.swift */; };
+		C2A3D4E5F60718293A4B5C02 /* SyncMessages.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A3D4E5F60718293A4B5C01 /* SyncMessages.swift */; };
+		C2A3D4E5F60718293A4B5C04 /* SyncMessagesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A3D4E5F60718293A4B5C03 /* SyncMessagesTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -63,6 +65,8 @@
 		DE9E7EB20D69D96663FD95A3 /* AncsBridge.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AncsBridge.entitlements; sourceTree = "<group>"; };
 		E6C58B6974D26A3FA57422FB /* PairedDevice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairedDevice.swift; sourceTree = "<group>"; };
 		F7CC11B1B20F374C838167B5 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
+		C2A3D4E5F60718293A4B5C01 /* SyncMessages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncMessages.swift; sourceTree = "<group>"; };
+		C2A3D4E5F60718293A4B5C03 /* SyncMessagesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncMessagesTests.swift; sourceTree = "<group>"; };
 		FC04AAF2152DC8E522F12619 /* AncsBridgeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AncsBridgeApp.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -77,6 +81,7 @@
 				A1B0C0DE0000000000000003 /* InfoPlist.xcstrings */,
 				A1B0C0DE0000000000000001 /* Localizable.xcstrings */,
 				E33384D451D23D1FDBB2AC6A /* BLE */,
+				C2A3D4E5F60718293A4B5C05 /* Health */,
 				78951DEE32131D8A9C313205 /* Model */,
 				7CA157A73FDAF87BC06EFF4C /* Storage */,
 				E49B8E71FFD2920FFE74832C /* ViewModels */,
@@ -138,6 +143,7 @@
 			isa = PBXGroup;
 			children = (
 				5DAFE504FCCF42292D6F4FE8 /* AncsBridgeTests.swift */,
+				C2A3D4E5F60718293A4B5C03 /* SyncMessagesTests.swift */,
 			);
 			path = AncsBridgeTests;
 			sourceTree = "<group>";
@@ -151,6 +157,14 @@
 				8C2D3E4F50617283940A1B2C /* QuickReplyLauncher.swift */,
 			);
 			path = BLE;
+			sourceTree = "<group>";
+		};
+		C2A3D4E5F60718293A4B5C05 /* Health */ = {
+			isa = PBXGroup;
+			children = (
+				C2A3D4E5F60718293A4B5C01 /* SyncMessages.swift */,
+			);
+			path = Health;
 			sourceTree = "<group>";
 		};
 		E49B8E71FFD2920FFE74832C /* ViewModels */ = {
@@ -270,6 +284,7 @@
 				B6CCF526A866F740469E261D /* SettingsStore.swift in Sources */,
 				C64BBEB053EDA70670D3A4F7 /* SettingsView.swift in Sources */,
 				246322911A02C982C0331924 /* StatusView.swift in Sources */,
+				C2A3D4E5F60718293A4B5C02 /* SyncMessages.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -278,6 +293,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				EE03FF684C5486654CB942D5 /* AncsBridgeTests.swift in Sources */,
+				C2A3D4E5F60718293A4B5C04 /* SyncMessagesTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
