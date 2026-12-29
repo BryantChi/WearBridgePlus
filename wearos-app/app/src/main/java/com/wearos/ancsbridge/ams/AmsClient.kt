@@ -70,6 +70,9 @@ class AmsClient(
     private val writeMutex = Mutex()
     private val writeResults = Channel<Int>(Channel.CONFLATED)
 
+    /** 正在寫入、等結果或等待重試。 */
+    val isWriting get() = writeMutex.isLocked
+
     /**
      * Look up the AMS characteristics after service discovery.
      * @return the characteristics the owner must subscribe to, in order (empty if no AMS).

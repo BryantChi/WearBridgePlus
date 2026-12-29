@@ -149,7 +149,7 @@ class BleConnectionManager(
 
     private val subscriptions = SubscriptionQueue(scope) { gatt }
     private val companion = CompanionClient(subscriptions) { gatt }
-    private val health = HealthChannel(scope) { subscriptions.isIdle && mayWriteHealth() }
+    private val health = HealthChannel(scope) { subscriptions.isIdle && !ams.isWriting && mayWriteHealth() }
 
     /** 這次連線的健康資料通道，不能用時是 null。每次連線都是新的物件。 */
     val healthLink: StateFlow<HealthLink?> get() = health.link

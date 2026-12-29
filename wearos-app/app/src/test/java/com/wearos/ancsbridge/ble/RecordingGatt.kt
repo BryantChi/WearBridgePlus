@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothStatusCodes
 import android.os.DeadObjectException
+import android.os.SystemClock
 import com.wearos.ancsbridge.ams.AmsConstants
 import org.robolectric.annotation.Filter
 import org.robolectric.annotation.Implementation
@@ -16,6 +17,13 @@ import java.util.UUID
 /** 手錶對 iPhone 做過的藍牙操作，依照先後。測試之間不會自動清空，要先呼叫 [reset]。 */
 internal object Bluetooth {
     val operations = mutableListOf<String>()
+
+    /** 每一次要求寫入的時間（開機後的毫秒）與內容，包括當場被拒絕的。 */
+    val attempts = mutableListOf<Pair<Long, String>>()
+
+    fun attempt(what: String, uuid: UUID) {
+        attempts += SystemClock.elapsedRealtime() to "$what ${nameOf(uuid)}"
+    }
 
     /** 系統正在忙，寫入會當場被拒絕，而且沒有回報。 */
     var isBusy = false
@@ -49,6 +57,7 @@ internal object Bluetooth {
 
     fun reset() {
         operations.clear()
+        attempts.clear()
         uploads.clear()
         held.clear()
         isBusy = false
@@ -78,6 +87,7 @@ internal object Bluetooth {
         AncsConstants.DATA_SOURCE_UUID to "data source",
         AncsConstants.CONTROL_POINT_UUID to "control point",
         AncsConstants.CALL_STATE_CHARACTERISTIC_UUID to "call state",
+        AncsConstants.QUICK_REPLY_CHARACTERISTIC_UUID to "quick reply",
         AncsConstants.HEALTH_UPLOAD_UUID to "health upload",
         AncsConstants.HEALTH_REPLY_UUID to "health reply",
         AmsConstants.REMOTE_COMMAND_UUID to "remote command",
@@ -126,6 +136,7 @@ class RecordingGatt : ShadowBluetoothGatt() {
 
     @Implementation
     override fun writeDescriptor(descriptor: BluetoothGattDescriptor): Boolean {
+        Bluetooth.attempt("subscribe", descriptor.characteristic.uuid)
         Bluetooth.throwIfCrashed(descriptor.characteristic.uuid)
         if (Bluetooth.isBusy) return false
         record("subscribe ${Bluetooth.nameOf(descriptor.characteristic.uuid)}")
@@ -148,6 +159,7 @@ class RecordingGatt : ShadowBluetoothGatt() {
 
     @Implementation
     override fun writeCharacteristic(characteristic: BluetoothGattCharacteristic): Boolean {
+        Bluetooth.attempt("write", characteristic.uuid)
         if (Bluetooth.isBusy) return false
         record("write ${Bluetooth.nameOf(characteristic.uuid)} type ${characteristic.writeType}")
         return super.writeCharacteristic(characteristic)
@@ -155,6 +167,7 @@ class RecordingGatt : ShadowBluetoothGatt() {
 
     @Implementation
     override fun writeCharacteristic(characteristic: BluetoothGattCharacteristic, value: ByteArray, writeType: Int): Int {
+        Bluetooth.attempt("write", characteristic.uuid)
         Bluetooth.throwIfCrashed(characteristic.uuid)
         if (Bluetooth.isBusy) return BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY
         record("write ${Bluetooth.nameOf(characteristic.uuid)} type $writeType")

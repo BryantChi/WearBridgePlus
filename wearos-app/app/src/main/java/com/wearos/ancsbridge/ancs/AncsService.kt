@@ -128,6 +128,7 @@ class AncsService : Service() {
     // ANCS uid of the "call in progress" notification, shown as an ongoing activity
     private var ongoingCallUid: Long = -1
     private val callYield = CallYield()
+    private var retryingWrites = 0 // 通知按鈕與快速回覆可能同時進行，所以用計數
 
     // 記下事件所屬的連線，斷線後排隊中的舊事件就不會再拿去查詢。
     private val eventQueue = ReadingQueue<QueuedEvent>()
@@ -152,7 +153,9 @@ class AncsService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        connectionManager = BleConnectionManager(this, diagnostics::record) { unfinishedEvents.isEmpty() && !callYield.isNeeded }
+        connectionManager = BleConnectionManager(this, diagnostics::record) {
+            unfinishedEvents.isEmpty() && !callYield.isNeeded && retryingWrites == 0
+        }
         scanner = BleScanner(this)
         advertiser = (application as AncsApplication).advertiser
         waiter = IPhoneWaiter(this, scope, connectionManager, advertiser, diagnostics::record)
@@ -887,11 +890,16 @@ class AncsService : Service() {
         retryWrite { connectionManager.writeControlPoint(data) }
 
     private suspend fun retryWrite(write: () -> Boolean): Boolean {
-        repeat(WRITE_ATTEMPTS) { attempt ->
-            if (write()) return true
-            if (attempt < WRITE_ATTEMPTS - 1) delay(WRITE_RETRY_DELAY_MS)
+        retryingWrites++ // 等待重試時藍牙可能剛好有空，健康資料不能插隊
+        try {
+            repeat(WRITE_ATTEMPTS) { attempt ->
+                if (write()) return true
+                if (attempt < WRITE_ATTEMPTS - 1) delay(WRITE_RETRY_DELAY_MS)
+            }
+            return false
+        } finally {
+            retryingWrites--
         }
-        return false
     }
 
     private fun reportFailedAction() {

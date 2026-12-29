@@ -2,6 +2,7 @@ package com.wearos.ancsbridge.ancs
 
 import android.Manifest
 import android.content.Intent
+import android.os.SystemClock
 import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.ble.BleConnectionManager
@@ -18,6 +19,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,7 +42,7 @@ private const val MODIFIED = AncsConstants.EVENT_ID_MODIFIED
 private const val MINUTE = 60.0
 private const val HOUR = 3600.0
 
-/** 健康資料什麼時候讓路給來電，什麼時候恢復。 */
+/** 健康資料什麼時候讓路給來電與使用者按的操作，什麼時候恢復。 */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], shadows = [TrackingBluetoothManager::class, RecordingGatt::class])
@@ -332,6 +335,178 @@ class HealthYieldTest {
         assertYields()
         seconds(5 * MINUTE)
         assertResumes()
+    }
+
+    // endregion
+
+    // region 使用者按的操作
+
+    private class Operation(val name: String, val attemptsAt: List<Long>, val lastsSeconds: Double, val perform: () -> Unit)
+
+    // 重試的時間是在讓路條件改變之前量到的，不能變
+    private val button = Operation("write control point", listOf(0, 200, 400, 600, 800), 0.8) {
+        start(AncsService.ACTION_PERFORM_NOTIFICATION_ACTION) {
+            putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_UID, 9L)
+            putExtra(AncsService.EXTRA_ACTION_ID, 1)
+        }
+    }
+    private val quickReply = Operation("write quick reply", listOf(0, 200, 400, 600, 800), 0.8) {
+        start(AncsService.ACTION_SEND_QUICK_REPLY) {
+            putExtra(AncsService.EXTRA_QUICK_REPLY_TEXT, "等等回電")
+            putExtra("caller_name", "小明")
+        }
+    }
+    private val music = Operation("write remote command", listOf(0, 150, 450, 900, 1500, 2250, 3150, 4200), 5.4) {
+        manager.ams.sendCommand(0)
+        idle()
+    }
+    private val operations = listOf(button, quickReply, music)
+
+    private val healthAttempts get() = Bluetooth.attempts.count { "health" in it.second }
+
+    /** 開始操作，但系統一直在忙，所以它在等待重試。 */
+    private fun Operation.getsStuck() {
+        Bluetooth.isBusy = true
+        perform()
+        Bluetooth.attempts.clear()
+    }
+
+    private fun assertHealthWaits(seconds: Double) {
+        seconds(seconds)
+        assertEquals("health attempts", 0, healthAttempts)
+    }
+
+    @Test
+    fun `health data waits while a button is being tried again`() = assertGoesFirst(button)
+
+    @Test
+    fun `health data waits while a quick reply is being tried again`() = assertGoesFirst(quickReply)
+
+    @Test
+    fun `health data waits while a music command is being tried again`() = assertGoesFirst(music)
+
+    /** 等待重試、最後成功。 */
+    private fun assertGoesFirst(operation: Operation) {
+        connect()
+        operation.getsStuck()
+        Bluetooth.operations.clear()
+        val sending = sending()
+        assertHealthWaits(operation.lastsSeconds / 2)
+        Bluetooth.isBusy = false
+        seconds(2.0)
+        assertEquals(listOf(operation.name, "write health upload"), Bluetooth.operations.map { it.substringBefore(" type") })
+        assertEquals(true, sending.getCompleted())
+    }
+
+    @Test
+    fun `operations are tried as often and at the same times as before`() {
+        connect()
+        Bluetooth.isBusy = true
+        operations.forEach { operation ->
+            Bluetooth.attempts.clear()
+            val startedAt = SystemClock.elapsedRealtime()
+            operation.perform()
+            seconds(10.0)
+            assertEquals(operation.attemptsAt.map { it to operation.name }, Bluetooth.attempts.map { it.first - startedAt to it.second })
+        }
+    }
+
+    @Test
+    fun `health data goes on after a button was given up`() = assertGoesOnAfterGivingUp(button)
+
+    @Test
+    fun `health data goes on after a quick reply was given up`() = assertGoesOnAfterGivingUp(quickReply)
+
+    @Test
+    fun `health data goes on after a music command was given up`() = assertGoesOnAfterGivingUp(music)
+
+    private fun assertGoesOnAfterGivingUp(operation: Operation) {
+        connect()
+        Bluetooth.isBusy = true
+        Bluetooth.attempts.clear()
+        val startedAt = SystemClock.elapsedRealtime()
+        operation.perform()
+        val sending = sending()
+        assertHealthWaits(operation.lastsSeconds - 0.01)
+        seconds(1.0)
+        assertTrue("tries again", healthAttempts > 0)
+        assertEquals(operation.attemptsAt, Bluetooth.attempts.filter { it.second == operation.name }.map { it.first - startedAt })
+        Bluetooth.isBusy = false
+        seconds(0.5)
+        assertEquals(true, sending.getCompleted())
+    }
+
+    @Test
+    fun `health data goes on after a button was cancelled`() = assertGoesOnAfterCancelling(button, service::get)
+
+    @Test
+    fun `health data goes on after a quick reply was cancelled`() = assertGoesOnAfterCancelling(quickReply, service::get)
+
+    @Test
+    fun `health data goes on after a music command was cancelled`() = assertGoesOnAfterCancelling(music, ::manager)
+
+    private fun assertGoesOnAfterCancelling(operation: Operation, owner: () -> Any) {
+        connect()
+        val jobs = checkNotNull(ReflectionHelpers.getField<CoroutineScope>(owner(), "scope").coroutineContext[Job])
+        val others = jobs.children.toSet()
+        operation.getsStuck()
+        val started = jobs.children.toSet() - others
+        assertEquals(1, started.size)
+        started.single().cancel()
+        idle()
+        Bluetooth.isBusy = false
+        assertResumes()
+        assertEquals(0, Bluetooth.attempts.count { it.second == operation.name })
+    }
+
+    @Test
+    fun `health data goes on after the link dropped during an operation`() = operations.forEach { operation ->
+        if (operation === button) connect()
+        operation.getsStuck()
+        Bluetooth.isBusy = false
+        reconnect()
+        assertResumes()
+    }
+
+    @Test
+    fun `health data waits for the last of two operations`() {
+        connect()
+        button.getsStuck()
+        val sending = sending()
+        seconds(0.5)
+        quickReply.perform()
+        assertHealthWaits(0.7) // 按鈕在第 0.8 秒放棄，快速回覆到第 1.3 秒
+        Bluetooth.isBusy = false
+        seconds(1.0)
+        assertEquals(true, sending.getCompleted())
+    }
+
+    @Test
+    fun `health data waits for a music command after a button was given up`() {
+        connect()
+        button.getsStuck()
+        music.perform()
+        val sending = sending()
+        assertHealthWaits(5.3)
+        Bluetooth.isBusy = false
+        seconds(1.0)
+        assertEquals(true, sending.getCompleted())
+    }
+
+    /** 訂閱健康回覆也是一筆藍牙寫入。 */
+    @Test
+    fun `the replies are not subscribed while an operation is being tried again`() {
+        Bluetooth.healthWritesThrow = true // 其他訂閱都完成了，只剩健康服務還在等
+        connect()
+        assertNull(link)
+        Bluetooth.healthWritesThrow = false
+        operations.forEach {
+            it.getsStuck()
+            assertHealthWaits(it.lastsSeconds - 0.01)
+        }
+        Bluetooth.isBusy = false
+        seconds(1.0)
+        assertNotNull(link)
     }
 
     // endregion
