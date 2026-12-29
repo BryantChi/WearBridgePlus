@@ -341,6 +341,43 @@ class HealthLinkTest {
         link.sending().assertReturns(true)
     }
 
+    /** 沒有人攔截的例外，在手錶上會讓整個 App 閃退，通知也跟著中斷。 */
+    private fun assertNoCrash(block: () -> Unit) {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        val crashes = mutableListOf<Throwable>()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> crashes += e }
+        try {
+            block()
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(previous)
+        }
+        assertEquals(emptyList<Throwable>(), crashes)
+    }
+
+    @Test
+    fun `a subscription that throws crashes nothing and leaves the connection alone`() {
+        Bluetooth.healthWritesThrow = true
+        link()
+        Bluetooth.operations.clear()
+        assertNoCrash { seconds(90.0) }
+        assertNull(link)
+        assertUntouched(attempts = 1)
+    }
+
+    @Test
+    fun `a write that throws crashes nothing and leaves the connection alone`() {
+        val link = connect()
+        Bluetooth.healthWritesThrow = true
+        assertNoCrash {
+            val sending = link.sending()
+            seconds(60.5)
+            sending.assertReturns(false)
+        }
+        assertUntouched(attempts = 1)
+        Bluetooth.healthWritesThrow = false
+        link.sending().assertReturns(true)
+    }
+
     /** iPhone App 比連線晚開。為了它重新找服務的話，那段時間的通知可能會不見。 */
     @Test
     fun `a health service that appears later is used from the next connection on`() {

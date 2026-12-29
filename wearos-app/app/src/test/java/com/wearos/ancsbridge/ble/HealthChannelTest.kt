@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothManager
 import com.wearos.ancsbridge.ancs.idle
 import com.wearos.ancsbridge.ancs.idleFor
 import com.wearos.ancsbridge.health.sync.HealthLink
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -200,6 +201,18 @@ class HealthChannelTest {
     }
 
     @Test
+    fun `a subscription that throws is tried again`() {
+        Bluetooth.healthWritesThrow = true
+        connect()
+        subscribe()
+        seconds(5.0)
+        assertNull(link)
+        Bluetooth.healthWritesThrow = false
+        seconds(1.0)
+        assertNotNull(link)
+    }
+
+    @Test
     fun `a refused subscription gives up the health link only`() {
         Bluetooth.holdsResults = true
         connect()
@@ -328,6 +341,48 @@ class HealthChannelTest {
         seconds(1.0)
         sending.assertReturns(true)
         assertEquals(1, uploads.size)
+    }
+
+    /** 丟出例外的那一筆不會有回報。留在帳上的話，下一筆的結果會算到它頭上。 */
+    @Test
+    fun `a write that throws is tried again and leaves nothing behind`() {
+        connectFully()
+        Bluetooth.healthWritesThrow = true
+        val sending = send()
+        seconds(5.0)
+        assertFalse(sending.isCompleted)
+        Bluetooth.healthWritesThrow = false
+        Bluetooth.holdsResults = true
+        seconds(1.0)
+        assertEquals(1, uploads.size)
+        Bluetooth.report()
+        idle()
+        sending.assertReturns(true)
+    }
+
+    @Test
+    fun `writes that keep throwing fail after a minute`() {
+        connectFully()
+        Bluetooth.healthWritesThrow = true
+        val sending = send()
+        seconds(60.5)
+        sending.assertReturns(false)
+        Bluetooth.healthWritesThrow = false
+        send().assertReturns(true)
+        assertEquals(1, uploads.size)
+    }
+
+    @Test
+    fun `cancelling while writes throw is still a cancellation`() {
+        connectFully()
+        Bluetooth.healthWritesThrow = true
+        val sending = send()
+        sending.cancel()
+        idle()
+        assertTrue("${sending.getCompletionExceptionOrNull()}", sending.getCompletionExceptionOrNull() is CancellationException)
+        Bluetooth.healthWritesThrow = false
+        seconds(120.0)
+        assertEquals(0, uploads.size)
     }
 
     @Test

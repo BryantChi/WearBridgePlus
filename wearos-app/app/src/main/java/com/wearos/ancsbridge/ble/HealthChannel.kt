@@ -158,7 +158,18 @@ internal class GattHealthLink(
     }
 
     private fun writeSubscription() =
-        gatt.writeDescriptor(subscription, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
+        tryWrite { gatt.writeDescriptor(subscription, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) }
+
+    /**
+     * 系統的藍牙程序當掉時，新版的寫入函式會丟出例外（舊版只返回 false）。不攔截的話整個 App 會閃退，
+     * 通知也跟著中斷。當成被拒絕就好：稍後再試，斷線時通道會作廢。
+     */
+    private fun tryWrite(write: () -> Int) = try {
+        write() == BluetoothStatusCodes.SUCCESS
+    } catch (_: RuntimeException) {
+        Log.w(TAG, "The Bluetooth process failed during a write")
+        false
+    }
 
     override suspend fun send(message: ByteArray): Boolean {
         if (message.size > maxMessageBytes) return false
@@ -184,8 +195,7 @@ internal class GattHealthLink(
         if (!mayWrite() || unanswered.any { it.isActive }) return null
         val result = CompletableDeferred<Boolean>()
         unanswered += result
-        val status = gatt.writeCharacteristic(upload, bytes, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
-        if (status != BluetoothStatusCodes.SUCCESS) {
+        if (!tryWrite { gatt.writeCharacteristic(upload, bytes, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) }) {
             unanswered -= result // 當場被拒絕的不會有回報
             return null
         }

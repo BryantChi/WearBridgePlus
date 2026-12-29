@@ -4,6 +4,7 @@ import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothStatusCodes
+import android.os.DeadObjectException
 import com.wearos.ancsbridge.ams.AmsConstants
 import org.robolectric.annotation.Filter
 import org.robolectric.annotation.Implementation
@@ -29,6 +30,20 @@ internal object Bluetooth {
     /** iPhone 對健康服務的訂閱怎麼回覆。 */
     var healthSubscriptionResult = BluetoothGatt.GATT_SUCCESS
 
+    /**
+     * 系統的藍牙程序當掉。新版的寫入函式會丟出例外，舊版只返回 false（AOSP 14～16 的 BluetoothGatt.java）。
+     * 只有健康通道用新版，所以只對它丟出。
+     */
+    var healthWritesThrow = false
+
+    /** 和系統丟出的型別相同，換成更明確的型別就測不出有沒有攔截到。 */
+    private val crash = RuntimeException(DeadObjectException())
+
+    fun throwIfCrashed(uuid: UUID) {
+        val isHealth = uuid == AncsConstants.HEALTH_UPLOAD_UUID || uuid == AncsConstants.HEALTH_REPLY_UUID
+        if (healthWritesThrow && isHealth) throw crash
+    }
+
     /** 送到健康服務的內容。 */
     val uploads = mutableListOf<ByteArray>()
 
@@ -39,6 +54,7 @@ internal object Bluetooth {
         isBusy = false
         holdsResults = false
         reportsOwnDisconnect = true
+        healthWritesThrow = false
         mtuReports = null
         healthSubscriptionResult = BluetoothGatt.GATT_SUCCESS
     }
@@ -110,6 +126,7 @@ class RecordingGatt : ShadowBluetoothGatt() {
 
     @Implementation
     override fun writeDescriptor(descriptor: BluetoothGattDescriptor): Boolean {
+        Bluetooth.throwIfCrashed(descriptor.characteristic.uuid)
         if (Bluetooth.isBusy) return false
         record("subscribe ${Bluetooth.nameOf(descriptor.characteristic.uuid)}")
         if (Bluetooth.holdsResults) {
@@ -138,6 +155,7 @@ class RecordingGatt : ShadowBluetoothGatt() {
 
     @Implementation
     override fun writeCharacteristic(characteristic: BluetoothGattCharacteristic, value: ByteArray, writeType: Int): Int {
+        Bluetooth.throwIfCrashed(characteristic.uuid)
         if (Bluetooth.isBusy) return BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY
         record("write ${Bluetooth.nameOf(characteristic.uuid)} type $writeType")
         if (characteristic.uuid == AncsConstants.HEALTH_UPLOAD_UUID) Bluetooth.uploads += value
