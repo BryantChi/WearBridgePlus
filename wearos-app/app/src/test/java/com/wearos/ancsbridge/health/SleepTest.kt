@@ -108,8 +108,9 @@ class SleepTest {
     fun `old heart rate samples are deleted so storage does not grow forever`() {
         val day = 24 * 3_600_000L
         database.addBackgroundHeartRates(listOf(HeartRateSample(at(23), 60.0)), taipei.id)
+        database.addBackgroundHeartRates(listOf(HeartRateSample(at(23) + 20 * day, 65.0)), taipei.id)
         database.addBackgroundHeartRates(listOf(HeartRateSample(at(23) + 31 * day, 61.0)), taipei.id)
-        assertEquals(listOf(61.0), database.backgroundHeartRates(0, Long.MAX_VALUE).map { it.bpm })
+        assertEquals(listOf(65.0, 61.0), database.backgroundHeartRates(0, Long.MAX_VALUE).map { it.bpm })
     }
 
     @Test

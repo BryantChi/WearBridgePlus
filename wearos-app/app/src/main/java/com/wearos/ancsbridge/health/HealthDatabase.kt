@@ -225,10 +225,13 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
             samples.maxOfOrNull { it.time }?.let { newest ->
                 val pending = SyncState.PENDING.code
                 // 時間一律用 ? 帶入：SQL 出錯時，系統會把整句寫進 log
-                val expired = arrayOf((newest - KEEP_HEART_RATE_MS).toString())
-                val expiredPending = arrayOf((newest - keepPendingMs).toString())
-                db.delete("background_heart_rate", "sync <> $pending AND time < ?", expired)
-                deleted = db.delete("background_heart_rate", "sync = $pending AND time < ?", expiredPending)
+                val monthAgo = (newest - KEEP_HEART_RATE_MS).toString()
+                val dayAgo = (newest - DAY_MS).toString()
+                val expired = arrayOf(monthAgo, monthAgo, dayAgo)
+                val expiredPending = arrayOf((newest - keepPendingMs).toString(), monthAgo, dayAgo)
+                // 第一句只刪早於 monthAgo 的，不會動到第二句判斷時要看的紀錄
+                db.delete("background_heart_rate", "sync <> $pending AND time < ? AND " + TIME_IS_TRUSTED, expired)
+                deleted = db.delete("background_heart_rate", "sync = $pending AND time < ? AND " + TIME_IS_TRUSTED, expiredPending)
             }
         }
         return if (saved) deleted else 0 // 沒有存成時整個復原，一筆都沒有刪
@@ -401,6 +404,16 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
 
         /** 比這更長的睡眠，幾乎可以確定是漏掉了醒來的通知。 */
         const val MAX_SLEEP_MS = 16 * 3_600_000L
-        const val KEEP_HEART_RATE_MS = 30 * 24 * 3_600_000L
+        const val DAY_MS = 24 * 3_600_000L
+        const val KEEP_HEART_RATE_MS = 30 * DAY_MS
+
+        /**
+         * 保留期限由最新一筆的時間算起。手錶時間誤調到 1 年後的話，存入一筆就會刪掉全部舊紀錄，
+         * 所以要有一筆比它早 1 天到 30 天的紀錄，也就是這個時間已經用了一天，才相信它並清理。
+         *
+         * 已知限制：錯誤的時間連續記錄超過一天，仍會刪除；只調快 30 天以內時，快到期的會提早刪除；
+         * 超過 30 天沒有記錄時，恢復記錄滿一天後才清理。
+         */
+        const val TIME_IS_TRUSTED = "EXISTS (SELECT 1 FROM background_heart_rate WHERE time BETWEEN ? AND ?)"
     }
 }

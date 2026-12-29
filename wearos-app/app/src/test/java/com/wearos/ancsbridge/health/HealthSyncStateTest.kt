@@ -178,15 +178,17 @@ class HealthSyncStateTest {
     @Test
     fun `pending samples are kept longer than confirmed ones`() {
         database.addBackgroundHeartRates(beat(1 * MINUTE, 60.0) + beat(2 * MINUTE, 61.0) + beat(3 * MINUTE, 62.0), "Asia/Taipei")
+        database.addBackgroundHeartRates(beat(20 * DAY, 65.0), "Asia/Taipei")
         database.markHeartRates(listOf(1 * MINUTE), SyncState.CONFIRMED)
         database.markHeartRates(listOf(3 * MINUTE), SyncState.REJECTED)
         assertEquals(0, database.addBackgroundHeartRates(beat(31 * DAY, 70.0), "Asia/Taipei", keepPendingMs = 90 * DAY))
-        assertEquals(listOf(61.0, 70.0), database.backgroundHeartRates(0, Long.MAX_VALUE).map { it.bpm })
+        assertEquals(listOf(61.0, 65.0, 70.0), database.backgroundHeartRates(0, Long.MAX_VALUE).map { it.bpm })
+        assertEquals(0, database.addBackgroundHeartRates(beat(80 * DAY, 72.0), "Asia/Taipei", keepPendingMs = 90 * DAY))
         assertEquals(
             "deleted without being sent, so it must be reported",
             1, database.addBackgroundHeartRates(beat(91 * DAY, 71.0), "Asia/Taipei", keepPendingMs = 90 * DAY)
         )
-        assertEquals(listOf(70.0, 71.0), database.backgroundHeartRates(0, Long.MAX_VALUE).map { it.bpm })
+        assertEquals(listOf(65.0, 70.0, 72.0, 71.0), database.backgroundHeartRates(0, Long.MAX_VALUE).map { it.bpm })
     }
 
     @Test
