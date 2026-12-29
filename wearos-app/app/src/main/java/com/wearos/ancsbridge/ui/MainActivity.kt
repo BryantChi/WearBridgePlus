@@ -19,12 +19,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.ancs.AncsService
-import com.wearos.ancsbridge.ble.ReconnectMode
-import com.wearos.ancsbridge.ble.isXiaomiWatch5
-import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
-import com.wearos.ancsbridge.diagnostics.DiagnosticsState
 import com.wearos.ancsbridge.health.WorkoutService
-import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.ui.theme.AncsBridgeTheme
 import com.wearos.ancsbridge.viewmodel.MainViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -40,8 +35,6 @@ internal val STARTUP_REQUIRED_PERMISSIONS = listOf(
 /** 沒有通知權限仍然可以連線（來電畫面照常運作），只有缺少藍牙權限時才不能啟動。 */
 internal fun canStartService(missing: List<String>): Boolean =
     missing.all { it == Manifest.permission.POST_NOTIFICATIONS }
-
-private fun ConnectionState.isDown() = this is ConnectionState.Disconnected || this is ConnectionState.Error
 
 @Suppress("DEPRECATION") // 只查得到自己的服務，正好夠用
 private fun Context.isServiceRunning() = getSystemService(ActivityManager::class.java).getRunningServices(Int.MAX_VALUE)
@@ -86,11 +79,11 @@ class MainActivity : ComponentActivity() {
                     updateRequested = updateRequested,
                     onUpdateShown = { updateRequested = false },
                     onDisconnect = {
-                        triedIn = null
+                        disconnected = true
                         viewModel.disconnect()
                     },
                     onReconnect = {
-                        triedIn = null
+                        disconnected = false
                         viewModel.reconnect()
                     },
                     onPairWithoutApp = ::requestAdvertisePermissionAndPair,
@@ -103,16 +96,18 @@ class MainActivity : ComponentActivity() {
     /**
      * App 已經開著時，點通知或從清單打開會進到這裡，不會執行 onCreate。
      *
-     * 點通知要和打開新的畫面一樣重新連線，按過「中斷連線」也是。
-     * 按過「中斷連線」再從清單回來時，只有當初由通知打開的畫面才重新連線，和 1.0.12 一樣。那時這種畫面
+     * 點通知時，按過「中斷連線」或服務沒在執行才要求連線。其他時候服務本來就在等 iPhone，每多要求一次就多
+     * 主動連一次，小米 Watch 5 連續太多次沒有回應，藍牙會卡住。
+     *
+     * 從清單回來時，按過「中斷連線」而且當初由通知打開的畫面才重新連線，和 1.0.12 一樣。那時這種畫面
      * 按返回就會關閉，下一個由清單打開；現在會留著，所以要換掉記住的 Intent。按錶冠離開則不會關閉。
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.has(EXTRA_FROM_NOTIFICATION)) {
-            reconnectAfterTap()
+            if (disconnected || !isServiceRunning()) requestPermissionsIfNeeded()
         } else if (this.intent.has(EXTRA_FROM_NOTIFICATION)) {
-            if (viewModel.connectionState.value is ConnectionState.Idle) requestPermissionsIfNeeded()
+            if (disconnected) requestPermissionsIfNeeded()
             if (!leftByCrown) setIntent(intent)
         }
         if (intent.has(EXTRA_SHOW_UPDATE)) updateRequested = true
@@ -122,24 +117,6 @@ class MainActivity : ComponentActivity() {
         super.onUserLeaveHint()
         leftByCrown = true
     }
-
-    /**
-     * 每次要求啟動服務都會主動連線一次，不算在背景的次數裡。小米 Watch 5 連續約 6 次沒有回應後藍牙會卡住，
-     * 所以同一次離開裡，不管點幾次通知都只多連一次，之後靠廣播等 iPhone。只有確定服務正在等的時候才略過。
-     * 打開或重建畫面不受這個限制，和以前一樣每次多一次。
-     */
-    private fun reconnectAfterTap() {
-        val absence = Absence((application as AncsApplication).diagnostics.state.value)
-        if (isXiaomiWatch5 && absence == triedIn && isServiceWaiting()) return
-        val state = viewModel.connectionState.value
-        requestPermissionsIfNeeded()
-        // 藍牙關著時不會真的去連，不算用掉
-        if ((state.isDown() || state is ConnectionState.Idle) && viewModel.isBluetoothEnabled) triedIn = absence
-    }
-
-    /** 服務停掉後，連線狀態還是停止前的樣子，所以要另外確認它在執行。 */
-    private fun isServiceWaiting() = viewModel.connectionState.value.isDown() &&
-        ReconnectMode.get(this) == ReconnectMode.ADVERTISE && missingPermissions().isEmpty() && isServiceRunning()
 
     private fun Intent.has(extra: String) = getBooleanExtra(extra, false)
 
@@ -190,7 +167,10 @@ class MainActivity : ComponentActivity() {
     private fun startIfPossible() {
         val missing = missingPermissions()
         viewModel.setMissingPermissions(missing)
-        if (canStartService(missing)) viewModel.startService()
+        if (canStartService(missing)) {
+            disconnected = false
+            viewModel.startService()
+        }
     }
 
     /** 拒絕過兩次之後系統不會再跳出授權視窗，所以直接帶到這個 App 的系統設定頁。 */
@@ -210,18 +190,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** 從上次連上到現在的這次離開。重新連上，或服務重新啟動後，就是另一次。 */
-    private class Absence(diagnostics: DiagnosticsState) {
-        private val startedAt = diagnostics.startedAt
-        private val connections = diagnostics.count(DiagnosticEvent.CONNECTED)
-        override fun equals(other: Any?) =
-            other is Absence && startedAt === other.startedAt && connections == other.connections
-        override fun hashCode() = connections
-    }
-
     companion object {
-        /** 點通知的那一次用在哪次離開。畫面重建後也要記得，所以不放在畫面裡。 */
-        private var triedIn: Absence? = null
+        /**
+         * 使用者按了「中斷連線」，之後還沒有要求重新連線。連線狀態看不出來：關過藍牙就不是 Idle 了。
+         * 不必存檔：行程結束後，服務重新啟動時本來就會自己重新連線。
+         */
+        private var disconnected = false
 
         private const val EXTRA_FROM_NOTIFICATION = "from_notification"
         private const val EXTRA_SHOW_UPDATE = "show_update"
