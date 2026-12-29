@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="master-docs/AppleToWearOS/icon-light.png" width="120" alt="WearBridge 圖示" />
+  <img src="ios-app/AncsBridge/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="120" alt="WearBridge 圖示" />
 </p>
 
 # WearBridge Plus
