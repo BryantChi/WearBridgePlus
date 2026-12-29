@@ -179,58 +179,144 @@
     {
       "name": "hello ok, not asked",
       "type": "HELLO_OK",
-      "hex": "018100000403020100010100",
-      "fields": {"sequence": 0, "session": 16909060, "result": "OK", "version": 1, "permissions": ["NOT_ASKED"]}
+      "hex": "0181000004030201000101010100",
+      "fields": {"sequence": 0, "session": 16909060, "result": "OK", "version": 1, "minVersion": 1, "maxVersion": 1, "permissions": ["NOT_ASKED"]}
     },
     {
       "name": "hello ok, denied",
       "type": "HELLO_OK",
-      "hex": "018100000403020100010101",
-      "fields": {"sequence": 0, "session": 16909060, "result": "OK", "version": 1, "permissions": ["DENIED"]}
+      "hex": "0181000004030201000101010101",
+      "fields": {"sequence": 0, "session": 16909060, "result": "OK", "version": 1, "minVersion": 1, "maxVersion": 1, "permissions": ["DENIED"]}
     },
     {
       "name": "hello ok, writable",
       "type": "HELLO_OK",
-      "hex": "018100000403020100010102",
-      "fields": {"sequence": 0, "session": 16909060, "result": "OK", "version": 1, "permissions": ["WRITABLE"]}
+      "hex": "0181000004030201000101010102",
+      "fields": {"sequence": 0, "session": 16909060, "result": "OK", "version": 1, "minVersion": 1, "maxVersion": 1, "permissions": ["WRITABLE"]}
     },
     {
-      "name": "hello ok, no common version",
+      "name": "hello ok, no common version, iPhone too old",
       "type": "HELLO_OK",
-      "hex": "0181000004030201020000",
-      "fields": {"sequence": 0, "session": 16909060, "result": "VERSION_UNSUPPORTED", "version": 0, "permissions": []}
+      "hex": "01810000040302010200010100",
+      "fields": {"sequence": 0, "session": 16909060, "result": "VERSION_UNSUPPORTED", "version": 0, "minVersion": 1, "maxVersion": 1, "permissions": []}
+    },
+    {
+      "name": "hello ok, no common version, iPhone too new",
+      "type": "HELLO_OK",
+      "hex": "01810000040302010200030400",
+      "fields": {"sequence": 0, "session": 16909060, "result": "VERSION_UNSUPPORTED", "version": 0, "minVersion": 3, "maxVersion": 4, "permissions": []}
+    },
+    {
+      "name": "hello ok, lowest version chosen",
+      "type": "HELLO_OK",
+      "hex": "0181000004030201000101030102",
+      "fields": {"sequence": 0, "session": 16909060, "result": "OK", "version": 1, "minVersion": 1, "maxVersion": 3, "permissions": ["WRITABLE"]}
+    },
+    {
+      "name": "hello ok, highest version chosen",
+      "type": "HELLO_OK",
+      "hex": "0181000004030201000301030102",
+      "fields": {"sequence": 0, "session": 16909060, "result": "OK", "version": 3, "minVersion": 1, "maxVersion": 3, "permissions": ["WRITABLE"]}
+    },
+    {
+      "name": "hello ok, version between the lowest and highest",
+      "type": "HELLO_OK",
+      "hex": "0181000004030201000201030102",
+      "fields": {"sequence": 0, "session": 16909060, "result": "OK", "version": 2, "minVersion": 1, "maxVersion": 3, "permissions": ["WRITABLE"]}
+    },
+    {
+      "name": "hello ok, largest versions",
+      "type": "HELLO_OK",
+      "hex": "018100000403020100fffeff0102",
+      "fields": {"sequence": 0, "session": 16909060, "result": "OK", "version": 255, "minVersion": 254, "maxVersion": 255, "permissions": ["WRITABLE"]}
+    },
+    {
+      "name": "hello ok, WATCH_NOT_APPROVED",
+      "type": "HELLO_OK",
+      "hex": "01810000040302010300010100",
+      "fields": {"sequence": 0, "session": 16909060, "result": "WATCH_NOT_APPROVED", "version": 0, "minVersion": 1, "maxVersion": 1, "permissions": []}
+    },
+    {
+      "name": "hello ok, HEALTH_UNAVAILABLE",
+      "type": "HELLO_OK",
+      "hex": "01810000040302010400010100",
+      "fields": {"sequence": 0, "session": 16909060, "result": "HEALTH_UNAVAILABLE", "version": 0, "minVersion": 1, "maxVersion": 1, "permissions": []}
+    },
+    {
+      "name": "hello ok, CLOCK_SKEW",
+      "type": "HELLO_OK",
+      "hex": "01810000040302010700010100",
+      "fields": {"sequence": 0, "session": 16909060, "result": "CLOCK_SKEW", "version": 0, "minVersion": 1, "maxVersion": 1, "permissions": []}
+    },
+    {
+      "name": "hello ok, BAD_MESSAGE",
+      "type": "HELLO_OK",
+      "hex": "01810000040302010800010100",
+      "fields": {"sequence": 0, "session": 16909060, "result": "BAD_MESSAGE", "version": 0, "minVersion": 1, "maxVersion": 1, "permissions": []}
+    },
+    {
+      "name": "hello ok, SESSION_UNKNOWN",
+      "type": "HELLO_OK",
+      "hex": "01810000040302010900010100",
+      "fields": {"sequence": 0, "session": 16909060, "result": "SESSION_UNKNOWN", "version": 0, "minVersion": 1, "maxVersion": 1, "permissions": []}
+    },
+    {
+      "name": "hello ok, TEMPORARY",
+      "type": "HELLO_OK",
+      "hex": "01810000040302010a00010100",
+      "fields": {"sequence": 0, "session": 16909060, "result": "TEMPORARY", "version": 0, "minVersion": 1, "maxVersion": 1, "permissions": []}
+    },
+    {
+      "name": "hello ok, refused with versions that make no sense",
+      "type": "HELLO_OK",
+      "hex": "0181000004030201080905020102",
+      "fields": {"sequence": 0, "session": 16909060, "result": "BAD_MESSAGE", "version": 9, "minVersion": 5, "maxVersion": 2, "permissions": ["WRITABLE"]}
+    },
+    {
+      "name": "hello ok, sequence not 0",
+      "type": "HELLO_OK",
+      "hex": "0181060504030201000101010102",
+      "fields": {"sequence": 1286, "session": 16909060, "result": "OK", "version": 1, "minVersion": 1, "maxVersion": 1, "permissions": ["WRITABLE"]},
+      "decodeOnly": true
     },
     {
       "name": "hello ok, refused but with permissions",
       "type": "HELLO_OK",
-      "hex": "018100000403020107010102",
-      "fields": {"sequence": 0, "session": 16909060, "result": "CLOCK_SKEW", "version": 1, "permissions": ["WRITABLE"]}
+      "hex": "0181000004030201070101010102",
+      "fields": {"sequence": 0, "session": 16909060, "result": "CLOCK_SKEW", "version": 1, "minVersion": 1, "maxVersion": 1, "permissions": ["WRITABLE"]}
     },
     {
       "name": "hello ok, more kinds than known",
       "type": "HELLO_OK",
-      "hex": "018100000403020100010402010002",
-      "fields": {"sequence": 0, "session": 16909060, "result": "OK", "version": 1, "permissions": ["WRITABLE", "DENIED", "NOT_ASKED", "WRITABLE"]}
+      "hex": "0181000004030201000101010402010002",
+      "fields": {"sequence": 0, "session": 16909060, "result": "OK", "version": 1, "minVersion": 1, "maxVersion": 1, "permissions": ["WRITABLE", "DENIED", "NOT_ASKED", "WRITABLE"]}
     },
     {
       "name": "hello ok, unknown permission",
       "type": "HELLO_OK",
-      "hex": "018100000403020100010303ff02",
-      "fields": {"sequence": 0, "session": 16909060, "result": "OK", "version": 1, "permissions": ["NOT_ASKED", "NOT_ASKED", "WRITABLE"]},
+      "hex": "0181000004030201000101010303ff02",
+      "fields": {"sequence": 0, "session": 16909060, "result": "OK", "version": 1, "minVersion": 1, "maxVersion": 1, "permissions": ["NOT_ASKED", "NOT_ASKED", "WRITABLE"]},
       "decodeOnly": true
     },
     {
       "name": "hello ok, unknown result",
       "type": "HELLO_OK",
-      "hex": "01810000040302010b010102",
-      "fields": {"sequence": 0, "session": 16909060, "result": "TEMPORARY", "version": 1, "permissions": ["WRITABLE"]},
+      "hex": "01810000040302010b0101010102",
+      "fields": {"sequence": 0, "session": 16909060, "result": "TEMPORARY", "version": 1, "minVersion": 1, "maxVersion": 1, "permissions": ["WRITABLE"]},
+      "decodeOnly": true
+    },
+    {
+      "name": "hello ok, unknown result with versions that make no sense",
+      "type": "HELLO_OK",
+      "hex": "0181000004030201ff09050200",
+      "fields": {"sequence": 0, "session": 16909060, "result": "TEMPORARY", "version": 9, "minVersion": 5, "maxVersion": 2, "permissions": []},
       "decodeOnly": true
     },
     {
       "name": "hello ok, other protocol version",
       "type": "HELLO_OK",
-      "hex": "0981000004030201020000",
-      "fields": {"sequence": 0, "session": 16909060, "result": "VERSION_UNSUPPORTED", "version": 0, "permissions": []},
+      "hex": "09810000040302010200010100",
+      "fields": {"sequence": 0, "session": 16909060, "result": "VERSION_UNSUPPORTED", "version": 0, "minVersion": 1, "maxVersion": 1, "permissions": []},
       "decodeOnly": true
     },
     {
@@ -380,61 +466,61 @@
       "name": "hello, 1 byte short",
       "hex": "0101000098badcfe0101010000112233445566778899aabbccddeeff0068e5cf8b01000003000000065869616f6d69075761746368203505312e312e",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "hello, 1 byte extra",
       "hex": "0101000098badcfe0101010000112233445566778899aabbccddeeff0068e5cf8b01000003000000065869616f6d69075761746368203505312e312e3000",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "batch, 1 byte short",
       "hex": "0102ffff98badcfe02000000000068e5cf8b0100000b417369612f54616970656900000000000000000020524060ea00006666666666a64e",
       "result": "MALFORMED",
-      "header": {"sequence": 65535, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 65535, "session": 4275878552}
     },
     {
       "name": "batch, 1 byte extra",
       "hex": "0102ffff98badcfe02000000000068e5cf8b0100000b417369612f54616970656900000000000000000020524060ea00006666666666a64e4000",
       "result": "MALFORMED",
-      "header": {"sequence": 65535, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 65535, "session": 4275878552}
     },
     {
       "name": "hello ok, 1 byte short",
-      "hex": "0181000098badcfe000101",
+      "hex": "0181000098badcfe0001010101",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "hello ok, 1 byte extra",
-      "hex": "0181000098badcfe0001010200",
+      "hex": "0181000098badcfe00010101010200",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "commit OK, 1 byte short",
       "hex": "0182090098badcfe00",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "COMMIT", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "commit OK, 1 byte extra",
       "hex": "0182090098badcfe000000",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "COMMIT", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "commit PARTIAL, 1 byte short",
       "hex": "0182090098badcfe010201",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "COMMIT", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "commit PARTIAL, 1 byte extra",
       "hex": "0182090098badcfe0102010200",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "COMMIT", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "sync now, 1 byte short",
@@ -445,271 +531,343 @@
       "name": "sync now, 1 byte extra",
       "hex": "018300000000000000",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 0}
+      "header": {"type": "SYNC_NOW", "sequence": 0, "session": 0}
     },
     {
       "name": "hello, nothing after the header",
       "hex": "0101090098badcfe",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HELLO", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "batch, nothing after the header",
       "hex": "0102090098badcfe",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "hello ok, nothing after the header",
       "hex": "0181090098badcfe",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HELLO_OK", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "commit, nothing after the header",
       "hex": "0182090098badcfe",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "COMMIT", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "hello, last string longer than the message",
       "hex": "0101000098badcfe0101010000112233445566778899aabbccddeeff0068e5cf8b01000003000000065869616f6d69075761746368203506312e312e30",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "hello, last string shorter than its bytes",
       "hex": "0101000098badcfe0101010000112233445566778899aabbccddeeff0068e5cf8b01000003000000065869616f6d69075761746368203504312e312e30",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "hello, first string claims 255 bytes",
       "hex": "0101000098badcfe0101010000112233445566778899aabbccddeeff0068e5cf8b01000003000000ff5869616f6d69075761746368203505312e312e30",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "hello, maker of 33 bytes",
       "hex": "0101000098badcfe0101010000112233445566778899aabbccddeeff0068e5cf8b0100000300000021616161616161616161616161616161616161616161616161616161616161616161075761746368203505312e312e30",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "hello, model of 33 bytes",
       "hex": "0101000098badcfe0101010000112233445566778899aabbccddeeff0068e5cf8b01000003000000065869616f6d692161616161616161616161616161616161616161616161616161616161616161616105312e312e30",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "hello, app of 33 bytes",
       "hex": "0101000098badcfe0101010000112233445566778899aabbccddeeff0068e5cf8b01000003000000065869616f6d69075761746368203521616161616161616161616161616161616161616161616161616161616161616161",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "batch, zone longer than the message",
       "hex": "0102090098badcfe01000000000068e5cf8b0100000c417369612f546169706569",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "batch, zone length swallows a sample",
       "hex": "0102090098badcfe01000000000068e5cf8b01000017417369612f546169706569000000000000000000205240",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "batch, zone of 65 bytes",
       "hex": "0102090098badcfe01000000000068e5cf8b010000417a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a000000000000000000205240",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "batch, zone claims 255 bytes",
       "hex": "0102090098badcfe01000000000068e5cf8b010000ff417369612f546169706569000000000000000000205240",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "batch, no samples",
       "hex": "0102090098badcfe00000000000068e5cf8b0100000b417369612f546169706569",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "batch, count 0 but a sample follows",
       "hex": "0102090098badcfe00000000000068e5cf8b0100000b417369612f546169706569000000000000000000205240",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "batch, count too high",
       "hex": "0102090098badcfe02000000000068e5cf8b0100000b417369612f546169706569000000000000000000205240",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "batch, count 255",
       "hex": "0102090098badcfeff000000000068e5cf8b0100000b417369612f546169706569000000000000000000205240",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "batch, count too low",
       "hex": "0102090098badcfe01000000000068e5cf8b0100000b417369612f546169706569000000000000000000205240010000006666666666a64e40",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "batch, time beyond signed 64 bit",
       "hex": "0102090098badcfe0200000000faffffffffffff7f0b417369612f546169706569000000000000000000a05140060000000000000000e05140",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "hello, invalid UTF-8: lone continuation byte",
       "hex": "0101000098badcfe0101010000112233445566778899aabbccddeeff0068e5cf8b01000003000000065869616f6d69018005312e312e30",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "batch, invalid UTF-8: lone continuation byte",
       "hex": "0102090098badcfe01000000000068e5cf8b0100000180000000000000000000205240",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "hello, invalid UTF-8: cut off character",
       "hex": "0101000098badcfe0101010000112233445566778899aabbccddeeff0068e5cf8b01000003000000065869616f6d6902e5b005312e312e30",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "batch, invalid UTF-8: cut off character",
       "hex": "0102090098badcfe01000000000068e5cf8b01000002e5b0000000000000000000205240",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "hello, invalid UTF-8: overlong form",
       "hex": "0101000098badcfe0101010000112233445566778899aabbccddeeff0068e5cf8b01000003000000065869616f6d6902c08005312e312e30",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "batch, invalid UTF-8: overlong form",
       "hex": "0102090098badcfe01000000000068e5cf8b01000002c080000000000000000000205240",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "hello, invalid UTF-8: surrogate",
       "hex": "0101000098badcfe0101010000112233445566778899aabbccddeeff0068e5cf8b01000003000000065869616f6d6903eda08005312e312e30",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "batch, invalid UTF-8: surrogate",
       "hex": "0102090098badcfe01000000000068e5cf8b01000003eda080000000000000000000205240",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "hello, invalid UTF-8: beyond Unicode",
       "hex": "0101000098badcfe0101010000112233445566778899aabbccddeeff0068e5cf8b01000003000000065869616f6d6904f490808005312e312e30",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "batch, invalid UTF-8: beyond Unicode",
       "hex": "0102090098badcfe01000000000068e5cf8b01000004f4908080000000000000000000205240",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "batch, protocol version 0",
       "hex": "0002090098badcfe01000000000068e5cf8b0100000b417369612f546169706569000000000000000000205240",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "batch, protocol version 2",
       "hex": "0202090098badcfe01000000000068e5cf8b0100000b417369612f546169706569000000000000000000205240",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "HR_BATCH", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "commit, protocol version 2",
       "hex": "0282090098badcfe0000",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "COMMIT", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "sync now, protocol version 2",
       "hex": "0283000000000000",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 0}
+      "header": {"type": "SYNC_NOW", "sequence": 0, "session": 0}
     },
     {
       "name": "hello ok, OK without permissions",
-      "hex": "0181000098badcfe000100",
+      "hex": "0181000098badcfe0001010100",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "hello ok, OK without a version",
-      "hex": "0181000098badcfe00000102",
+      "hex": "0181000098badcfe000001010102",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
+    },
+    {
+      "name": "hello ok, OK without a version, lowest version 0",
+      "hex": "0181000098badcfe000000010102",
+      "result": "MALFORMED",
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
+    },
+    {
+      "name": "hello ok, OK with a version below the lowest",
+      "hex": "0181000098badcfe000102030102",
+      "result": "MALFORMED",
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
+    },
+    {
+      "name": "hello ok, OK with a version above the highest",
+      "hex": "0181000098badcfe000301020102",
+      "result": "MALFORMED",
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
+    },
+    {
+      "name": "hello ok, OK with the lowest version above the highest",
+      "hex": "0181000098badcfe000203010102",
+      "result": "MALFORMED",
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
+    },
+    {
+      "name": "hello ok, PARTIAL is only for a commit",
+      "hex": "0181000098badcfe010101010102",
+      "result": "MALFORMED",
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
+    },
+    {
+      "name": "hello ok, PERMISSION_NOT_ASKED is only for a commit",
+      "hex": "0181000098badcfe050101010102",
+      "result": "MALFORMED",
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
+    },
+    {
+      "name": "hello ok, PERMISSION_DENIED is only for a commit",
+      "hex": "0181000098badcfe060101010102",
+      "result": "MALFORMED",
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
+    },
+    {
+      "name": "hello ok, old format without the version range",
+      "hex": "0181000098badcfe00010102",
+      "result": "MALFORMED",
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
+    },
+    {
+      "name": "hello ok, refused, old format without the version range",
+      "hex": "0181000098badcfe020000",
+      "result": "MALFORMED",
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
+    },
+    {
+      "name": "hello ok, refused, 1 byte short",
+      "hex": "0181000098badcfe08000101",
+      "result": "MALFORMED",
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
+    },
+    {
+      "name": "hello ok, refused, 1 byte extra",
+      "hex": "0181000098badcfe080001010000",
+      "result": "MALFORMED",
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
+    },
+    {
+      "name": "hello ok, protocol version 9 and 1 byte short",
+      "hex": "0981000098badcfe0001010101",
+      "result": "MALFORMED",
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "hello ok, count too high",
-      "hex": "0181000098badcfe00010202",
+      "hex": "0181000098badcfe000101010202",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "hello ok, count too low",
-      "hex": "0181000098badcfe0001010201",
+      "hex": "0181000098badcfe00010101010201",
       "result": "MALFORMED",
-      "header": {"sequence": 0, "session": 4275878552}
+      "header": {"type": "HELLO_OK", "sequence": 0, "session": 4275878552}
     },
     {
       "name": "commit, OK with a list",
       "hex": "0182090098badcfe000101",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "COMMIT", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "commit, PARTIAL without a list",
       "hex": "0182090098badcfe0100",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "COMMIT", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "commit, count too high",
       "hex": "0182090098badcfe010201",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "COMMIT", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "commit, count too low",
       "hex": "0182090098badcfe01010102",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "COMMIT", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "commit, unknown result and count too high",
       "hex": "0182090098badcfec80201",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "COMMIT", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "commit, TEMPORARY and an extra byte",
       "hex": "0182090098badcfe0a0000",
       "result": "MALFORMED",
-      "header": {"sequence": 9, "session": 4275878552}
+      "header": {"type": "COMMIT", "sequence": 9, "session": 4275878552}
     },
     {
       "name": "type 0",

@@ -4,7 +4,10 @@ import Foundation
 /// 手錶端是 `wearos-app` 的 `health/sync/SyncMessages.kt`，兩端用同一份 `health-sync-vectors.json` 驗證，要改就一起改。
 ///
 /// 整數一律 little-endian。每則訊息的開頭都是：版本 1 byte、類型 1、`sequence` 2、`session` 4。
-/// 這 8 bytes 與 `Hello`、`HelloOk` 的格式永遠不能變，否則新舊版本連協商都做不到。
+/// 這 8 bytes 與 `Hello`、`HelloOk` 的格式永遠不能變，連結尾都不能加東西，否則新舊版本連協商都做不到。
+/// 要擴充只能新增訊息類型。
+///
+/// `Hello`、`HelloOk`、`SyncNow` 開頭的版本永遠填 1，日後的新版也一樣：送出時可能還沒協商。`Commit` 照抄那一批的版本。
 enum SyncMessage: Equatable {
     case hello(Hello)
     case heartRateBatch(HeartRateBatch)
@@ -44,11 +47,17 @@ enum SyncMessage: Equatable {
     }
 
     struct HelloOk: Equatable {
-        var sequence: UInt16
+        /// 編碼時固定填 0
+        var sequence: UInt16 = 0
+        /// 照抄 `Hello`
         var session: UInt32
+        /// 不能是 `.partial`、`.permissionNotAsked`、`.permissionDenied`。權限一律用 `.ok` 加上 `permissions` 表示
         var result: SyncResult
         /// 採用的版本，沒有共同版本時是 0
         var version: UInt8
+        /// iPhone 支援的範圍。沒有共同版本時，手錶靠它判斷該更新哪一邊
+        var minVersion: UInt8
+        var maxVersion: UInt8
         /// 第 n 個對應 `Hello.kinds` 的位元 n
         var permissions: [SyncPermission]
     }
@@ -74,6 +83,14 @@ struct HeartRateSample: Equatable {
     var bpm: Double
 }
 
+enum SyncMessageType: UInt8 {
+    case hello = 0x01
+    case heartRateBatch = 0x02
+    case helloOk = 0x81
+    case commit = 0x82
+    case syncNow = 0x83
+}
+
 enum SyncResult: UInt8, CaseIterable {
     case ok, partial, versionUnsupported, watchNotApproved, healthUnavailable, permissionNotAsked
     case permissionDenied, clockSkew, badMessage, sessionUnknown, temporary
@@ -84,6 +101,7 @@ enum SyncPermission: UInt8, CaseIterable {
 }
 
 struct SyncHeader: Equatable {
+    var type: SyncMessageType
     var sequence: UInt16
     var session: UInt32
 }
@@ -101,14 +119,6 @@ enum DecodedSyncMessage: Equatable {
 private let protocolVersion: UInt8 = 1
 private let maxNameBytes = 32
 private let maxZoneBytes = 64
-
-private enum MessageType: UInt8 {
-    case hello = 0x01
-    case heartRateBatch = 0x02
-    case helloOk = 0x81
-    case commit = 0x82
-    case syncNow = 0x83
-}
 
 extension SyncMessage {
     /// 內容放不進格式時會中止程式，因為那代表呼叫的程式寫錯
@@ -157,13 +167,22 @@ private extension SyncMessage.HeartRateBatch {
 }
 
 private extension SyncMessage.HelloOk {
-    var isConsistent: Bool { result != .ok || version != 0 && !permissions.isEmpty }
+    var isConsistent: Bool {
+        switch result {
+        // 不用 minVersion...maxVersion：最低大於最高時，建立範圍就會讓 App 閃退
+        case .ok: version != 0 && minVersion <= version && version <= maxVersion && !permissions.isEmpty
+        case .partial, .permissionNotAsked, .permissionDenied: false
+        default: true
+        }
+    }
 
     func encoded() -> Data {
         precondition(isConsistent)
-        var writer = Writer(.helloOk, sequence: sequence, session: session)
+        var writer = Writer(.helloOk, sequence: 0, session: session)
         writer.integer(result.rawValue)
         writer.integer(version)
+        writer.integer(minVersion)
+        writer.integer(maxVersion)
         writer.integer(UInt8(permissions.count))
         for permission in permissions { writer.integer(permission.rawValue) }
         return writer.data
@@ -196,7 +215,7 @@ private extension String {
 private struct Writer {
     private(set) var data = Data()
 
-    init(_ type: MessageType, sequence: UInt16, session: UInt32) {
+    init(_ type: SyncMessageType, sequence: UInt16, session: UInt32) {
         integer(protocolVersion)
         integer(type.rawValue)
         integer(sequence)
@@ -228,11 +247,11 @@ extension SyncMessage {
               let sequence = try? reader.integer(UInt16.self), let session = try? reader.integer(UInt32.self) else {
             return .malformed(nil)
         }
-        let header = SyncHeader(sequence: sequence, session: session)
-        guard let type = MessageType(rawValue: code) else { return .unknownType }
+        guard let type = SyncMessageType(rawValue: code) else { return .unknownType }
+        let header = SyncHeader(type: type, sequence: sequence, session: session)
         // 這兩種的格式永遠不變，不檢查版本，版本不同時才能協商
         guard version == protocolVersion || type == .hello || type == .helloOk,
-              let message = try? reader.message(type, header), reader.isAtEnd else { return .malformed(header) }
+              let message = try? reader.message(header), reader.isAtEnd else { return .malformed(header) }
         return .message(message)
     }
 }
@@ -274,8 +293,8 @@ private struct Reader {
         return bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
     }
 
-    mutating func message(_ type: MessageType, _ header: SyncHeader) throws -> SyncMessage {
-        switch type {
+    mutating func message(_ header: SyncHeader) throws -> SyncMessage {
+        switch header.type {
         case .hello: .hello(try hello(header))
         case .heartRateBatch: .heartRateBatch(try heartRateBatch(header))
         case .helloOk: .helloOk(try helloOk(header))
@@ -312,9 +331,12 @@ private struct Reader {
     private mutating func helloOk(_ header: SyncHeader) throws -> SyncMessage.HelloOk {
         let result = SyncResult(code: try integer(UInt8.self))
         let version = try integer(UInt8.self)
+        let minVersion = try integer(UInt8.self)
+        let maxVersion = try integer(UInt8.self)
         let permissions = try bytes(Int(try integer(UInt8.self))).map { SyncPermission(rawValue: $0) ?? .notAsked }
         let message = SyncMessage.HelloOk(
-            sequence: header.sequence, session: header.session, result: result, version: version, permissions: permissions)
+            sequence: header.sequence, session: header.session, result: result, version: version,
+            minVersion: minVersion, maxVersion: maxVersion, permissions: permissions)
         guard message.isConsistent else { throw MalformedMessage() }
         return message
     }

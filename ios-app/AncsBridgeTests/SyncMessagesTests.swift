@@ -32,6 +32,7 @@ final class SyncMessagesTests: XCTestCase {
     private struct UnknownVectorType: Error {}
 
     private struct Header: Decodable {
+        var type: String
         var sequence: UInt16
         var session: UInt32
     }
@@ -60,6 +61,12 @@ final class SyncMessagesTests: XCTestCase {
         var version: UInt8?
         var permissions: [String]?
         var rejected: [UInt8]?
+    }
+
+    private let types: [String: UInt8] = ["HELLO": 0x01, "HR_BATCH": 0x02, "HELLO_OK": 0x81, "COMMIT": 0x82, "SYNC_NOW": 0x83]
+
+    private func type(_ name: String) throws -> SyncMessageType {
+        try XCTUnwrap(types[name].flatMap(SyncMessageType.init))
     }
 
     /// 直接讀手錶專案裡的同一個檔案。複製一份的話，兩端遲早會不同
@@ -108,7 +115,9 @@ final class SyncMessagesTests: XCTestCase {
         case "HELLO_OK":
             return .helloOk(.init(
                 sequence: sequence, session: session, result: try named(fields.result),
-                version: try XCTUnwrap(fields.version), permissions: try XCTUnwrap(fields.permissions).map { try named($0) }))
+                version: try XCTUnwrap(fields.version),
+                minVersion: try XCTUnwrap(fields.minVersion), maxVersion: try XCTUnwrap(fields.maxVersion),
+                permissions: try XCTUnwrap(fields.permissions).map { try named($0) }))
         case "COMMIT":
             return .commit(.init(
                 sequence: sequence, session: session, result: try named(fields.result),
@@ -142,7 +151,9 @@ final class SyncMessagesTests: XCTestCase {
     }
 
     func testVectorsCoverEveryMessageResultAndPermission() throws {
-        let messages = try vectors().messages
+        let vectors = try vectors()
+        let messages = vectors.messages
+        XCTAssertEqual(Set(vectors.others.compactMap(\.header?.type)), Set(types.keys))
         XCTAssertEqual(Set(messages.map(\.type)), ["HELLO", "HR_BATCH", "HELLO_OK", "COMMIT", "SYNC_NOW"])
         let sent = messages.filter { $0.decodeOnly != true }
         let results: [SyncResult] = try sent.filter { $0.type == "COMMIT" }.map { try named($0.fields.result) }
@@ -151,10 +162,10 @@ final class SyncMessagesTests: XCTestCase {
         XCTAssertEqual(Set(permissions), Set(SyncPermission.allCases))
     }
 
-    /// 開頭完整時要帶回序號與工作階段，iPhone 才能回覆 BAD_MESSAGE
+    /// 開頭完整時要帶回類型、序號與工作階段，iPhone 才能用對的訊息回覆 BAD_MESSAGE
     func testMalformedBytesAndUnknownTypesAreToldApart() throws {
         for vector in try vectors().others {
-            let header = vector.header.map { SyncHeader(sequence: $0.sequence, session: $0.session) }
+            let header = try vector.header.map { SyncHeader(type: try type($0.type), sequence: $0.sequence, session: $0.session) }
             let expected: DecodedSyncMessage = vector.result == "UNKNOWN_TYPE" ? .unknownType : .malformed(header)
             XCTAssertTrue(SyncMessage.decode(try bytes(vector.hex)) == expected, vector.name)
         }
@@ -165,6 +176,7 @@ final class SyncMessagesTests: XCTestCase {
             let data = try bytes(vector.hex)
             for size in 0..<data.count {
                 let header = size < 8 ? nil : SyncHeader(
+                    type: try type(vector.type),
                     sequence: UInt16(unsigned(data, 2, 2)), session: UInt32(unsigned(data, 4, 4)))
                 XCTAssertTrue(SyncMessage.decode(data.prefix(size)) == .malformed(header), "\(vector.name), \(size) bytes")
             }
@@ -214,7 +226,6 @@ final class SyncMessagesTests: XCTestCase {
         known.session = 0xFEDC_BA98
         XCTAssertEqual(Array(SyncMessage.heartRateBatch(known).encoded().prefix(8)), [1, 0x02, 0x34, 0x12, 0x98, 0xBA, 0xDC, 0xFE])
 
-        let types: [String: UInt64] = ["HELLO": 0x01, "HR_BATCH": 0x02, "HELLO_OK": 0x81, "COMMIT": 0x82, "SYNC_NOW": 0x83]
         for vector in try vectors().messages where vector.decodeOnly != true {
             let data = try message(vector.type, vector.fields, input: vector.input).encoded()
             guard data.count >= 8 else {
@@ -222,7 +233,7 @@ final class SyncMessagesTests: XCTestCase {
                 continue
             }
             XCTAssertEqual(unsigned(data, 0, 1), 1, vector.name)
-            XCTAssertEqual(unsigned(data, 1, 1), types[vector.type], vector.name)
+            XCTAssertEqual(unsigned(data, 1, 1), types[vector.type].map(UInt64.init), vector.name)
             XCTAssertEqual(unsigned(data, 2, 2), vector.fields.sequence.map(UInt64.init), vector.name)
             XCTAssertEqual(unsigned(data, 4, 4), vector.fields.session.map(UInt64.init), vector.name)
         }
@@ -233,6 +244,10 @@ final class SyncMessagesTests: XCTestCase {
         guard case .hello(var hello) = try message(first.type, first.fields) else { return XCTFail("not a hello") }
         hello.sequence = 5
         XCTAssertTrue(SyncMessage.hello(hello).encoded() == (try bytes(first.hex)))
+        let writable = try XCTUnwrap(try vectors().messages.first { $0.name == "hello ok, writable" })
+        guard case .helloOk(var ok) = try message(writable.type, writable.fields) else { return XCTFail("not a hello ok") }
+        ok.sequence = 5
+        XCTAssertTrue(SyncMessage.helloOk(ok).encoded() == (try bytes(writable.hex)))
         XCTAssertEqual(Array(SyncMessage.syncNow(.init(sequence: 5, session: 6)).encoded()), [1, 0x83, 0, 0, 0, 0, 0, 0])
     }
 

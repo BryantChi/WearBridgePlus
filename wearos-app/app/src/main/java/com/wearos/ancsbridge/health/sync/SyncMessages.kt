@@ -13,16 +13,15 @@ private const val HEADER_BYTES = 8
 private const val MAX_NAME_BYTES = 32
 private const val MAX_ZONE_BYTES = 64
 
-private enum class MessageType(val code: Int) {
-    HELLO(0x01), HR_BATCH(0x02), HELLO_OK(0x81), COMMIT(0x82), SYNC_NOW(0x83)
-}
-
 /**
  * 手錶與 iPhone 之間健康同步的訊息，只負責與 bytes 互相轉換。
  * iPhone 端是 `ios-app/AncsBridge/Health/SyncMessages.swift`，兩端用同一份 `health-sync-vectors.json` 驗證，要改就一起改。
  *
  * 整數一律 little-endian。每則訊息的開頭都是：版本 1 byte、類型 1、[sequence] 2、[session] 4。
- * 這 8 bytes 與 [Hello]、[HelloOk] 的格式永遠不能變，否則新舊版本連協商都做不到。
+ * 這 8 bytes 與 [Hello]、[HelloOk] 的格式永遠不能變，連結尾都不能加東西，否則新舊版本連協商都做不到。
+ * 要擴充只能新增訊息類型。
+ *
+ * [Hello]、[HelloOk]、[SyncNow] 開頭的版本永遠填 1，日後的新版也一樣：送出時可能還沒協商。[Commit] 照抄那一批的版本。
  */
 sealed interface SyncMessage {
     /** 0～65535 */
@@ -54,7 +53,7 @@ data class Hello(
     val appVersion: String,
     override val sequence: Int = 0
 ) : SyncMessage {
-    override fun encode() = Writer(MessageType.HELLO, sequence = 0, session).apply {
+    override fun encode() = Writer(SyncMessageType.HELLO, sequence = 0, session).apply {
         unsigned(minVersion, 1)
         unsigned(maxVersion, 1)
         unsigned(kinds, 2)
@@ -83,7 +82,7 @@ data class HeartRateBatch(
     override fun encode(): ByteArray {
         require(samples.isNotEmpty())
         val base = samples.minOf { it.time }
-        return Writer(MessageType.HR_BATCH, sequence, session).apply {
+        return Writer(SyncMessageType.HR_BATCH, sequence, session).apply {
             unsigned(samples.size, 1)
             unsigned(remaining, 4)
             long(base)
@@ -98,23 +97,36 @@ data class HeartRateBatch(
 }
 
 /**
+ * @param session 照抄 [Hello]
+ * @param result 不能是 PARTIAL、PERMISSION_NOT_ASKED、PERMISSION_DENIED。權限一律用 OK 加上 [permissions] 表示
  * @param version 採用的版本，沒有共同版本時是 0
+ * @param minVersion iPhone 支援的最低版本。沒有共同版本時，手錶靠它與 [maxVersion] 判斷該更新哪一邊
  * @param permissions 第 n 個對應 [Hello.kinds] 的位元 n
+ * @param sequence 編碼時固定填 0
  */
 data class HelloOk(
-    override val sequence: Int,
     override val session: Long,
     val result: SyncResult,
     val version: Int,
-    val permissions: List<SyncPermission>
+    val minVersion: Int,
+    val maxVersion: Int,
+    val permissions: List<SyncPermission>,
+    override val sequence: Int = 0
 ) : SyncMessage {
-    internal val isConsistent get() = result != SyncResult.OK || version != 0 && permissions.isNotEmpty()
+    internal val isConsistent
+        get() = when (result) {
+            SyncResult.OK -> version != 0 && version in minVersion..maxVersion && permissions.isNotEmpty()
+            SyncResult.PARTIAL, SyncResult.PERMISSION_NOT_ASKED, SyncResult.PERMISSION_DENIED -> false
+            else -> true
+        }
 
     override fun encode(): ByteArray {
         require(isConsistent)
-        return Writer(MessageType.HELLO_OK, sequence, session).apply {
+        return Writer(SyncMessageType.HELLO_OK, sequence = 0, session).apply {
             unsigned(result.code, 1)
             unsigned(version, 1)
+            unsigned(minVersion, 1)
+            unsigned(maxVersion, 1)
             unsigned(permissions.size, 1)
             permissions.forEach { unsigned(it.code, 1) }
         }.bytes()
@@ -130,7 +142,7 @@ data class Commit(
 ) : SyncMessage {
     override fun encode(): ByteArray {
         require((result == SyncResult.PARTIAL) == rejected.isNotEmpty())
-        return Writer(MessageType.COMMIT, sequence, session).apply {
+        return Writer(SyncMessageType.COMMIT, sequence, session).apply {
             unsigned(result.code, 1)
             unsigned(rejected.size, 1)
             rejected.forEach { unsigned(it, 1) }
@@ -140,7 +152,11 @@ data class Commit(
 
 /** 使用者在 iPhone 按了「立即同步」。編碼時序號與工作階段固定填 0。 */
 data class SyncNow(override val sequence: Int = 0, override val session: Long = 0) : SyncMessage {
-    override fun encode() = Writer(MessageType.SYNC_NOW, sequence = 0, session = 0).bytes()
+    override fun encode() = Writer(SyncMessageType.SYNC_NOW, sequence = 0, session = 0).bytes()
+}
+
+enum class SyncMessageType(val code: Int) {
+    HELLO(0x01), HR_BATCH(0x02), HELLO_OK(0x81), COMMIT(0x82), SYNC_NOW(0x83)
 }
 
 enum class SyncResult(val code: Int) {
@@ -171,7 +187,7 @@ sealed interface DecodedSyncMessage {
     data class Malformed(val header: SyncHeader?) : DecodedSyncMessage
 }
 
-data class SyncHeader(val sequence: Int, val session: Long)
+data class SyncHeader(val type: SyncMessageType, val sequence: Int, val session: Long)
 
 /** [bytes] 來自外部，任何內容都不會丟出例外。 */
 fun decodeSyncMessage(bytes: ByteArray): DecodedSyncMessage {
@@ -179,12 +195,12 @@ fun decodeSyncMessage(bytes: ByteArray): DecodedSyncMessage {
     val reader = Reader(bytes)
     val version = reader.unsigned(1).toInt()
     val code = reader.unsigned(1).toInt()
-    val header = SyncHeader(reader.unsigned(2).toInt(), reader.unsigned(4))
-    val type = MessageType.entries.firstOrNull { it.code == code } ?: return DecodedSyncMessage.UnknownType
+    val type = SyncMessageType.entries.firstOrNull { it.code == code } ?: return DecodedSyncMessage.UnknownType
+    val header = SyncHeader(type, reader.unsigned(2).toInt(), reader.unsigned(4))
     // 這兩種的格式永遠不變，不檢查版本，版本不同時才能協商
-    val isKnownFormat = version == PROTOCOL_VERSION || type == MessageType.HELLO || type == MessageType.HELLO_OK
+    val isKnownFormat = version == PROTOCOL_VERSION || type == SyncMessageType.HELLO || type == SyncMessageType.HELLO_OK
     val message = try {
-        if (isKnownFormat) reader.message(type, header) else null
+        if (isKnownFormat) reader.message(header) else null
     } catch (_: BufferUnderflowException) {
         null
     } catch (_: CharacterCodingException) {
@@ -193,12 +209,12 @@ fun decodeSyncMessage(bytes: ByteArray): DecodedSyncMessage {
     return if (message != null && reader.isAtEnd) DecodedSyncMessage.Message(message) else DecodedSyncMessage.Malformed(header)
 }
 
-private fun Reader.message(type: MessageType, header: SyncHeader): SyncMessage? = when (type) {
-    MessageType.HELLO -> hello(header)
-    MessageType.HR_BATCH -> heartRateBatch(header)
-    MessageType.HELLO_OK -> helloOk(header)
-    MessageType.COMMIT -> commit(header)
-    MessageType.SYNC_NOW -> SyncNow(header.sequence, header.session)
+private fun Reader.message(header: SyncHeader): SyncMessage? = when (header.type) {
+    SyncMessageType.HELLO -> hello(header)
+    SyncMessageType.HR_BATCH -> heartRateBatch(header)
+    SyncMessageType.HELLO_OK -> helloOk(header)
+    SyncMessageType.COMMIT -> commit(header)
+    SyncMessageType.SYNC_NOW -> SyncNow(header.sequence, header.session)
 }
 
 private fun Reader.hello(header: SyncHeader) = Hello(
@@ -231,8 +247,10 @@ private fun Reader.heartRateBatch(header: SyncHeader): HeartRateBatch? {
 private fun Reader.helloOk(header: SyncHeader): HelloOk? {
     val result = SyncResult.of(unsigned(1).toInt())
     val version = unsigned(1).toInt()
+    val minVersion = unsigned(1).toInt()
+    val maxVersion = unsigned(1).toInt()
     val permissions = List(unsigned(1).toInt()) { SyncPermission.of(unsigned(1).toInt()) }
-    return HelloOk(header.sequence, header.session, result, version, permissions).takeIf { it.isConsistent }
+    return HelloOk(header.session, result, version, minVersion, maxVersion, permissions, header.sequence).takeIf { it.isConsistent }
 }
 
 private fun Reader.commit(header: SyncHeader): Commit? {
@@ -256,7 +274,7 @@ private fun String.utf8Prefix(maxBytes: Int): ByteArray {
     return bytes.copyOf(end)
 }
 
-private class Writer(type: MessageType, sequence: Int, session: Long) {
+private class Writer(type: SyncMessageType, sequence: Int, session: Long) {
     private val out = ByteArrayOutputStream()
 
     init {

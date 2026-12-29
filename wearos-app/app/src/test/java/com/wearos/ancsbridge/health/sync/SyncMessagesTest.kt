@@ -57,8 +57,10 @@ class SyncMessagesTest {
                 fields.getJSONArray("samples").objects().map { HeartRateSample(it.getLong("time"), it.getDouble("bpm")) }
             )
             "HELLO_OK" -> HelloOk(
-                sequence, session, SyncResult.valueOf(fields.getString("result")), fields.getInt("version"),
-                fields.getJSONArray("permissions").let { list -> List(list.length()) { SyncPermission.valueOf(list.getString(it)) } }
+                session, SyncResult.valueOf(fields.getString("result")), fields.getInt("version"),
+                fields.getInt("minVersion"), fields.getInt("maxVersion"),
+                fields.getJSONArray("permissions").let { list -> List(list.length()) { SyncPermission.valueOf(list.getString(it)) } },
+                sequence
             )
             "COMMIT" -> Commit(
                 sequence, session, SyncResult.valueOf(fields.getString("result")),
@@ -88,16 +90,20 @@ class SyncMessagesTest {
         assertEquals(setOf("HELLO", "HR_BATCH", "HELLO_OK", "COMMIT", "SYNC_NOW"), messages.map { it.getString("type") }.toSet())
         val encoded = messages.filterNot { it.optBoolean("decodeOnly") }.map { it.expected() }
         assertEquals(SyncResult.entries.toSet(), encoded.filterIsInstance<Commit>().map { it.result }.toSet())
+        val malformed = others.mapNotNull { it.optJSONObject("header")?.getString("type") }
+        assertEquals(SyncMessageType.entries.toSet(), malformed.map(SyncMessageType::valueOf).toSet())
         assertEquals(SyncPermission.entries.toSet(), encoded.filterIsInstance<HelloOk>().flatMap { it.permissions }.toSet())
     }
 
-    /** 開頭完整時要帶回序號與工作階段，iPhone 才能回覆 BAD_MESSAGE。 */
+    /** 開頭完整時要帶回類型、序號與工作階段，iPhone 才能用對的訊息回覆 BAD_MESSAGE。 */
     @Test
     fun `malformed bytes and unknown types are told apart`() = others.allPass { vector ->
         val expected = when (vector.getString("result")) {
             "UNKNOWN_TYPE" -> DecodedSyncMessage.UnknownType
             else -> DecodedSyncMessage.Malformed(
-                vector.optJSONObject("header")?.let { SyncHeader(it.getInt("sequence"), it.getLong("session")) }
+                vector.optJSONObject("header")?.let {
+                    SyncHeader(SyncMessageType.valueOf(it.getString("type")), it.getInt("sequence"), it.getLong("session"))
+                }
             )
         }
         decodeSyncMessage(vector.bytes()) == expected
@@ -106,8 +112,9 @@ class SyncMessagesTest {
     @Test
     fun `a message cut off anywhere is malformed`() = messages.allPass { vector ->
         val bytes = vector.bytes()
+        val type = SyncMessageType.valueOf(vector.getString("type"))
         bytes.indices.all { size ->
-            val header = if (size < 8) null else SyncHeader(bytes.unsigned(2, 2).toInt(), bytes.unsigned(4, 4))
+            val header = if (size < 8) null else SyncHeader(type, bytes.unsigned(2, 2).toInt(), bytes.unsigned(4, 4))
             decodeSyncMessage(bytes.copyOf(size)) == DecodedSyncMessage.Malformed(header)
         }
     }
@@ -141,6 +148,8 @@ class SyncMessagesTest {
     fun `sequence and session that must be 0 are always sent as 0`() {
         val hello = messages.first().expected() as Hello
         assertArrayEquals(messages.first().bytes(), hello.copy(sequence = 5).encode())
+        val ok = messages.first { it.name() == "hello ok, writable" }
+        assertArrayEquals(ok.bytes(), (ok.expected() as HelloOk).copy(sequence = 5).encode())
         assertArrayEquals(byteArrayOf(1, 0x83.toByte(), 0, 0, 0, 0, 0, 0), SyncNow(sequence = 5, session = 6).encode())
     }
 
@@ -169,6 +178,7 @@ class SyncMessagesTest {
     @Test
     fun `input that does not fit the format is a programming error`() {
         val hello = messages.first().expected() as Hello
+        val ok = HelloOk(1, SyncResult.OK, 2, 1, 3, listOf(SyncPermission.WRITABLE))
         val late = 0x1_0000_0000L
         val wrong: Map<String, SyncMessage> = mapOf(
             "no samples" to batch(0),
@@ -187,9 +197,15 @@ class SyncMessagesTest {
             "TEMPORARY with a list" to Commit(1, 1, SyncResult.TEMPORARY, listOf(1)),
             "position" to Commit(1, 1, SyncResult.PARTIAL, listOf(256)),
             "256 positions" to Commit(1, 1, SyncResult.PARTIAL, List(256) { 0 }),
-            "OK without permissions" to HelloOk(0, 1, SyncResult.OK, 1, emptyList()),
-            "OK without a version" to HelloOk(0, 1, SyncResult.OK, 0, listOf(SyncPermission.WRITABLE))
+            "OK without permissions" to ok.copy(permissions = emptyList()),
+            "OK without a version" to ok.copy(version = 0, minVersion = 0),
+            "OK below the lowest version" to ok.copy(minVersion = 3),
+            "OK above the highest version" to ok.copy(maxVersion = 1),
+            "hello ok, PARTIAL" to ok.copy(result = SyncResult.PARTIAL),
+            "hello ok, PERMISSION_NOT_ASKED" to ok.copy(result = SyncResult.PERMISSION_NOT_ASKED),
+            "hello ok, PERMISSION_DENIED" to ok.copy(result = SyncResult.PERMISSION_DENIED)
         )
+        assertEquals("only the changes below make it invalid", 14, ok.encode().size)
         wrong.forEach { (name, message) -> assertThrows(name, IllegalArgumentException::class.java) { message.encode() } }
     }
 }
