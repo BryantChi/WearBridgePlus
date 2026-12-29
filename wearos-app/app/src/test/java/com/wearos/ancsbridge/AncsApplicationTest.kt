@@ -105,6 +105,16 @@ class AncsApplicationTest {
         assertFalse("an old entry came back", savedLog.exists())
     }
 
+    /** 說明文件寫的是 100 筆。 */
+    @Test
+    fun `the app keeps the newest 100 entries`() {
+        repeat(75) {
+            app.diagnostics.record(DiagnosticEvent.CONNECTED)
+            app.diagnostics.record(DiagnosticEvent.DISCONNECTED)
+        }
+        assertEquals(100, app.diagnostics.state.value.log.size)
+    }
+
     /** 系統固定略過 noBackupFilesDir；規則檔也排除了它所在的整個 root，備份與裝置轉移都要有。 */
     @Test
     fun `the connection log is neither backed up nor transferred`() {

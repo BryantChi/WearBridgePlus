@@ -1,6 +1,8 @@
 package com.wearos.ancsbridge.ancs
 
 import android.Manifest
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.le.AdvertiseSettings
 import android.content.Intent
@@ -17,6 +19,7 @@ import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.CONNECTED
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.CONNECT_FAILED
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.DISCONNECTED
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.LINKED_IN
+import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.PROCESS_ENDED
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.REACHED_OUT
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.SERVICE_STARTED
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.STOPPED_REACHING_OUT
@@ -36,9 +39,24 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowActivityManager
 import org.robolectric.shadows.ShadowBuild
 import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
+
+private var failedQueries = 0
+
+/** 有些手錶的系統服務可能不讓 App 查。 */
+@Implements(ActivityManager::class)
+class BrokenActivityManager : ShadowActivityManager() {
+    @Implementation
+    override fun getHistoricalProcessExitReasons(packageName: String?, pid: Int, maxNum: Int): List<ApplicationExitInfo> {
+        failedQueries++
+        throw SecurityException("not allowed")
+    }
+}
 
 /** iPhone 離開範圍後沒有自動連回時，只看診斷頁的紀錄能分辨哪些原因，又有哪些分不出來。 */
 @RunWith(RobolectricTestRunner::class)
@@ -361,6 +379,19 @@ class ConnectionLogTest {
         start()
         update()
         assertEquals(StartReason.UNKNOWN.code, startAgain(byBootReceiver))
+    }
+
+    /** 查上次怎麼結束只是附帶的，查詢失敗時服務還是要能啟動。 */
+    @Test
+    @Config(shadows = [BrokenActivityManager::class])
+    fun `the service starts even if the last exit cannot be read`() {
+        app.diagnostics.record(DISCONNECTED) // 有上次的紀錄才會去查
+        start()
+        assertEquals("asked", 1, failedQueries)
+        assertEquals(1, count(SERVICE_STARTED))
+        assertEquals(0, count(PROCESS_ENDED))
+        iPhone.accept()
+        assertEquals(CONNECTED, events.first())
     }
 
     @Test

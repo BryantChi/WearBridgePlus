@@ -3,6 +3,9 @@ package com.wearos.ancsbridge.diagnostics
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.ADVERTISE_FAILED
+import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.ADVERTISING_AGAIN
+import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.BLUETOOTH_OFF
+import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.BLUETOOTH_ON
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.CONNECTED
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.CONNECT_FAILED
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.DISCONNECTED
@@ -102,6 +105,18 @@ class SavedLogTest {
         assertEquals(listOf(SERVICE_STARTED, DISCONNECTED, SERVICE_STARTED), next.events())
     }
 
+    /** 服務停止後又啟動，程序不一定會換：計數仍然只屬於這次啟動。 */
+    @Test
+    fun `counts start over when the service restarts in the same process`() {
+        val diagnostics = open()
+        diagnostics.serviceStarted(90)
+        diagnostics.record(NOTIFICATION_SHOWN)
+        diagnostics.record(DISCONNECTED)
+        diagnostics.serviceStarted(50)
+        assertEquals(mapOf(SERVICE_STARTED to 1), diagnostics.state.value.counts)
+        assertEquals("the log goes on", listOf(SERVICE_STARTED, DISCONNECTED, SERVICE_STARTED), diagnostics.events())
+    }
+
     @Test
     fun `only the newest entries are kept but always the current start`() {
         val diagnostics = open(capacity = 6)
@@ -131,6 +146,26 @@ class SavedLogTest {
         next.serviceStarted(null)
         next.record(ADVERTISE_FAILED)
         assertEquals(listOf(ADVERTISE_FAILED, SERVICE_STARTED, ADVERTISE_FAILED, SERVICE_STARTED), next.events())
+    }
+
+    /** 併到上一次離開的紀錄裡，就看不出那次停在什麼時候。藍牙關閉與開啟也一樣是新的一段。 */
+    @Test
+    fun `repeats are not merged across a lost connection`() {
+        listOf(DISCONNECTED, CONNECTED, BLUETOOTH_OFF, BLUETOOTH_ON).forEach { milestone ->
+            val diagnostics = Diagnostics { now }
+            repeat(5) {
+                diagnostics.record(REACHED_OUT, 211)
+                diagnostics.record(CONNECT_FAILED)
+            }
+            diagnostics.record(ADVERTISING_AGAIN)
+            val before = diagnostics.state.value.log
+            diagnostics.record(milestone)
+            val after = listOf(REACHED_OUT to 211, CONNECT_FAILED to null, ADVERTISING_AGAIN to null)
+            after.forEach { (event, code) -> diagnostics.record(event, code) }
+            val log = diagnostics.state.value.log
+            assertEquals("$milestone", after.reversed(), log.take(3).map { it.event to it.code })
+            assertEquals("$milestone", before, log.drop(4))
+        }
     }
 
     private fun savedText(): String {
@@ -332,6 +367,20 @@ class SavedLogTest {
         assertEquals(listOf(55_000L, null, 0L, null), log.indices.map { log.sleptBefore(it) })
     }
 
+    /** 重新開機後開著的時間也可能比上次長，單看時鐘有沒有變小擋不住。 */
+    @Test
+    fun `sleep is not computed across a reboot that lasted longer`() {
+        open().apply {
+            serviceStarted(null)
+            record(DISCONNECTED)
+        }
+        later(10_000)
+        now = Moment(now.time + 86_400_000, 50_000_000, 10_000_000)
+        val next = open()
+        next.serviceStarted(null)
+        assertEquals(listOf(null, 0L, null), next.state.value.log.let { log -> log.indices.map { log.sleptBefore(it) } })
+    }
+
     /** 合併之後只剩最後一次的時間，期間睡了多久仍然要算進去。 */
     @Test
     fun `merged repeats keep the sleep in between`() {
@@ -369,6 +418,44 @@ class SavedLogTest {
         val ids = DiagnosticEvent.entries.mapNotNull { it.id }
         assertEquals(ids.distinct(), ids)
         assertTrue(ids.size > 10)
+    }
+
+    /** 編號寫在使用者手錶上的檔案裡，改了的話，更新後舊紀錄會變成別的事件。新增事件時在最後加一行，不要改舊的。 */
+    @Test
+    fun `the numbers of saved events never change`() {
+        val expected = mapOf(
+            "SERVICE_STARTED" to 1,
+            "CONNECTED" to 2,
+            "DISCONNECTED" to 3,
+            "CONNECTION_ERROR" to 4,
+            "BLUETOOTH_OFF" to 5,
+            "BLUETOOTH_ON" to 6,
+            "REACHED_OUT" to 7,
+            "CONNECT_FAILED" to 8,
+            "LINKED_IN" to 9,
+            "UNLISTED_LINKED_IN" to 10,
+            "ADVERTISE_FAILED" to 11,
+            "ADVERTISING" to 12,
+            "ADVERTISING_AGAIN" to 13,
+            "STOPPED_REACHING_OUT" to 14,
+            "PROCESS_ENDED" to 15
+        )
+        assertEquals(expected, DiagnosticEvent.entries.filter { it.id != null }.associate { it.name to it.id })
+    }
+
+    @Test
+    fun `the numbers of start reasons never change`() {
+        val expected = mapOf(
+            "UNKNOWN" to 0,
+            "APP_OPENED" to 1,
+            "RECONNECT" to 2,
+            "BOOT" to 3,
+            "UPDATE" to 4,
+            "SYSTEM" to 5,
+            "PAIRING" to 6,
+            "OTHER" to 7
+        )
+        assertEquals(expected, StartReason.entries.associate { it.name to it.code })
     }
 
     private fun writeWhole(target: File, text: String) = target.writeText(text)
