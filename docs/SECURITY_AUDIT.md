@@ -13,7 +13,7 @@
 | High | 2 | 2 | 0 |
 | Medium | 7 | 7 | 0 |
 | Low | 5 | 1 | 4 |
-| Informational | 6 | – | 6 |
+| Informational | 7 | – | 7 |
 
 沒有已知未處理的 Critical 或 High 問題。兩個 High 都有自動化測試防止再犯，但 H-2 的修復尚未在實機驗證。
 
@@ -71,6 +71,7 @@ M-7 補充：比對 394 個官方版本後，確認原本的 jar 是官方檔案
 
 - I-5：`PassiveDataService` 是 `exported=true`，系統的健康服務才能送資料進來。它受 `PASSIVE_DATA_BINDING` 權限保護，一般 App 無法呼叫。
 - I-6：健康、運動與 GPS 路線存在 App 專屬空間的 SQLite 資料庫，沒有另外加密，也不進系統備份。要讀到它需要 Root，或解鎖後的 Debug 版 App。全部預設關閉，可隨時清除。
+- I-7：連線紀錄存在 App 專屬空間的檔案 `connection_log`（`noBackupFilesDir`），沒有另外加密，也不進系統備份或裝置轉移。內容只有數字：最近 100 筆連線事件的代碼與時間、App 啟動的原因、上次結束的時間與原因代碼、手錶開機次數、App 更新時間；沒有藍牙位址、裝置名稱或通知內容。要讀到它需要 Root，或解鎖後的 Debug 版 App。看得出何時連上與離開 iPhone；固定開啟，「清除所有資料」會一併刪除。
 
 ## 獨立複查
 
