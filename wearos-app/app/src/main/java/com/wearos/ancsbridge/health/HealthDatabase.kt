@@ -4,24 +4,37 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseCorruptException
+import android.database.sqlite.SQLiteDiskIOException
 import android.database.sqlite.SQLiteException
+import android.database.sqlite.SQLiteFullException
 import android.database.sqlite.SQLiteOpenHelper
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.io.File
 import java.time.LocalDate
 
 /**
  * 自行量測的健康與運動資料。放在 App 專屬空間（其他 App 讀不到），也不進系統備份。
  * 只有幾張簡單的表，直接用系統內建的 SQLite，不為此加入 Room 與程式碼產生器。
  *
- * App 一啟動就會讀這裡，所以資料庫打不開或升級失敗時不能丟出例外，否則連 iPhone 通知都收不到：
- * 讀取回傳空的，寫入略過，下一次讀寫再試。打開之後才發生的錯誤照常丟出。
+ * App 一啟動就會讀這裡，丟出例外的話連 iPhone 通知都收不到。所以以下情況都不丟出，讀取回傳空的，寫入算失敗：
+ * - 打不開或升級失敗：檔案不動，下一次讀寫再試。
+ * - 檔案損毀：改名保留（最多 [MAX_DAMAGED] 份），下一次讀寫建立新的。
+ * - 磁碟已滿或讀寫錯誤：這一次寫入整個復原，現有資料不變。
+ *
+ * 其他 SQL 錯誤是程式寫錯，照常丟出。
  */
 @Suppress("TooManyFunctions") // 每種資料一組讀寫，拆成多個類別只會讓同一個檔案的交易分散
-class HealthDatabase(private val context: Context) : SQLiteOpenHelper(context, NAME, null, 2) {
+class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
+    context, NAME, null, 2,
+    // 預設的處理方式是刪掉整個檔案。這裡故意什麼都不做：系統接著會丟出例外，等交易結束後才由 setDamagedAside 處理。
+    // 在這裡就關閉資料庫的話，之後結束交易會丟出 IllegalStateException，蓋掉真正的原因
+    { }
+) {
 
     private val _changes = MutableStateFlow(0)
 
@@ -69,7 +82,8 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(context, N
         }
     }
 
-    fun saveWorkout(workout: Workout) = write { db ->
+    /** @return 是否真的存下來了 */
+    fun saveWorkout(workout: Workout): Boolean = write { db ->
         val values = ContentValues().apply {
             put("id", workout.id)
             put("type", workout.type.name)
@@ -243,15 +257,22 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(context, N
             "SELECT time, bpm FROM background_heart_rate WHERE time BETWEEN ? AND ? ORDER BY time", from.toString(), until.toString()
         ) { HeartRateSample(it.getLong(0), it.getDouble(1)) }
 
-    fun clear() {
-        if (open { writableDatabase } == null) {
-            // 使用者要求清除，打不開也要做到，不能讓他以為已經清除，資料卻還在
+    /**
+     * 清空所有資料，包括先前保留的損毀檔案。清不掉時改成刪除整個資料庫檔案，不能讓使用者以為已經清除，資料卻還在。
+     *
+     * @return 舊資料是否真的都不在了
+     */
+    fun clear(): Boolean {
+        val files = (1..MAX_DAMAGED).map(::damagedFile).toMutableList()
+        if (!write { db -> TABLES.forEach { db.delete(it, null, null) } }) {
             close()
-            context.deleteDatabase(NAME)
+            files += context.getDatabasePath(NAME)
             _changes.update { it + 1 }
-            return
         }
-        write { db -> TABLES.forEach { db.delete(it, null, null) } }
+        files.forEach(SQLiteDatabase::deleteDatabase)
+        val cleared = files.none { file -> FILE_SUFFIXES.any { File(file.path + it).exists() } }
+        if (!cleared) Log.e(TAG, "Health data could not be deleted")
+        return cleared
     }
 
     /**
@@ -259,29 +280,80 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(context, N
      * @return 打不開或升級失敗時是 null
      */
     private fun open(get: () -> SQLiteDatabase): SQLiteDatabase? = try {
-        get()
+        guarded(get)
     } catch (e: SQLiteException) {
         // 例外訊息含有 SQL，只記類別名稱
         Log.e(TAG, "Health database not opened: ${e.javaClass.simpleName}")
         null
     }
 
-    private fun write(block: (SQLiteDatabase) -> Unit) {
-        val db = open { writableDatabase } ?: return
+    /** @return 檔案損毀、磁碟已滿或讀寫錯誤時是 null。其他錯誤照常丟出 */
+    private fun <T : Any> guarded(action: () -> T): T? = try {
+        action()
+    } catch (e: SQLiteDatabaseCorruptException) {
+        Log.e(TAG, "Health database damaged: ${e.javaClass.simpleName}")
+        setDamagedAside()
+        null
+    } catch (e: SQLiteFullException) {
+        Log.e(TAG, "Health data not saved: ${e.javaClass.simpleName}")
+        null
+    } catch (e: SQLiteDiskIOException) {
+        Log.e(TAG, "Health database not readable or writable: ${e.javaClass.simpleName}")
+        null
+    }
+
+    /** 損毀的檔案改名保留，裡面可能還有救得回來的資料。改名失敗就維持原狀，等同打不開。 */
+    private fun setDamagedAside() {
+        close()
+        val file = context.getDatabasePath(NAME)
+        val kept = (1..MAX_DAMAGED).map(::damagedFile).firstOrNull { !it.exists() }
+        if (kept == null) {
+            // 最早的幾份通常有最多的歷史資料，所以保留它們，刪除這一份
+            Log.e(TAG, "Damaged health database deleted, $MAX_DAMAGED are already kept")
+            SQLiteDatabase.deleteDatabase(file)
+            return
+        }
+        val renamed = FILE_SUFFIXES.all { suffix ->
+            val part = File(file.path + suffix)
+            !part.exists() || part.renameTo(File(kept.path + suffix))
+        }
+        Log.e(TAG, if (renamed) "Damaged health database kept" else "Damaged health database could not be set aside")
+    }
+
+    private fun damagedFile(number: Int): File = context.getDatabasePath("$NAME.damaged-$number")
+
+    /** @return 是否成功。失敗時整個復原 */
+    private fun write(block: (SQLiteDatabase) -> Unit): Boolean {
+        val db = open { writableDatabase } ?: return false
+        guarded { inTransaction(db, block) } ?: return false
+        _changes.update { it + 1 }
+        return true
+    }
+
+    private fun inTransaction(db: SQLiteDatabase, block: (SQLiteDatabase) -> Unit) {
         db.beginTransaction()
         try {
             block(db)
             db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+        } catch (e: SQLiteException) {
+            try {
+                db.endTransaction()
+            } catch (_: SQLiteException) {
+                // 磁碟已滿時 SQLite 可能已經自行復原，這裡只會說「沒有交易」，不能蓋掉真正的原因
+            }
+            throw e
         }
-        _changes.update { it + 1 }
+        db.endTransaction()
     }
 
-    private fun <T : Any> query(sql: String, vararg args: String, map: (Cursor) -> T?): List<T> =
-        open { readableDatabase }?.rawQuery(sql, args)?.use { cursor ->
-            buildList { while (cursor.moveToNext()) map(cursor)?.let(::add) }
+    private fun <T : Any> query(sql: String, vararg args: String, map: (Cursor) -> T?): List<T> {
+        val db = open { readableDatabase } ?: return emptyList()
+        return guarded {
+            db.rawQuery(sql, args).use { cursor ->
+                buildList<T> { while (cursor.moveToNext()) map(cursor)?.let(::add) }
+            }
         }.orEmpty()
+    }
 
     private fun Cursor.text(column: String) = getString(getColumnIndexOrThrow(column))
     private fun Cursor.long(column: String) = getLong(getColumnIndexOrThrow(column))
@@ -291,6 +363,10 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(context, N
     private companion object {
         const val TAG = "HealthDatabase"
         const val NAME = "health.db"
+        const val MAX_DAMAGED = 3
+
+        /** 附屬檔在前：先改名主檔的話，中途被結束時，留下的附屬檔會被套用到新的資料庫。 */
+        val FILE_SUFFIXES = listOf("-wal", "-shm", "-journal", "")
         val TABLES = listOf("workout", "heart_rate", "route", "daily", "sleep", "background_heart_rate")
 
         /** 比這更長的睡眠，幾乎可以確定是漏掉了醒來的通知。 */
