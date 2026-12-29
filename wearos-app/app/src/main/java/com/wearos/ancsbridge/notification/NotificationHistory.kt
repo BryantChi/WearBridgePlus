@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class HistoryItem(
-    val uid: Long,
+    val id: Int,
     val appName: String,
     val title: String,
     val message: String,
@@ -20,7 +20,7 @@ class NotificationHistory(private val capacity: Int = 50) {
 
     fun record(item: HistoryItem, enabled: Boolean) {
         if (!enabled) return clear()
-        _items.value = (listOf(item) + _items.value.filter { it.uid != item.uid }).take(capacity)
+        _items.value = (listOf(item) + _items.value.filter { it.id != item.id }).take(capacity)
     }
 
     fun clear() {

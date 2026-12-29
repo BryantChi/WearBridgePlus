@@ -2,7 +2,6 @@ package com.wearos.ancsbridge.ancs
 
 import android.Manifest
 import android.app.Notification
-import android.app.NotificationManager
 import android.content.Intent
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Icon
@@ -56,8 +55,8 @@ class MessageAppearanceTest {
         iPhone.accept()
     }
 
-    private fun shown(uid: Int): Notification? =
-        shadowOf(app.getSystemService(NotificationManager::class.java)).getNotification(1000 + uid)
+    /** 手錶上列出的第幾則訊息。 */
+    private fun shown(nth: Int): Notification? = app.messages.getOrNull(nth - 1)
     private val Notification.text get() = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
     private val Notification.style
         get() = checkNotNull(NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(this))

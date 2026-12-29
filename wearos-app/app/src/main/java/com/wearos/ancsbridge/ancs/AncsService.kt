@@ -70,7 +70,6 @@ class AncsService : Service() {
     companion object {
         private const val TAG = "AncsService"
         private const val SERVICE_NOTIFICATION_ID = 1
-        private const val NOTIFICATION_ID_BASE = 1000
 
         const val ACTION_START = "com.wearos.ancsbridge.START"
         const val ACTION_STOP = "com.wearos.ancsbridge.STOP"
@@ -115,7 +114,7 @@ class AncsService : Service() {
     private val settings get() = app.notificationSettings.settings.value
     private val diagnostics get() = app.diagnostics
 
-    private val shownNotifications = ShownNotifications(MAX_ACTIVE_NOTIFICATIONS)
+    private lateinit var shownNotifications: ShownNotifications
     private lateinit var missedMessages: MissedMessages
 
     // 目前（或最近一次）的 ANCS 連線；通知編號只在同一次連線內有效
@@ -153,6 +152,7 @@ class AncsService : Service() {
         advertiser = (application as AncsApplication).advertiser
         waiter = IPhoneWaiter(this, scope, connectionManager, advertiser, diagnostics::record)
         notificationManager = getSystemService(NotificationManager::class.java)
+        shownNotifications = ShownNotifications(notificationManager, MAX_ACTIVE_NOTIFICATIONS)
         missedMessages = MissedMessages(this)
         vibrator = getSystemService(Vibrator::class.java)
 
@@ -218,6 +218,7 @@ class AncsService : Service() {
                         val now = System.currentTimeMillis()
                         session = AncsSession(now)
                         missedMessages.onConnected(now)
+                        shownNotifications.onConnected()
                         diagnostics.record(DiagnosticEvent.CONNECTED)
                     }
                     isSessionActive = true
@@ -240,7 +241,7 @@ class AncsService : Service() {
                     ongoingCallUid != -1L
                 ) {
                     Log.i(TAG, "Link lost during a call in progress; removing its ongoing activity")
-                    notificationManager.cancel(notificationIdForUid(ongoingCallUid))
+                    shownNotifications.cancel(ongoingCallUid)
                     clearOngoingCall()
                 }
                 notificationManager.notify(SERVICE_NOTIFICATION_ID, buildServiceNotification(text))
@@ -321,11 +322,8 @@ class AncsService : Service() {
                 }
             }
             ACTION_CLEAR_ALL -> {
-                Log.i(TAG, "Clearing all notifications (${shownNotifications.ids.size} tracked)")
-                shownNotifications.ids.forEach { id ->
-                    notificationManager.cancel(id)
-                }
-                shownNotifications.clear()
+                Log.i(TAG, "Clearing all notifications")
+                shownNotifications.cancelAll()
                 notificationManager.cancel(NOTIFICATION_ID_CALL)
             }
             ACTION_STOP -> {
@@ -498,10 +496,7 @@ class AncsService : Service() {
             }
             event.isRemoved -> {
                 dropUnfinished(event.notificationUid)
-                // Cancel the Android notification and remove from tracking
-                val removedId = notificationIdForUid(event.notificationUid)
-                notificationManager.cancel(removedId)
-                shownNotifications.remove(removedId)
+                shownNotifications.cancel(event.notificationUid)
                 if (event.notificationUid == ongoingCallUid) {
                     Log.i(TAG, "Call in progress ended uid=${event.notificationUid}")
                     clearOngoingCall()
@@ -645,7 +640,6 @@ class AncsService : Service() {
         val color = AppIconMapper.getColor(notification.appIdentifier)
         val appAvatar = Avatar.ofApp(this, icon, color, AppIconMapper.getLogo(notification.appIdentifier))
         val avatar = Avatar.of(plan.sender, this, appAvatar)
-        val notifId = notificationIdForUid(notification.uid)
 
         val contentIntent = PendingIntent.getActivity(
             this, 0,
@@ -658,6 +652,7 @@ class AncsService : Service() {
         val messagePreview = plan.text
         val notifTime = AncsSession.parseDate(notification.date) ?: System.currentTimeMillis()
         if (queued.isMissed && shownNotifications.isFullOfNewerThan(notifTime)) return
+        val notifId = shownNotifications.idFor(notification.uid)
 
         val builder = NotificationCompat.Builder(this, plan.channelId)
             .setSmallIcon(icon)
@@ -679,7 +674,7 @@ class AncsService : Service() {
             // Each notification gets a unique group key to prevent Android's auto-grouping.
             // Auto-grouping adds SILENT flag via GROUP_ALERT_SUMMARY which kills
             // heads-up overlays, vibration, and sound on ALL child notifications.
-            .setGroup("ancs_${notification.uid}")
+            .setGroup("ancs_$notifId")
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
             .setSound(android.provider.Settings.System.DEFAULT_NOTIFICATION_URI)
 
@@ -696,7 +691,7 @@ class AncsService : Service() {
         // on Wear OS. Let the channel handle sound/vibration.
 
         // Auto-cleanup: evict oldest notifications if approaching the system cap
-        shownNotifications.add(notifId, notifTime).forEach(notificationManager::cancel)
+        shownNotifications.makeRoomFor(notifId)
 
         if (notification.categoryId == AncsConstants.CATEGORY_ACTIVE_CALL) {
             showAsOngoingCall(notification, senderName, notifId, builder)
@@ -705,7 +700,7 @@ class AncsService : Service() {
         notificationManager.notify(notifId, builder.build())
         diagnostics.record(DiagnosticEvent.NOTIFICATION_SHOWN)
         app.history.record(
-            HistoryItem(notification.uid, appLabel, senderName, messagePreview, notifTime),
+            HistoryItem(notifId, appLabel, senderName, messagePreview, notifTime),
             enabled = settings.keepHistory
         )
     }
@@ -725,7 +720,6 @@ class AncsService : Service() {
             val positiveIntent = PendingIntent.getBroadcast(
                 this, notifId,
                 NotificationActionReceiver.intent(this, NotificationActionReceiver.ACTION_POSITIVE, notification.uid, session.id),
-                // 編號可能與前一次連線的通知相同：不更新的話會沿用舊的連線識別碼
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             builder.addAction(R.drawable.ic_check, notification.positiveActionLabel, positiveIntent)
@@ -907,9 +901,7 @@ class AncsService : Service() {
                 reportFailedAction()
                 return@launch
             }
-            val notifId = notificationIdForUid(uid)
-            notificationManager.cancel(notifId)
-            shownNotifications.remove(notifId)
+            shownNotifications.cancel(uid)
         }
     }
 
@@ -999,9 +991,6 @@ class AncsService : Service() {
         AncsConstants.CATEGORY_EMAIL -> Notification.CATEGORY_EMAIL
         else -> Notification.CATEGORY_MESSAGE
     }
-
-    private fun notificationIdForUid(uid: Long): Int =
-        (NOTIFICATION_ID_BASE + (uid % 500_000)).toInt()
 
     private fun buildServiceNotification(text: String): Notification {
         val intent = PendingIntent.getActivity(

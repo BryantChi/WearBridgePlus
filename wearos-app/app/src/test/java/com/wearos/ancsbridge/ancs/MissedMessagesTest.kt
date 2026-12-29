@@ -2,7 +2,6 @@ package com.wearos.ancsbridge.ancs
 
 import android.Manifest
 import com.wearos.ancsbridge.ble.PairedIPhone
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -43,14 +42,5 @@ class MissedMessagesTest {
         FakeIPhone(app).notPairedYet()
         PairedIPhone.forgetIfUnpaired(app)
         assertFalse(prefs.contains(MissedMessages.KEY))
-    }
-
-    @Test
-    fun `the oldest is removed by its time and not by when it was listed`() {
-        val shown = ShownNotifications(capacity = 2)
-        shown.add(1, time = 300)
-        shown.add(2, time = 100)
-        assertEquals(listOf(2), shown.add(3, time = 200))
-        assertEquals("更新不佔新的位置", emptyList<Int>(), shown.add(3, time = 400))
     }
 }

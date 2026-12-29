@@ -71,7 +71,8 @@ class AncsServiceTest {
     }
 
     private val notifications get() = shadowOf(app.getSystemService(NotificationManager::class.java))
-    private fun shown(uid: Int): Notification? = notifications.getNotification(1000 + uid)
+    /** 手錶上列出的第幾則訊息。 */
+    private fun shown(nth: Int): Notification? = app.messages.getOrNull(nth - 1)
     private val ringing: Notification? get() = notifications.getNotification(AncsService.NOTIFICATION_ID_CALL)
     private val Notification.text get() = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
 
@@ -632,8 +633,7 @@ class AncsServiceTest {
         iPhone.answer(1, LINE, "小明", "已收回")
         iPhone.answer(2, LINE, "小華", "嗨")
         iPhone.answerAppName(LINE, "LINE")
-        assertNull(shown(1))
-        assertEquals("嗨", shown(2)?.text)
+        assertEquals(listOf("嗨"), app.messages.map { it.text })
     }
 
     @Test

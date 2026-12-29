@@ -1,6 +1,8 @@
 package com.wearos.ancsbridge.ancs
 
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
@@ -486,8 +488,11 @@ class FakeIPhone(private val app: Application) {
     }
 
     fun notify(uid: Int, event: Int = AncsConstants.EVENT_ID_ADDED, category: Int = AncsConstants.CATEGORY_SOCIAL, flags: Int = 0) {
-        change(source, byteArrayOf(event.toByte(), flags.toByte(), category.toByte(), 1, uid.toByte(), 0, 0, 0))
+        change(source, event(uid, event, category, flags))
     }
+
+    private fun event(uid: Int, event: Int, category: Int, flags: Int) =
+        byteArrayOf(event.toByte(), flags.toByte(), category.toByte(), 1, uid.toByte(), 0, 0, 0)
 
     fun remove(uid: Int, category: Int = AncsConstants.CATEGORY_SOCIAL) =
         notify(uid, AncsConstants.EVENT_ID_REMOVED, category)
@@ -592,6 +597,13 @@ class TrackingBluetoothManager : ShadowBluetoothManager() {
 
 private val gattServers = mutableListOf<BluetoothGattServer>()
 internal val openGattServers get() = gattServers.filterNot { shadowOf(it).isClosed }
+
+/** 手錶上列出的訊息，依照顯示的先後。服務狀態、來電與系統產生的摘要不算。 */
+internal val Application.messages: List<Notification>
+    get() = getSystemService(NotificationManager::class.java).activeNotifications
+        .filter { it.id >= 1000 && it.tag == null }.sortedBy { it.id }.map { it.notification }
+
+internal val Notification.message get() = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
 
 internal fun idle() = shadowOf(Looper.getMainLooper()).idle()
 internal fun idleFor(duration: Duration) = shadowOf(Looper.getMainLooper()).idleFor(duration)

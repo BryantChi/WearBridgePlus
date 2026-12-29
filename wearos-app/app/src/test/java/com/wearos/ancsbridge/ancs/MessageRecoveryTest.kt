@@ -73,8 +73,7 @@ class MessageRecoveryTest {
         connect()
     }
 
-    private fun shown(uid: Int): Notification? =
-        shadowOf(app.getSystemService(NotificationManager::class.java)).getNotification(1000 + uid)
+    private fun shown(uid: Int): Notification? = app.messages.find { it.message == "第 $uid 則" }
 
     private fun later(seconds: Long): Long {
         clock += seconds * 1000
@@ -206,8 +205,7 @@ class MessageRecoveryTest {
         receive(11, received - 120_000, flags = OLD)
         iPhone.notify(12, flags = OLD)
         iPhone.answer(12, LINE, "小明", "第 2 則", time = clock)
-        assertNull(shown(11))
-        assertNull(shown(12))
+        assertEquals(listOf("第 1 則", "第 2 則"), app.messages.map { it.message })
     }
 
     @Test
@@ -348,6 +346,92 @@ class MessageRecoveryTest {
         (30 downTo 2).forEach { receive(it, start + it * 1_000L, flags = OLD) }
         assertNotNull("剛收到的", shown(100))
         assertEquals((12..30).toList(), (1..30).filter { shown(it) != null })
+    }
+
+    /** 使用者已經滑掉的不佔位置。清單是空的，補收的訊息卻說放不下，使用者就永遠看不到。 */
+    @Test
+    fun `messages swiped away make room for missed ones`() {
+        connectAndReceiveOne()
+        val missed = later(1)
+        (2..21).forEach { receive(it, later(1)) }
+        iPhone.dropLink()
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        reconnect()
+        receive(50, missed, flags = OLD)
+        assertQuiet(50)
+    }
+
+    // endregion
+    // region 通知編號：iPhone 每次連線都從頭編號
+
+    @Test
+    fun `a message after reconnecting does not replace an earlier one with the same number`() {
+        connectAndReceiveOne()
+        iPhone.dropLink()
+        reconnect()
+        iPhone.notify(1)
+        answer(1, later(5), text = "後來的訊息")
+        assertEquals(listOf("第 1 則", "後來的訊息"), app.messages.map { it.message })
+    }
+
+    @Test
+    fun `nor after the watch restarted`() {
+        connectAndReceiveOne()
+        restartWatch()
+        iPhone.notify(1)
+        answer(1, later(5), text = "後來的訊息")
+        assertEquals(listOf("第 1 則", "後來的訊息"), app.messages.map { it.message })
+    }
+
+    /** iPhone 清除的是這次連線的 1 號，不是上次連線的 1 號。 */
+    @Test
+    fun `clearing on the iPhone does not remove an earlier message with the same number`() {
+        connectAndReceiveOne()
+        iPhone.dropLink()
+        reconnect()
+        iPhone.notify(1)
+        iPhone.remove(1)
+        assertNotNull(shown(1))
+    }
+
+    @Test
+    fun `clearing on the iPhone removes the message itself`() {
+        connect()
+        receive(1, later(1))
+        receive(2, later(1))
+        iPhone.remove(1)
+        assertEquals(listOf("第 2 則"), app.messages.map { it.message })
+    }
+
+    /** 舊通知的按鈕如果指到新的編號，按下去操作的就是另一則訊息。 */
+    @Test
+    fun `the button of an earlier message keeps pointing at that message`() {
+        fun receiveWithButton(text: String) {
+            iPhone.notify(1, flags = AncsConstants.EVENT_FLAG_POSITIVE_ACTION or AncsConstants.EVENT_FLAG_NEGATIVE_ACTION)
+            iPhone.answer(1, LINE, "小明", text, actions = listOf("打開", "清除"), time = later(1))
+            if (iPhone.lastCommand == AncsConstants.COMMAND_GET_APP_ATTRIBUTES) iPhone.answerAppName(LINE, "LINE")
+        }
+        fun session(index: Int) = shadowOf(app.messages[index].actions.last().actionIntent).savedIntent
+            .getLongExtra(NotificationActionReceiver.EXTRA_SESSION_ID, -1)
+        connect()
+        receiveWithButton("第 1 則")
+        val before = session(0)
+        iPhone.dropLink()
+        reconnect()
+        receiveWithButton("第 2 則")
+        assertEquals(before, session(0))
+        assertNotEquals(before, session(1))
+    }
+
+    /** 服務重新啟動後，還留在手錶上的也要算進 20 則，否則超過系統上限後，新訊息會被系統丟掉。 */
+    @Test
+    fun `messages left from before a restart count towards the limit`() {
+        lastHandled(clock)
+        connect()
+        (1..20).forEach { receive(it, later(1)) }
+        restartWatch()
+        receive(21, later(1))
+        assertEquals((2..21).toList(), (1..21).filter { shown(it) != null })
     }
 
     // endregion
