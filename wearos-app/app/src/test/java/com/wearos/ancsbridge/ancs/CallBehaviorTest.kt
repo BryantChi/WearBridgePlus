@@ -110,6 +110,8 @@ class CallBehaviorTest {
         ringing 5, active -1, opens [], sends [], lists [999 incoming_call_v7], vibration -, 0 ops
         ringing 6, active -1, opens [IncomingCallActivity], sends [], lists [999 incoming_call_v7], vibration -, 1 ops
         ringing 6, active -1, opens [], sends [], lists [999 incoming_call_v7], vibration -, 0 ops
+        ringing 6, active -1, opens [], sends [], lists [999 incoming_call_v7], vibration -, 0 ops
+        ringing 6, active -1, opens [], sends [], lists [999 incoming_call_v7], vibration -, 0 ops
         ringing -1, active -1, opens [], sends [CALL_ENDED], lists [], vibration stopped, 0 ops
         """,
         { textCall(5) },
@@ -118,6 +120,8 @@ class CallBehaviorTest {
         { seconds(120) },
         { textCall(6) },
         { iPhone.remove(5) },
+        { seconds(600) },
+        { iPhone.remove(5) }, // 健康資料早就不等了，來電仍要照舊
         { iPhone.remove(6) }
     )
 
