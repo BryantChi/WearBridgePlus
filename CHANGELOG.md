@@ -2,7 +2,7 @@
 
 格式參考 [Keep a Changelog](https://keepachangelog.com/zh-TW/)。本專案以 [k97/WearBridge](https://github.com/k97/WearBridge) 的 `9bd413b` 為基礎。
 
-## [未發布]
+## [1.0.12] - 2026-12-29
 
 ### 新增
 
