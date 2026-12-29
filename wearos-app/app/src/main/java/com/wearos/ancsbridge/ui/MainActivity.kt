@@ -43,6 +43,10 @@ internal fun canStartService(missing: List<String>): Boolean =
 
 private fun ConnectionState.isDown() = this is ConnectionState.Disconnected || this is ConnectionState.Error
 
+@Suppress("DEPRECATION") // 只查得到自己的服務，正好夠用
+private fun Context.isServiceRunning() = getSystemService(ActivityManager::class.java).getRunningServices(Int.MAX_VALUE)
+    .any { it.service.className == AncsService::class.java.name }
+
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
@@ -63,11 +67,14 @@ class MainActivity : ComponentActivity() {
     /** 點了「有新版本」，還沒切換到更新頁。 */
     private var updateRequested by mutableStateOf(false)
 
+    /** 按錶冠離開；按返回或右滑離開時是 false。 */
+    private var leftByCrown = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // 畫面因語言等設定改變而重建時，拿到的還是同一個 Intent，不能又跳回更新頁
-        updateRequested = savedInstanceState == null && intent.asksForUpdate()
+        updateRequested = savedInstanceState == null && intent.has(EXTRA_SHOW_UPDATE)
 
         requestPermissionsIfNeeded()
         keepWorkoutInForeground()
@@ -96,13 +103,24 @@ class MainActivity : ComponentActivity() {
     /**
      * App 已經開著時，點通知或從清單打開會進到這裡，不會執行 onCreate。
      *
-     * 點通知要和打開新的畫面一樣重新連線，按過「中斷連線」也是；從清單回來則不會。
-     * 只看這次送來的 Intent，不用 setIntent 保存，之後螢幕亮起或從清單回來才不會再連一次。
+     * 點通知要和打開新的畫面一樣重新連線，按過「中斷連線」也是。
+     * 按過「中斷連線」再從清單回來時，只有當初由通知打開的畫面才重新連線，和 1.0.12 一樣。那時這種畫面
+     * 按返回就會關閉，下一個由清單打開；現在會留著，所以要換掉記住的 Intent。按錶冠離開則不會關閉。
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_FROM_NOTIFICATION, false)) reconnectAfterTap()
-        if (intent.asksForUpdate()) updateRequested = true
+        if (intent.has(EXTRA_FROM_NOTIFICATION)) {
+            reconnectAfterTap()
+        } else if (this.intent.has(EXTRA_FROM_NOTIFICATION)) {
+            if (viewModel.connectionState.value is ConnectionState.Idle) requestPermissionsIfNeeded()
+            if (!leftByCrown) setIntent(intent)
+        }
+        if (intent.has(EXTRA_SHOW_UPDATE)) updateRequested = true
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        leftByCrown = true
     }
 
     /**
@@ -123,11 +141,7 @@ class MainActivity : ComponentActivity() {
     private fun isServiceWaiting() = viewModel.connectionState.value.isDown() &&
         ReconnectMode.get(this) == ReconnectMode.ADVERTISE && missingPermissions().isEmpty() && isServiceRunning()
 
-    @Suppress("DEPRECATION") // 只查得到自己的服務，正好夠用
-    private fun isServiceRunning() = getSystemService(ActivityManager::class.java).getRunningServices(Int.MAX_VALUE)
-        .any { it.service.className == AncsService::class.java.name }
-
-    private fun Intent.asksForUpdate() = getBooleanExtra(EXTRA_SHOW_UPDATE, false)
+    private fun Intent.has(extra: String) = getBooleanExtra(extra, false)
 
     /**
      * 運動進行中要有前景服務，關掉螢幕後才收得到資料。系統只允許畫面看得到時啟動它，所以由畫面負責；
@@ -150,6 +164,7 @@ class MainActivity : ComponentActivity() {
      */
     override fun onResume() {
         super.onResume()
+        leftByCrown = false
         if (missingPermissions() != viewModel.missingPermissions.value) startIfPossible()
         // 點開通知會進到這裡，系統隨後移除那則通知，但不會告訴 App。
         // 使用者可能一直停在畫面上，等到離開才檢查就太晚了
