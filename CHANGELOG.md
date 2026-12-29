@@ -2,6 +2,12 @@
 
 格式參考 [Keep a Changelog](https://keepachangelog.com/zh-TW/)。本專案以 [k97/WearBridge](https://github.com/k97/WearBridge) 的 `9bd413b` 為基礎。
 
+## [1.0.8] - 2026-12-29
+
+### 修正
+
+- 小米 Watch 5 螢幕暗著時，收到訊息不震動。手錶系統在這種情況不會震，現在由 App 補上，並遵守勿擾、靜音、「靜音」規則與你選的震動方式；放在充電座上時不震。
+
 ## [1.0.7] - 2026-12-29
 
 包含 1.0.0 以來的所有變更；各版本的重點見 [Releases](https://github.com/BryantChi/WearBridgePlus/releases)。

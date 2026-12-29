@@ -27,8 +27,8 @@ android {
         minSdk = 33 // Wear OS 4
         targetSdk = 35
         // 每次交付安裝檔都要遞增 versionCode，否則從手錶上分不出是哪一版
-        versionCode = 8
-        versionName = "1.0.7"
+        versionCode = 9
+        versionName = "1.0.8"
     }
 
     buildTypes {
