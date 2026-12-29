@@ -76,7 +76,8 @@ class WorkoutController(
         return try {
             if (!replaceOtherApp && provider.exerciseStatus() == ExerciseStatus.OTHER_APP) return StartResult.OTHER_APP_ACTIVE
             val supported = provider.capabilities().workouts[type] ?: throw HealthUnavailableException(null)
-            withContext(io) { database.saveWorkout(workout) }
+            // 存不進去就不要開始，否則使用者運動完才發現沒有紀錄
+            if (!withContext(io) { database.saveWorkout(workout) }) return StartResult.FAILED
             _finished.value = null
             _live.value = LiveWorkout(workout, WorkoutPhase.STARTING, heartRate = null, measuredAt = now)
             provider.startExercise(type, requestedDataTypes(type, supported, granted), ::onUpdate)

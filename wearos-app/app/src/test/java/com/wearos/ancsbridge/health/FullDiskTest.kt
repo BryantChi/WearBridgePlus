@@ -112,6 +112,43 @@ class FullDiskTest {
         assertTrue("usable again", database.saveWorkout(running.copy(activeMillis = 401)))
     }
 
+    /** 使用者跑完一小時才發現沒有紀錄，比一開始就說不能記錄更糟。 */
+    @Test
+    fun `a workout does not start on a full disk`() = runTest {
+        fillDisk()
+        val controller = controller()
+        assertEquals(StartResult.FAILED, controller.start(WorkoutType.OUTDOOR_RUN, emptySet()))
+        assertEquals("the sensors stay off", emptyList<String>(), provider.calls)
+        assertNull(controller.live.value)
+
+        freeDisk()
+        startsAndIsSaved(controller)
+    }
+
+    @Test
+    fun `a workout does not start when the database cannot be opened`() = runTest {
+        database.finishedWorkouts()
+        database.close()
+        setVersion(99) // 由更新的版本寫入，這一版打不開
+        val controller = controller()
+        assertEquals(StartResult.FAILED, controller.start(WorkoutType.OUTDOOR_RUN, emptySet()))
+        assertEquals(emptyList<String>(), provider.calls)
+        assertNull(controller.live.value)
+
+        setVersion(2)
+        startsAndIsSaved(controller)
+    }
+
+    private fun setVersion(version: Int) = SQLiteDatabase.openDatabase(file.path, null, 0).use { it.version = version }
+
+    private suspend fun TestScope.startsAndIsSaved(controller: WorkoutController) {
+        assertEquals(StartResult.STARTED, controller.start(WorkoutType.OUTDOOR_RUN, emptySet()))
+        provider.send(WorkoutPhase.ENDED, 60_000)
+        runCurrent()
+        val id = controller.finished.value!!.id
+        assertEquals(60_000L, database.workout(id)!!.activeMillis)
+    }
+
     @Test
     fun `an interrupted workout waits until there is space to close it`() = runTest {
         assertTrue(database.saveWorkout(running))
