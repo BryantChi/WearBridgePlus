@@ -38,6 +38,7 @@ import com.wearos.ancsbridge.model.AncsEvent
 import com.wearos.ancsbridge.model.AncsNotification
 import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.notification.Avatar
+import com.wearos.ancsbridge.notification.DarkScreenVibration
 import com.wearos.ancsbridge.notification.Delivery
 import com.wearos.ancsbridge.notification.HistoryItem
 import com.wearos.ancsbridge.notification.NotificationPlan
@@ -106,6 +107,7 @@ class AncsService : Service() {
     private lateinit var waiter: IPhoneWaiter
     private lateinit var notificationManager: NotificationManager
     private lateinit var vibrator: Vibrator
+    private lateinit var darkScreenVibration: DarkScreenVibration
     private lateinit var amsMediaSession: AmsMediaSession
 
     private val requester = AncsRequester { data -> writeControlPointWithRetry(data) }
@@ -149,6 +151,7 @@ class AncsService : Service() {
         waiter = IPhoneWaiter(this, scope, connectionManager, advertiser, diagnostics::record)
         notificationManager = getSystemService(NotificationManager::class.java)
         vibrator = getSystemService(Vibrator::class.java)
+        darkScreenVibration = DarkScreenVibration(this)
 
         // Register bond state receiver
         registerReceiver(connectionManager.bondStateReceiver, BondStateReceiver.intentFilter)
@@ -689,8 +692,8 @@ class AncsService : Service() {
         }
 
         // Never call setNotificationSilent() — it suppresses the heads-up overlay
-        // on Wear OS. Let the channel handle sound/vibration. We handle vibration
-        // manually via the Vibrator API with cooldown, so no double-buzz.
+        // on Wear OS. Let the channel handle sound/vibration; darkScreenVibration only
+        // steps in where the watch is known not to vibrate.
 
         // Auto-cleanup: evict oldest notifications if approaching the system cap
         evictOldestIfNeeded()
@@ -700,6 +703,7 @@ class AncsService : Service() {
         }
 
         notificationManager.notify(notifId, builder.build())
+        darkScreenVibration.onPosted(queued.event, plan.channelId, settings.vibration)
         // An update (MODIFIED) re-posts the same ID: keep one entry per notification.
         activeNotificationIds.remove(notifId)
         activeNotificationIds.addLast(notifId)

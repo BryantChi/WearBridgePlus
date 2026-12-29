@@ -52,7 +52,7 @@
 
 Channels are **versioned** (suffix `_v7` etc.) because Android permanently caches channel settings. Bump version in `AncsApplication.kt` to change settings.
 
-Current channels: `service`, `media`, `quiet` (LOW), `incoming_call`, `messages`, `email`, `social`, `schedule`, `other` (`IMPORTANCE_HIGH`, system-default sound). `quiet` is for apps set to Quiet and for quiet hours — a LOW channel, not `setNotificationSilent()`. Vibration comes from the channels: a non-default vibration style uses its own channel set (`alertChannelId(base, vibration)`).
+Current channels: `service`, `media`, `quiet` (LOW), `incoming_call`, `messages`, `email`, `social`, `schedule`, `other` (`IMPORTANCE_HIGH`, system-default sound). `quiet` is for apps set to Quiet and for quiet hours — a LOW channel, not `setNotificationSilent()`. Vibration comes from the channels: a non-default vibration style uses its own channel set (`alertChannelId(base, vibration)`). Exception: `DarkScreenVibration` on Xiaomi Watch 5 (gotcha 52).
 
 ## Telecom Framework (Incoming Calls)
 
