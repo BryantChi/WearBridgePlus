@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import com.wearos.ancsbridge.ancs.AncsService
+import com.wearos.ancsbridge.ancs.MessageGroup
 import com.wearos.ancsbridge.ble.AncsAdvertiser
 import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.ble.PairedIPhone
@@ -43,6 +44,7 @@ open class AncsApplication : Application() {
     }
     val history = NotificationHistory()
     val diagnostics = Diagnostics()
+    val messageGroup by lazy { MessageGroup(this) }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -125,6 +127,8 @@ open class AncsApplication : Application() {
     fun setVibration(style: VibrationStyle) {
         notificationSettings.update { it.copy(vibration = style) }
         createNotificationChannels()
+        // 刪除原本的頻道時，系統會一併清掉它的訊息，而且不會告訴 App
+        messageGroup.checkLater()
     }
 
     fun changeNotificationSettings(changed: NotificationSettings) {
@@ -153,6 +157,7 @@ open class AncsApplication : Application() {
             withContext(healthDispatcher) { healthDatabase.clear() }
         }
         createNotificationChannels()
+        messageGroup.checkLater() // 理由同 setVibration：震動方式回到預設，原本的頻道會被刪除
     }
 
     private fun createNotificationChannels() {

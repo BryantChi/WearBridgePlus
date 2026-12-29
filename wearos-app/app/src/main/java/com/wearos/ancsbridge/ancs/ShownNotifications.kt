@@ -1,6 +1,7 @@
 package com.wearos.ancsbridge.ancs
 
 import android.app.NotificationManager
+import androidx.core.app.NotificationCompat
 
 /**
  * 手錶上列出的 iPhone 通知。
@@ -10,7 +11,11 @@ import android.app.NotificationManager
  *
  * 列出了哪些直接問系統，不自己記：使用者滑掉、服務重新啟動，App 都不會收到通知。
  */
-class ShownNotifications(private val manager: NotificationManager, private val capacity: Int) {
+class ShownNotifications(
+    private val manager: NotificationManager,
+    private val capacity: Int,
+    private val group: MessageGroup
+) {
 
     private val ids = HashMap<Long, Int>()
 
@@ -19,6 +24,11 @@ class ShownNotifications(private val manager: NotificationManager, private val c
 
     /** 接在還留著的通知後面，服務重新啟動後也不會重複。 */
     private var nextId = (listed.maxOfOrNull { it.id } ?: (FIRST_ID - 1)) + 1
+
+    init {
+        // 服務停止期間，最後一則訊息可能已經不在了
+        group.checkLater()
+    }
 
     /** 新的連線，之前的 iPhone 編號全部失效。 */
     fun onConnected() = ids.clear()
@@ -33,17 +43,28 @@ class ShownNotifications(private val manager: NotificationManager, private val c
      * 系統限制每個 App 的通知數量，放滿時移除最舊的。
      * 依時間而不是依顯示的順序：補收的舊訊息比較晚才顯示，不能擠掉剛收到的。
      */
-    fun makeRoomFor(id: Int) {
+    private fun makeRoomFor(id: Int) {
         val others = listed.filter { it.id != id }
         others.sortedBy { it.notification.`when` }.take((others.size - capacity + 1).coerceAtLeast(0))
             .forEach { manager.cancel(it.id) }
     }
 
-    fun cancel(uid: Long) {
-        ids.remove(uid)?.let(manager::cancel)
+    fun show(id: Int, builder: NotificationCompat.Builder) {
+        makeRoomFor(id)
+        group.add(id, builder)
+        manager.notify(id, builder.build())
+        group.checkLater()
     }
 
-    fun cancelAll() = listed.forEach { manager.cancel(it.id) }
+    fun cancel(uid: Long) {
+        ids.remove(uid)?.let(manager::cancel)
+        group.checkLater()
+    }
+
+    fun cancelAll() {
+        listed.forEach { manager.cancel(it.id) }
+        group.checkLater()
+    }
 
     private companion object {
         /** 更小的編號是服務狀態、來電、音樂等固定的通知。 */

@@ -9,6 +9,7 @@ import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
 import com.wearos.ancsbridge.notification.AppRule
+import com.wearos.ancsbridge.notification.NotificationSettings
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -453,6 +454,18 @@ class MessageRecoveryTest {
         assertEquals(listOf("第 1 則", "後來的訊息"), app.messages.map { it.message })
     }
 
+    /** 「最近的通知」用同一個編號記錄，也不能互相蓋掉。 */
+    @Test
+    fun `the list of recent notifications keeps both`() {
+        app.changeNotificationSettings(NotificationSettings(keepHistory = true))
+        connectAndReceiveOne()
+        iPhone.dropLink()
+        reconnect()
+        iPhone.notify(1)
+        answer(1, later(5), text = "後來的訊息")
+        assertEquals(listOf("後來的訊息", "第 1 則"), app.history.items.value.map { it.message })
+    }
+
     /** iPhone 清除的是這次連線的 1 號，不是上次連線的 1 號。 */
     @Test
     fun `clearing on the iPhone does not remove an earlier message with the same number`() {
@@ -502,6 +515,21 @@ class MessageRecoveryTest {
         restartWatch()
         receive(21, later(1))
         assertEquals((2..21).toList(), (1..21).filter { shown(it) != null })
+    }
+
+    // endregion
+
+    // region 斷線時其他通知的處理
+
+    /** 斷線後收不到「通話結束」，而這則通知又滑不掉。 */
+    @Test
+    fun `a call in progress does not stay when the link drops`() {
+        connect()
+        iPhone.notify(1, category = AncsConstants.CATEGORY_ACTIVE_CALL)
+        answer(1, later(1))
+        assertNotNull(shown(1))
+        iPhone.dropLink()
+        assertNull(shown(1))
     }
 
     // endregion

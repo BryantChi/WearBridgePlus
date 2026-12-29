@@ -152,7 +152,7 @@ class AncsService : Service() {
         advertiser = (application as AncsApplication).advertiser
         waiter = IPhoneWaiter(this, scope, connectionManager, advertiser, diagnostics::record)
         notificationManager = getSystemService(NotificationManager::class.java)
-        shownNotifications = ShownNotifications(notificationManager, MAX_ACTIVE_NOTIFICATIONS)
+        shownNotifications = ShownNotifications(notificationManager, MAX_ACTIVE_NOTIFICATIONS, app.messageGroup)
         missedMessages = MissedMessages(this)
         vibrator = getSystemService(Vibrator::class.java)
 
@@ -672,11 +672,6 @@ class AncsService : Service() {
                 if (delivery == Delivery.QUIET) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH
             )
             .setCategory(androidCategory(notification.categoryId))
-            // Each notification gets a unique group key to prevent Android's auto-grouping.
-            // Auto-grouping adds SILENT flag via GROUP_ALERT_SUMMARY which kills
-            // heads-up overlays, vibration, and sound on ALL child notifications.
-            .setGroup("ancs_$notifId")
-            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
             .setSound(android.provider.Settings.System.DEFAULT_NOTIFICATION_URI)
 
         // MessagingStyle — Samsung One UI Watch renders this with message body
@@ -691,14 +686,11 @@ class AncsService : Service() {
         // Never call setNotificationSilent() — it suppresses the heads-up overlay
         // on Wear OS. Let the channel handle sound/vibration.
 
-        // Auto-cleanup: evict oldest notifications if approaching the system cap
-        shownNotifications.makeRoomFor(notifId)
-
         if (notification.categoryId == AncsConstants.CATEGORY_ACTIVE_CALL) {
             showAsOngoingCall(notification, senderName, notifId, builder)
         }
 
-        notificationManager.notify(notifId, builder.build())
+        shownNotifications.show(notifId, builder)
         diagnostics.record(DiagnosticEvent.NOTIFICATION_SHOWN)
         app.history.record(
             HistoryItem(notifId, appLabel, senderName, messagePreview, notifTime),

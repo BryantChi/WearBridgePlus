@@ -14,6 +14,7 @@ import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ams.AmsMediaSession
 import com.wearos.ancsbridge.ancs.AncsService
+import com.wearos.ancsbridge.ancs.MessageGroup
 import com.wearos.ancsbridge.ble.AdvertisingFailedException
 import com.wearos.ancsbridge.ble.BleScanner
 import com.wearos.ancsbridge.ble.PairedIPhone
@@ -228,8 +229,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearAllNotifications() {
         val context = getApplication<Application>()
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        // Cancel all except the foreground services and now-playing notifications
-        val keep = setOf(1, AmsMediaSession.NOTIFICATION_ID, WorkoutService.NOTIFICATION_ID)
+        // Cancel all except the foreground services and now-playing notifications.
+        // The message summary leaves by itself: cancelling it takes a message along that just arrived.
+        val keep = setOf(1, AmsMediaSession.NOTIFICATION_ID, WorkoutService.NOTIFICATION_ID, MessageGroup.NOTIFICATION_ID)
         nm.activeNotifications.forEach { sbn ->
             if (sbn.id !in keep) {
                 nm.cancel(sbn.id)
