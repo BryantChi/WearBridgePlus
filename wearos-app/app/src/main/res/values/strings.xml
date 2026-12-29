@@ -190,7 +190,7 @@
     <string name="event_advertising">Advertising started</string>
     <string name="event_advertising_again">Advertising restarted</string>
     <string name="event_stopped_reaching_out">Stopped reaching out</string>
-    <string name="event_process_ended">App ended before</string>
+    <string name="event_process_ended">Previous app exit</string>
     <string name="event_with_code">%1$s · %2$d</string>
     <string name="event_with_detail">%1$s · %2$s</string>
     <string name="start_unknown">unknown reason</string>
