@@ -34,6 +34,9 @@ import com.wearos.ancsbridge.ble.LinkWatcher
 import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
+import com.wearos.ancsbridge.diagnostics.lastExit
+import com.wearos.ancsbridge.diagnostics.readStartMarks
+import com.wearos.ancsbridge.diagnostics.startReason
 import com.wearos.ancsbridge.model.AncsEvent
 import com.wearos.ancsbridge.model.AncsNotification
 import com.wearos.ancsbridge.model.ConnectionState
@@ -113,6 +116,7 @@ class AncsService : Service() {
     private val app get() = application as AncsApplication
     private val settings get() = app.notificationSettings.settings.value
     private val diagnostics get() = app.diagnostics
+    private var isStartReasonKnown = false
 
     private lateinit var shownNotifications: ShownNotifications
     private lateinit var missedMessages: MissedMessages
@@ -169,8 +173,9 @@ class AncsService : Service() {
         startForeground(SERVICE_NOTIFICATION_ID, buildServiceNotification(getString(R.string.status_starting)))
         diagnostics.serviceStarted(
             getSystemService(BatteryManager::class.java)
-                .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 1..100 }
-        )
+                .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 1..100 },
+            readStartMarks(this)
+        ) { since -> lastExit(this, since) }
 
         // Listen for Notification Source events
         scope.launch {
@@ -278,6 +283,7 @@ class AncsService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        recordStartReason(intent)
         when (intent?.action) {
             ACTION_START, null -> {
                 // Try to reconnect to bonded iPhone
@@ -334,6 +340,13 @@ class AncsService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    /** 只有第一個要求是啟動的原因，之後的只是操作。 */
+    private fun recordStartReason(intent: Intent?) {
+        if (isStartReasonKnown) return
+        isStartReasonKnown = true
+        diagnostics.startedBecause(startReason(intent, diagnostics.previousMarks, diagnostics.marks))
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

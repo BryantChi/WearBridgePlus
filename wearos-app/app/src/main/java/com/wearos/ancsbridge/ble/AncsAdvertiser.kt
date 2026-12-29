@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -71,8 +72,9 @@ class AncsAdvertiser(private val context: Context) {
     /**
      * Advertise until cancelled, emitting each device that connects to the watch.
      * [background] trades reconnect latency for battery while waiting for a bonded iPhone.
+     * [onStarted]：系統確認已經開始廣播。只供記錄。
      */
-    fun advertise(background: Boolean = false): Flow<BluetoothDevice> = callbackFlow {
+    fun advertise(background: Boolean = false, onStarted: () -> Unit = {}): Flow<BluetoothDevice> = callbackFlow {
         val advertiser = bluetoothManager.adapter?.bluetoothLeAdvertiser
         if (advertiser == null) {
             close(IllegalStateException("Bluetooth is not enabled"))
@@ -107,6 +109,7 @@ class AncsAdvertiser(private val context: Context) {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
                 Log.i(TAG, "Advertising started")
                 startTimeout.cancel()
+                if (isActive) onStarted() // 停止之後才送達的回覆不算
             }
 
             override fun onStartFailure(errorCode: Int) {

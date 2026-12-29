@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * [id] 寫在檔案裡，更新後還要讀得回來，所以不能更改，也不能重複使用。
  */
 enum class DiagnosticEvent(val id: Int? = null) {
+    /** 代碼是 [StartReason]。 */
     SERVICE_STARTED(1),
     CONNECTED(2),
     DISCONNECTED(3),
@@ -27,6 +28,14 @@ enum class DiagnosticEvent(val id: Int? = null) {
     UNLISTED_LINKED_IN(10),
     /** 無法廣播；代碼是系統的錯誤碼。 */
     ADVERTISE_FAILED(11),
+    /** 系統確認開始廣播，等 iPhone 連進來。 */
+    ADVERTISING(12),
+    /** 同一段等待中，停掉再重新廣播也成功了（每分鐘一次）。 */
+    ADVERTISING_AGAIN(13),
+    /** 主動連線的次數用完，之後只靠廣播等 iPhone。 */
+    STOPPED_REACHING_OUT(14),
+    /** App 的程序上次怎麼結束的；代碼是 ApplicationExitInfo 的 REASON_*。 */
+    PROCESS_ENDED(15),
     NOTIFICATION_SHOWN,
     NOTIFICATION_FILTERED,
     NOTIFICATION_BACKLOG_SKIPPED,
@@ -45,7 +54,9 @@ data class DiagnosticsState(
     val batteryAtStart: Int? = null
 ) {
     fun count(event: DiagnosticEvent): Int = counts[event] ?: 0
-    val connectionLog: List<DiagnosticEntry> get() = log
+    /** 只看連線與嘗試連線，不含等待中的廣播。 */
+    val connectionLog: List<DiagnosticEntry>
+        get() = log.filter { it.event != DiagnosticEvent.ADVERTISING && it.event != DiagnosticEvent.ADVERTISING_AGAIN }
 }
 
 /** 只在主執行緒使用。[store] 為 null 時只留在記憶體。 */
@@ -56,17 +67,38 @@ class Diagnostics(
 ) {
 
     private val saved = store?.load() ?: SavedLog()
-    private var marks: StartMarks? = null
+    private var isNewProcess = true
+
+    /** 這次與上次啟動服務時的記號，用來分辨是開機還是更新。 */
+    var marks: StartMarks? = null
+        private set
+    var previousMarks: StartMarks? = saved.marks
+        private set
     private var savedAt = 0L
 
     private val _state = MutableStateFlow(DiagnosticsState(log = saved.log.take(capacity)))
     val state: StateFlow<DiagnosticsState> = _state.asStateFlow()
 
-    fun serviceStarted(batteryPercent: Int?, marks: StartMarks? = null) {
+    /** [endedSince]：指定的時間之後，程序是怎麼結束的。只在新的程序裡查一次。 */
+    fun serviceStarted(batteryPercent: Int?, marks: StartMarks? = null, endedSince: (Long) -> DiagnosticEntry? = { null }) {
+        previousMarks = this.marks ?: previousMarks
         this.marks = marks
         val at = clock()
-        _state.value = DiagnosticsState(log = _state.value.log, startedAt = at, batteryAtStart = batteryPercent)
+        val log = _state.value.log
+        val lastStart = log.firstOrNull { it.event == DiagnosticEvent.SERVICE_STARTED } ?: log.lastOrNull()
+        val ended = if (isNewProcess) lastStart?.let { endedSince(it.time) } else null
+        isNewProcess = false
+        _state.value = DiagnosticsState(log = listOfNotNull(ended) + log, startedAt = at, batteryAtStart = batteryPercent)
         record(DiagnosticEvent.SERVICE_STARTED, null, at)
+    }
+
+    /** 服務收到第一個要求時才知道原因，那時「服務啟動」已經列出來了。 */
+    fun startedBecause(reason: StartReason) {
+        val state = _state.value
+        val start = state.log.indexOfFirst { it.event == DiagnosticEvent.SERVICE_STARTED }
+        if (start < 0) return
+        _state.value = state.copy(log = state.log.mapIndexed { i, entry -> if (i == start) entry.copy(code = reason.code) else entry })
+        save(clock())
     }
 
     fun record(event: DiagnosticEvent, code: Int? = null) = record(event, code, clock())

@@ -1,10 +1,13 @@
 package com.wearos.ancsbridge.diagnostics
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.ADVERTISE_FAILED
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.CONNECTED
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.CONNECT_FAILED
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.DISCONNECTED
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.NOTIFICATION_SHOWN
+import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.PROCESS_ENDED
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.REACHED_OUT
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent.SERVICE_STARTED
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,7 +25,10 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowActivityManager.ApplicationExitInfoBuilder
 import java.io.File
 import java.io.IOException
 
@@ -35,6 +41,7 @@ class SavedLogTest {
     @get:Rule
     val folder = TemporaryFolder()
 
+    private val app = RuntimeEnvironment.getApplication()
     private lateinit var file: File
     private val background = TestScope(StandardTestDispatcher())
     private var now = Moment(1_800_000_000_000, 5_000_000, 4_000_000)
@@ -269,6 +276,86 @@ class SavedLogTest {
         later(10_000)
         assertTrue("$writes writes", writes <= 7)
         assertEquals(DISCONNECTED, open().events().first())
+    }
+
+    private fun exit(reason: Int, time: Long) = shadowOf(app.getSystemService(ActivityManager::class.java)).addApplicationExitInfo(
+        ApplicationExitInfoBuilder.newBuilder().setReason(reason).setTimestamp(time).setDescription("不能留下的文字").build()
+    )
+
+    private fun Diagnostics.start() = serviceStarted(null) { since -> lastExit(app, since) }
+
+    /** 服務被系統結束過（原因 6）：要看得到什麼時候、是哪一種，只有代碼。 */
+    @Test
+    fun `how the service was ended is listed`() {
+        exit(ApplicationExitInfo.REASON_CRASH, now.time - 1_000) // 更早以前的事
+        open().start()
+        later(60_000)
+        val endedAt = now.time
+        exit(ApplicationExitInfo.REASON_LOW_MEMORY, endedAt)
+        later(60_000)
+        exit(ApplicationExitInfo.REASON_USER_REQUESTED, now.time) // 之後只為了別的工作啟動過，那時沒有服務
+        later(60_000)
+        val next = open()
+        next.start()
+        assertEquals(listOf(SERVICE_STARTED, PROCESS_ENDED, SERVICE_STARTED), next.events())
+        val ended = next.state.value.log[1]
+        assertEquals(ApplicationExitInfo.REASON_LOW_MEMORY, ended.code)
+        assertEquals(endedAt, ended.time)
+        assertNull("nothing is known about sleep", next.state.value.log.sleptBefore(1))
+    }
+
+    @Test
+    fun `an ended process is listed once`() {
+        open().start()
+        later(10_000)
+        exit(ApplicationExitInfo.REASON_LOW_MEMORY, now.time)
+        val next = open()
+        next.start()
+        next.start() // 同一個程序裡，服務停止後再啟動
+        assertEquals(1, next.events().count { it == PROCESS_ENDED })
+    }
+
+    /** 重新開機後兩種時鐘都歸零，跨開機相減會得到沒有意義的數字。 */
+    @Test
+    fun `sleep is not computed across starts`() {
+        open().apply {
+            serviceStarted(null)
+            record(DISCONNECTED)
+        }
+        later(10_000)
+        now = Moment(now.time + 60_000, 30_000, 20_000)
+        val next = open()
+        next.serviceStarted(null)
+        now = Moment(now.time + 60_000, 90_000, 25_000)
+        next.record(DISCONNECTED)
+        val log = next.state.value.log
+        assertEquals(listOf(55_000L, null, 0L, null), log.indices.map { log.sleptBefore(it) })
+    }
+
+    /** 合併之後只剩最後一次的時間，期間睡了多久仍然要算進去。 */
+    @Test
+    fun `merged repeats keep the sleep in between`() {
+        val diagnostics = open()
+        diagnostics.serviceStarted(null)
+        repeat(10) {
+            now = Moment(now.time + 60_000, now.elapsed + 60_000, now.uptime + 20_000)
+            diagnostics.record(ADVERTISE_FAILED)
+        }
+        assertEquals(400_000L, diagnostics.state.value.log.sleptBefore(0))
+    }
+
+    /** 使用者改了時間，間隔就不能照顯示的時間算。 */
+    @Test
+    fun `a changed clock is noticed`() {
+        val diagnostics = open()
+        diagnostics.serviceStarted(null)
+        later(60_000)
+        diagnostics.record(CONNECTED)
+        later(60_000)
+        now = now.copy(time = now.time - 3_600_000)
+        diagnostics.record(DISCONNECTED)
+        val log = diagnostics.state.value.log
+        assertEquals(listOf(true, false, false), log.indices.map { log.clockChangedBefore(it) })
     }
 
     /** 檔案裡只能有數字，任何文字都混不進去。 */

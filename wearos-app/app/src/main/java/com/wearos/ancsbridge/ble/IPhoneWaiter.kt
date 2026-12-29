@@ -69,6 +69,9 @@ class IPhoneWaiter(
     private var claimsLeft = MAX_CLAIMS
     private var nextClaimAt = 0L
 
+    /** 次數用完已經記過了。次數沒有歸零以前，每次斷線都會再走到用完，不必重複記。 */
+    private var isRunOutRecorded = false
+
     private val now get() = SystemClock.elapsedRealtime()
 
     /** 開始等待。已經在等、已經連上，或使用者選擇中斷時不做任何事。 */
@@ -100,6 +103,7 @@ class IPhoneWaiter(
         claimPause = FIRST_CLAIM_PAUSE_MS
         nextClaimAt = 0
         askedUntil = 0
+        isRunOutRecorded = false
     }
 
     /** 使用者按了「重新連線」。背景嘗試的次數不歸零，否則一直按就會讓藍牙卡住。 */
@@ -131,6 +135,11 @@ class IPhoneWaiter(
                 // 其他手錶在休息期間交給藍牙晶片等 iPhone 出現，幾乎不耗電。小米 Watch 5 沒有這個功能
                 if (!isXiaomiWatch5 && !connectionManager.isBusy) connectionManager.reachOut(quietly = true, autoConnect = true)
             }
+            // 最後一次正在接通時還不知道結果；真的失敗的話，會重新開始等待並再走到這裡
+            if (!isRunOutRecorded && !connectionManager.isBusy) {
+                isRunOutRecorded = true
+                record(DiagnosticEvent.STOPPED_REACHING_OUT, null)
+            }
         } finally {
             connectionManager.stopTryingQuietly()
         }
@@ -139,14 +148,24 @@ class IPhoneWaiter(
     /** 廣播到 iPhone 連進來為止。等待期間配對可能被移除，每一輪都要再確認。 */
     @Suppress("TooGenericExceptionCaught") // 沒有權限、藍牙關閉等都會丟出不同的例外，都不該讓服務閃退
     private suspend fun advertise() {
+        // 只供記錄：接手連入的裝置或失敗之後，廣播停了一段時間，要另外列一筆，才看得出停了多久
+        var event = DiagnosticEvent.ADVERTISING
+        val onStarted = {
+            record(event, null)
+            event = DiagnosticEvent.ADVERTISING_AGAIN
+        }
         while (connectionManager.expectsIPhone) {
             try {
-                val device = withTimeoutOrNull(ADVERTISE_REFRESH_MS) { advertiser.advertise(background = true).first() }
-                if (device != null) takeOver(device)
+                val device = withTimeoutOrNull(ADVERTISE_REFRESH_MS) { advertiser.advertise(background = true, onStarted).first() }
+                if (device != null) {
+                    event = DiagnosticEvent.ADVERTISING
+                    takeOver(device)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Advertising unavailable: ${e.message}")
+                event = DiagnosticEvent.ADVERTISING
                 record(DiagnosticEvent.ADVERTISE_FAILED, (e as? AdvertisingFailedException)?.errorCode)
                 delay(ADVERTISE_RETRY_MS)
             }

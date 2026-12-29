@@ -130,6 +130,7 @@ class FakeIPhone(private val app: Application) {
         gattServers.clear()
         lastAdvertised = null
         advertiserAnswers = true
+        unanswered = null
         listOf(
             paired, overLe, overClassic, listed, listedAsRandom, classic, returning, unmarkedReturning, stranger, strangerAsRandom
         ).forEach(::prepare)
@@ -579,7 +580,10 @@ class RecordingAdvertiser : ShadowBluetoothLeAdvertiser() {
     @Implementation
     fun startAdvertising(settings: AdvertiseSettings, data: AdvertiseData, scanResponse: AdvertiseData?, callback: AdvertiseCallback) {
         lastAdvertised = data
-        if (!advertiserAnswers) return
+        if (!advertiserAnswers) {
+            unanswered = callback
+            return
+        }
         Shadow.directlyOn<Unit, BluetoothLeAdvertiser>(
             real, BluetoothLeAdvertiser::class.java, "startAdvertising",
             ClassParameter.from(AdvertiseSettings::class.java, settings),
@@ -592,6 +596,9 @@ class RecordingAdvertiser : ShadowBluetoothLeAdvertiser() {
 
 private var lastAdvertised: AdvertiseData? = null
 internal var advertiserAnswers = true
+
+/** 還沒回覆的廣播要求。 */
+internal var unanswered: AdvertiseCallback? = null
 
 /** 記下 App 開過的 GattServer，才能檢查有沒有忘記關。 */
 @Implements(BluetoothManager::class)
