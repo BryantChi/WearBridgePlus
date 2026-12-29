@@ -151,6 +151,18 @@ class OpenAppTest {
         }
     }
 
+    /** 同上，但 App 是由「有新版本」打開的：重建的畫面仍會拿到同一個 Intent，所以要另外判斷。 */
+    @Test
+    fun `a screen opened by the new version does not return to the update page when recreated`() {
+        ActivityScenario.launch<MainActivity>(newVersion().tap).use { scenario ->
+            assertOnUpdatePage()
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            assertOnHomePage()
+            scenario.recreate()
+            assertOnHomePage()
+        }
+    }
+
     /** 這些通知的 Intent 只差在附加資料，系統比對時不看，編號相同就會互相蓋掉。 */
     @Test
     fun `tapping a message does not show the update page`() {
