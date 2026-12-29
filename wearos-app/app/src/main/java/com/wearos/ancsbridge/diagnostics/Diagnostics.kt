@@ -54,9 +54,6 @@ data class DiagnosticsState(
     val batteryAtStart: Int? = null
 ) {
     fun count(event: DiagnosticEvent): Int = counts[event] ?: 0
-    /** 只看連線與嘗試連線，不含等待中的廣播。 */
-    val connectionLog: List<DiagnosticEntry>
-        get() = log.filter { it.event != DiagnosticEvent.ADVERTISING && it.event != DiagnosticEvent.ADVERTISING_AGAIN }
 }
 
 /** 只在主執行緒使用。[store] 為 null 時只留在記憶體。 */
