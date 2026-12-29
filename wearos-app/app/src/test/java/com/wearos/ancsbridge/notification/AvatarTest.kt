@@ -37,16 +37,9 @@ class AvatarTest {
         return bitmap
     }
 
-    private fun person(name: String) = draw(Avatar.ofPerson(name)!!)
     private fun app(id: String, name: String? = null): Bitmap {
         val icon = AppIconMapper.getIcon(context, id, AncsConstants.CATEGORY_OTHER, name)
         return draw(Avatar.ofApp(context, icon, AppIconMapper.getColor(id), AppIconMapper.getLogo(id)))
-    }
-
-    private fun message(sender: String?, id: String): Bitmap {
-        val icon = AppIconMapper.getIcon(context, id, AncsConstants.CATEGORY_SOCIAL, null)
-        val app = Avatar.ofApp(context, icon, AppIconMapper.getColor(id), AppIconMapper.getLogo(id))
-        return draw(Avatar.of(sender, context, app))
     }
 
     /** 紅、黃、綠、青、藍、紫分成六段；灰白黑為 -1。 */
@@ -61,24 +54,12 @@ class AvatarTest {
 
     @Test
     fun `an avatar is a filled circle with something readable in it`() {
-        for (bitmap in listOf(person("小明"), person("Amy"), app("jp.naver.line"), app("com.toyopagroup.picaboo"))) {
+        for (bitmap in listOf(app("com.example.unknown", "貓咪日記"), app("jp.naver.line"), app("com.toyopagroup.picaboo"))) {
             assertEquals("四角透明", 0, Color.alpha(bitmap.getPixel(0, 0)))
             assertEquals(255, Color.alpha(bitmap.background))
             // 品牌自己就用白字配這些顏色（LINE 綠底白字的對比約 2.4），所以只要求 2；黃底配白字只有 1.1
             assertTrue("看得清楚", bitmap.colors().any { ColorUtils.calculateContrast(it, bitmap.background) >= 2.0 })
         }
-    }
-
-    @Test
-    fun `the same person always looks the same`() {
-        assertTrue(person("小明").sameAs(person("小明")))
-    }
-
-    /** 同姓的人第一個字相同，要靠顏色分辨。 */
-    @Test
-    fun `people whose names start alike get different colors`() {
-        val colors = listOf("陳小明", "陳美玲", "陳大文", "陳志豪", "陳怡君", "陳俊傑").map { person(it).background }.toSet()
-        assertTrue("只有 ${colors.size} 種顏色", colors.size >= 3)
     }
 
     @Test
@@ -96,25 +77,11 @@ class AvatarTest {
         }
     }
 
-    /** 小圖示由系統上色，不保證是彩色；寄件人頭像要自己帶著 App 的彩色圖示。 */
+    /** 畫不出字時要回報沒有，才會改用鈴鐺，而不是一張空白的圖。 */
     @Test
-    fun `the avatar of a sender carries the icon of the app`() {
-        val fromLine = message("小明", "jp.naver.line")
-        assertEquals("底色仍是寄件人的顏色", person("小明").background, fromLine.background)
-        assertEquals(AppIconMapper.getColor("jp.naver.line"), fromLine.getPixel(76, 94))
-        assertEquals(AppIconMapper.getColor("com.facebook.Messenger"), message("小明", "com.facebook.Messenger").getPixel(76, 94))
-    }
-
-    @Test
-    fun `without a sender the avatar is the icon of the app`() {
-        assertTrue(message(null, "jp.naver.line").sameAs(app("jp.naver.line")))
-        assertTrue("只有 emoji 的名字", message("🐱", "jp.naver.line").sameAs(app("jp.naver.line")))
-    }
-
-    @Test
-    fun `a name without any letter has no avatar of its own`() {
-        assertNull(Avatar.ofPerson("🐱🐱"))
-        assertNull(Avatar.ofPerson(""))
+    fun `a name without any letter has no letter icon`() {
+        assertNull(Avatar.letterIcon("🐱🐱"))
+        assertNull(Avatar.letterIcon(""))
     }
 
     /**
@@ -133,7 +100,7 @@ class AvatarTest {
                 context, AppIconMapper.getIcon(context, id, AncsConstants.CATEGORY_OTHER, null), AppIconMapper.getColor(id),
                 AppIconMapper.getLogo(id)
             )
-            maxOf(size(avatar), size(Avatar.of("龘", context, avatar)))
+            size(avatar)
         }
         assertTrue("最大的有 $largest 位元組", largest in 500..16 * 1024)
     }
@@ -141,17 +108,12 @@ class AvatarTest {
     /** 存到 build/reports/screens 供人工檢查。 */
     @Test
     fun `avatars are saved for review`() {
-        val people = listOf("小明", "陳美玲", "Amy", "山田太郎", "김민수", "7號").map { person(it) }
         val apps = listOf(
             "jp.naver.line", "com.facebook.Messenger", "com.burbn.instagram", "com.atebits.Tweetie2", "com.toyopagroup.picaboo",
             "com.google.Gmail", "com.tinyspeck.chatlyio", "tw.com.tcbbank.mobilebank", "com.apple.weather", "us.zoom.videomeetings"
         ).map { app(it) } + app("com.example.unknown", "貓咪日記")
         val logos = APP_ICONS.filter { it.logo != null }.map { app(it.ids.trim().split(Regex("\\s+")).first()) }
-        val messages = listOf(
-            "jp.naver.line" to "小明", "com.facebook.Messenger" to "陳美玲", "com.google.Gmail" to "Amy",
-            "com.tinyspeck.chatlyio" to "山田太郎", "com.burbn.instagram" to "김민수", "com.apple.MobileSMS" to "7號"
-        ).map { (id, name) -> message(name, id) }
-        val all = messages + people + apps + logos
+        val all = apps + logos
         val sheet = Bitmap.createBitmap(12 * 112, (all.size + 11) / 12 * 112, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(sheet).apply { drawColor(Color.BLACK) }
         all.forEachIndexed { i, bitmap -> canvas.drawBitmap(bitmap, i % 12 * 112f + 8, i / 12 * 112f + 8, null) }

@@ -639,8 +639,7 @@ class AncsService : Service() {
         )
         val icon = AppIconMapper.getIcon(this, notification.appIdentifier, notification.categoryId, appName)
         val color = AppIconMapper.getColor(notification.appIdentifier)
-        val appAvatar = Avatar.ofApp(this, icon, color, AppIconMapper.getLogo(notification.appIdentifier))
-        val avatar = Avatar.of(plan.sender, this, appAvatar)
+        val avatar = Avatar.ofApp(this, icon, color, AppIconMapper.getLogo(notification.appIdentifier))
 
         val contentIntent = PendingIntent.getActivity(
             this, 0,

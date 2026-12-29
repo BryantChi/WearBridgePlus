@@ -23,7 +23,7 @@ class NotificationPlanTest {
     @Test
     fun `a normal message shows sender, text and app`() {
         assertEquals(
-            NotificationPlan(AncsApplication.CHANNEL_SOCIAL, "小美", "晚上吃飯嗎？", group = null, sender = "小美"),
+            NotificationPlan(AncsApplication.CHANNEL_SOCIAL, "小美", "晚上吃飯嗎？", group = null),
             plan(notification())
         )
     }
@@ -79,7 +79,6 @@ class NotificationPlanTest {
         )
         assertEquals(null, call.group)
         assertEquals("手機\n未接來電", call.text)
-        assertEquals("小美", call.sender)
     }
 
     @Test
@@ -166,14 +165,5 @@ class NotificationPlanTest {
         assertEquals("•••••• bank.example/…", byLink.text)
         val inLink = plan(notification(message = "驗證碼連結 https://bank.example/login?code=482913&from=sms&x=1"))
         assertEquals("驗證碼連結 bank.example/…", inLink.text)
-    }
-
-    @Test
-    fun `only messages from people have a sender`() {
-        assertEquals("小美", plan(notification()).sender)
-        assertEquals("小美", plan(notification(app = "com.tinyspeck.chatlyio", category = AncsConstants.CATEGORY_BUSINESS_FINANCE)).sender)
-        assertEquals(null, plan(notification(app = "com.example.bank", title = "刷卡通知", category = AncsConstants.CATEGORY_OTHER)).sender)
-        assertEquals(null, plan(notification(title = "")).sender)
-        assertEquals(null, plan(notification(), NotificationSettings(privacy = ContentPrivacy.HIDE_CONTENT)).sender)
     }
 }

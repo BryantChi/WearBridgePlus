@@ -2,15 +2,20 @@ package com.wearos.ancsbridge.ancs
 
 import android.Manifest
 import android.app.Notification
+import android.app.Person
 import android.content.Intent
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Icon
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import com.wearos.ancsbridge.AncsApplication
+import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ble.AncsConstants
+import com.wearos.ancsbridge.notification.Avatar
 import com.wearos.ancsbridge.notification.ContentPrivacy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -64,14 +69,79 @@ class MessageAppearanceTest {
     private val Notification.avatar get() = sender?.icon
 
     @Test
-    fun `a message is shown in the color of its app with an avatar of its sender`() {
+    fun `a message is shown in the color of its app`() {
         connect()
         iPhone.notify(uid = 1)
         iPhone.answer(1, LINE, "小明", "小明：晚上吃什麼？")
         iPhone.answerAppName(LINE, "LINE")
         assertEquals("晚上吃什麼？", shown(1)?.text)
         assertEquals(AppIconMapper.getColor(LINE), shown(1)?.color)
-        assertNotNull("頭像", shown(1)?.avatar)
+    }
+
+    private fun picture(icon: Icon) = (icon.loadDrawable(app) as BitmapDrawable).bitmap
+
+    /**
+     * 跳出來與通知清單用的是小圖示（App 圖示），點進去用的是頭像。
+     * 頭像若畫成寄件人的名字，同一則訊息前後看起來就像不同的通知。
+     */
+    @Test
+    fun `an opened message shows the same app icon as the list whoever sent it`() {
+        connect()
+        for ((uid, name) in listOf(1 to "小明", 2 to "陳美玲")) {
+            iPhone.notify(uid)
+            iPhone.answer(uid, LINE, name, "晚上吃什麼？")
+            if (uid == 1) iPhone.answerAppName(LINE, "LINE")
+        }
+        val icon = AppIconMapper.getIcon(app, LINE, AncsConstants.CATEGORY_SOCIAL, "LINE")
+        val expected = picture(Avatar.ofApp(app, icon, AppIconMapper.getColor(LINE), AppIconMapper.getLogo(LINE)).toIcon(app))
+        for (uid in 1..2) {
+            assertTrue("頭像", picture(shown(uid)!!.avatar!!.toIcon(app)).sameAs(expected))
+            assertTrue("大圖示", picture(shown(uid)!!.getLargeIcon()).sameAs(expected))
+        }
+    }
+
+    /**
+     * 使用者選了隱藏內容，手錶被別人看到時也不能認出是誰傳來的。
+     * 通知有很多欄位會帶到寄件人，漏掉任何一個都算洩漏，所以整則展開來找。
+     */
+    @Test
+    fun `hidden content leaks the sender in no field`() {
+        connect()
+        iPhone.notify(uid = 1)
+        iPhone.answer(1, LINE, "王小明", "晚上吃什麼？", subtitle = "大學同學")
+        iPhone.answerAppName(LINE, "LINE")
+        assertTrue("沒有隱藏時找得到，才證明找得對", dump(shown(1)!!).contains("王小明"))
+
+        app.notificationSettings.update { it.copy(privacy = ContentPrivacy.HIDE_CONTENT) }
+        val categories = listOf(
+            AncsConstants.CATEGORY_SOCIAL, AncsConstants.CATEGORY_EMAIL,
+            AncsConstants.CATEGORY_MISSED_CALL, AncsConstants.CATEGORY_ACTIVE_CALL
+        )
+        categories.forEachIndexed { index, category ->
+            iPhone.notify(uid = index + 2, category = category)
+            iPhone.answer(index + 2, LINE, "王小明", "晚上吃什麼？", subtitle = "大學同學")
+        }
+        val hidden = app.messages.drop(1).map(::dump)
+        assertEquals(categories.size, hidden.size)
+        for (secret in listOf("王小明", "晚上吃什麼", "大學同學")) {
+            hidden.forEach { assertFalse(it, it.contains(secret)) }
+        }
+        assertEquals(app.getString(R.string.new_notification), shown(2)?.text)
+        assertTrue("頭像", picture(shown(2)!!.avatar!!.toIcon(app)).sameAs(picture(shown(1)!!.avatar!!.toIcon(app))))
+    }
+
+    private fun dump(notification: Notification): String = with(notification) {
+        listOf(tickerText, group, sortKey, category, shortcutId, dump(extras)).joinToString() +
+            actions.orEmpty().joinToString { "${it.title} ${dump(it.extras)}" }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun dump(value: Any?): String = when (value) {
+        is Bundle -> value.keySet().joinToString { "$it=${dump(value.get(it))}" }
+        is Array<*> -> value.joinToString { dump(it) }
+        is List<*> -> value.joinToString { dump(it) }
+        is Person -> "${value.name} ${value.key} ${value.uri}"
+        else -> value.toString()
     }
 
     /** 手錶用「我」是誰來決定泡泡的方向：和寄件人相同時，收到的訊息會排在右邊，像是自己傳的，也看不到是誰傳來。 */
@@ -139,19 +209,5 @@ class MessageAppearanceTest {
         val icons = listOf(1, 2).flatMap { listOf(shown(it)!!.smallIcon, shown(it)!!.getLargeIcon(), shown(it)!!.avatar!!.toIcon(app)) }
         assertEquals(6, icons.size)
         assertTrue(icons.none { it.type == Icon.TYPE_BITMAP || it.type == Icon.TYPE_ADAPTIVE_BITMAP })
-    }
-
-    /** 頭像上的字也是內容：選擇只顯示 App 名稱時，不能從頭像看出是誰傳來的。 */
-    @Test
-    fun `the avatar does not reveal the sender when the content is hidden`() {
-        app.notificationSettings.update { it.copy(privacy = ContentPrivacy.HIDE_CONTENT) }
-        connect()
-        for ((uid, name) in listOf(1 to "小明", 2 to "陳美玲")) {
-            iPhone.notify(uid)
-            iPhone.answer(uid, LINE, name, "晚上吃什麼？")
-            if (uid == 1) iPhone.answerAppName(LINE, "LINE")
-        }
-        val (first, second) = listOf(1, 2).map { (shown(it)!!.avatar!!.toIcon(app).loadDrawable(app) as BitmapDrawable).bitmap }
-        assertTrue("兩個人的頭像要一樣", first.sameAs(second))
     }
 }

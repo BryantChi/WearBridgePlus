@@ -2,7 +2,6 @@ package com.wearos.ancsbridge.notification
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -18,19 +17,17 @@ import java.io.ByteArrayOutputStream
 private const val LEAST_CONTRAST = 1.6
 
 /**
- * 訊息旁的圓形頭像。iPhone 不會傳送照片，所以用名字的第一個字加上顏色代替。
+ * 通知裡的彩色圖。一律是 App 的圖示，和清單上由系統上色的小圖示一致；
+ * 1.0.5～1.0.10 用過寄件人的第一個字，同一則訊息點進去就換了樣子，使用者覺得很亂。
  *
  * 顏色直接畫在圖片裡：各廠牌的手錶不一定會套用通知設定的顏色。
  */
 object Avatar {
 
     private const val SIZE = 96
-    private const val LETTER_IN_CIRCLE = 0.5f
-    private const val LETTER_ALONE = 0.75f
+    private const val LETTER_SIZE = 0.75f
     private const val ICON_MARGIN = SIZE / 10
     private const val LOGO_MARGIN = SIZE / 6
-    private const val BADGE = 40
-    private const val BADGE_GAP = 3f
 
     // 都深到足以襯托白字
     private val palette = intArrayOf(
@@ -42,28 +39,6 @@ object Avatar {
     @ColorInt
     fun colorFor(text: String): Int = palette[Math.floorMod(text.hashCode(), palette.size)]
 
-    /**
-     * 有寄件人時用他的名字，右下角加上 App 的圖示 [app]；否則就是 App 的圖示。
-     * 通知本身的小圖示由系統上色，不一定是彩色，所以頭像要自己帶著。
-     */
-    fun of(sender: String?, context: Context, app: IconCompat): IconCompat {
-        val person = sender?.let(::ofPerson) ?: return app
-        return image {
-            drawIcon(person, context, inset(0))
-            // 挖掉一圈，兩個圓的顏色相近時才分得開
-            val center = SIZE - BADGE / 2f
-            drawCircle(center, center, BADGE / 2f + BADGE_GAP, Paint(Paint.ANTI_ALIAS_FLAG).apply { blendMode = BlendMode.CLEAR })
-            drawIcon(app, context, Rect(SIZE - BADGE, SIZE - BADGE, SIZE, SIZE))
-        }
-    }
-
-    /** 名字裡沒有文字（例如只有 emoji）時為 null。 */
-    fun ofPerson(name: String): IconCompat? {
-        val letter = firstLetter(name) ?: return null
-        val color = colorFor(name)
-        return circle(color) { drawLetter(letter, inkOn(color), SIZE * LETTER_IN_CIRCLE) }
-    }
-
     /** 有多色標誌 [logo] 時放在白底上，和 iPhone 的圖示相近；否則用 App 的顏色襯底、圖示畫成白色。 */
     fun ofApp(context: Context, icon: IconCompat, @ColorInt color: Int, @DrawableRes logo: Int?): IconCompat =
         if (logo != null) {
@@ -74,7 +49,7 @@ object Avatar {
 
     /** 沒有圖示的 App 用的小圖示。系統只看小圖示的透明度，再自行上色，所以畫白字、透明底。 */
     fun letterIcon(name: String): IconCompat? =
-        firstLetter(name)?.let { letter -> image { drawLetter(letter, Color.WHITE, SIZE * LETTER_ALONE) } }
+        firstLetter(name)?.let { letter -> image { drawLetter(letter, Color.WHITE, LETTER_SIZE * SIZE) } }
 
     /**
      * 存成 PNG，不能直接給點陣圖。手錶休眠時，系統會把通知轉交給低功耗晶片，由它震動並列出；

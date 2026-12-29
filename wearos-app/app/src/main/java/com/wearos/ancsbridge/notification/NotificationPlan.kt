@@ -10,18 +10,11 @@ data class NotificationPlan(
     val title: String,
     val text: String,
     /** 群組名稱；一對一的訊息為 null */
-    val group: String? = null,
-    /** 傳訊息的人；不是由人傳來的通知（例如刷卡通知）為 null。 */
-    val sender: String? = null
+    val group: String? = null
 )
 
 // 鬧鐘、提醒事項和行事曆不論 iPhone 歸在哪一類，都放進行程頻道
 private val SCHEDULE_APPS = setOf("com.apple.mobiletimer", "com.apple.reminders", "com.apple.mobilecal")
-
-private val PERSONAL_CATEGORIES = setOf(
-    AncsConstants.CATEGORY_INCOMING_CALL, AncsConstants.CATEGORY_MISSED_CALL, AncsConstants.CATEGORY_VOICEMAIL,
-    AncsConstants.CATEGORY_SOCIAL, AncsConstants.CATEGORY_EMAIL, AncsConstants.CATEGORY_ACTIVE_CALL
-)
 
 // iPhone 把工作用的聊天 App 歸在「商業」，和銀行、股票同一類
 private val WORK_CHAT_APPS = setOf("com.tinyspeck.chatlyio", "com.microsoft.skype.teams", "com.google.Dynamite")
@@ -54,8 +47,7 @@ fun planNotification(
         title = title,
         // 不是群組名稱的話，放在標題會把寄件人擠掉，所以跟 iPhone 一樣當成內文的第一行
         text = if (extra == null || isGroup || text.startsWithPhrase(extra)) text else "$extra\n$text",
-        group = extra.takeIf { isGroup },
-        sender = title.takeIf { it != appLabel && isFromPerson(notification) }
+        group = extra.takeIf { isGroup }
     )
 }
 
@@ -72,6 +64,3 @@ private fun String.startsWithPhrase(phrase: String): Boolean =
 
 private fun isChat(notification: AncsNotification): Boolean =
     notification.categoryId == AncsConstants.CATEGORY_SOCIAL || notification.appIdentifier in WORK_CHAT_APPS
-
-private fun isFromPerson(notification: AncsNotification): Boolean =
-    notification.categoryId in PERSONAL_CATEGORIES || notification.appIdentifier in WORK_CHAT_APPS
