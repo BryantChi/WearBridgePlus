@@ -127,6 +127,7 @@ class AncsService : Service() {
     private var activeCallUid: Long = -1
     // ANCS uid of the "call in progress" notification, shown as an ongoing activity
     private var ongoingCallUid: Long = -1
+    private val callYield = CallYield()
 
     // 記下事件所屬的連線，斷線後排隊中的舊事件就不會再拿去查詢。
     private val eventQueue = ReadingQueue<QueuedEvent>()
@@ -151,10 +152,7 @@ class AncsService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        connectionManager = BleConnectionManager(this, diagnostics::record) {
-            // iOS 27 接聽後會換成「通話中」的另一則通知，要兩個都沒有才算結束
-            unfinishedEvents.isEmpty() && activeCallUid == -1L && ongoingCallUid == -1L
-        }
+        connectionManager = BleConnectionManager(this, diagnostics::record) { unfinishedEvents.isEmpty() && !callYield.isNeeded }
         scanner = BleScanner(this)
         advertiser = (application as AncsApplication).advertiser
         waiter = IPhoneWaiter(this, scope, connectionManager, advertiser, diagnostics::record)
@@ -232,6 +230,7 @@ class AncsService : Service() {
                     isSessionActive = true
                 } else if (isSessionActive) {
                     isSessionActive = false
+                    callYield.clear()
                     requester.onLinkLost()
                     diagnostics.record(DiagnosticEvent.DISCONNECTED)
                 }
@@ -455,6 +454,7 @@ class AncsService : Service() {
 
         when {
             event.isAdded || event.isModified -> {
+                callYield.onUpdated(event.notificationUid, event.categoryId)
                 // 既有的通知要讀到時間，才知道是不是斷線期間漏掉的。沒有上次可比，或是電話，就不必讀
                 val isCall = event.isIncomingCall || event.categoryId == AncsConstants.CATEGORY_ACTIVE_CALL
                 if (event.isPreExisting && (isCall || !missedMessages.isPossible)) {
@@ -512,6 +512,7 @@ class AncsService : Service() {
             }
             event.isRemoved -> {
                 dropUnfinished(event.notificationUid)
+                callYield.onEnded(event.notificationUid)
                 shownNotifications.cancel(event.notificationUid)
                 if (event.notificationUid == ongoingCallUid) {
                     Log.i(TAG, "Call in progress ended uid=${event.notificationUid}")
@@ -561,6 +562,7 @@ class AncsService : Service() {
                 if (activeCallUid != -1L) {
                     Log.i(TAG, "Companion: call ended on iPhone, dismissing overlay")
                     dropUnfinished(activeCallUid)
+                    callYield.onEnded(activeCallUid)
                     endActiveCall()
                 }
             }
@@ -811,6 +813,7 @@ class AncsService : Service() {
             return
         }
         activeCallUid = notification.uid
+        callYield.onShown(notification.uid, notification.categoryId)
         diagnostics.record(DiagnosticEvent.INCOMING_CALL)
 
         // 1. Report to Telecom framework — self-managed connection allows
@@ -983,6 +986,7 @@ class AncsService : Service() {
             .apply(applicationContext)
 
         ongoingCallUid = notification.uid
+        callYield.onShown(notification.uid, notification.categoryId)
         Log.i(TAG, "Showing call in progress as ongoing activity uid=${notification.uid}")
     }
 
