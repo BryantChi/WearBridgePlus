@@ -361,6 +361,13 @@ class HealthSyncStateTest {
         assertThrows(SQLiteException::class.java) { database.clear() }
     }
 
+    @Test
+    fun `marking another moment of the same minute changes nothing`() {
+        database.addBackgroundHeartRates(beat(MINUTE, 60.0), "Asia/Taipei")
+        database.markHeartRates(listOf(MINUTE + 5_000), SyncState.CONFIRMED)
+        assertEquals("never sent, so it must not count as confirmed", 1, database.pendingHeartRateCount())
+    }
+
     /**
      * SQL 出錯時，系統會把整句寫進 log，正式版也一樣。這段原生程式的 log 在測試裡攔不到，
      * 所以改看例外訊息，裡面是同一句 SQL。
