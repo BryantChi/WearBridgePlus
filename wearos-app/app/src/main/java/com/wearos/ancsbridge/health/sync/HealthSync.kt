@@ -140,7 +140,8 @@ class HealthSync(
     fun enable(): Boolean {
         if (clearing > 0) return false
         settings.enable()
-        if (connection == null) _status.value = idleStatus()
+        // 新的同步可能要等舊的寫入有結果，開關要馬上顯示已開啟；已經在同步時不能蓋掉狀態
+        if (_status.value == SyncStatus.Off) _status.value = idleStatus()
         sync(isRequested = true)
         return true
     }

@@ -134,4 +134,37 @@ class HealthSyncOverlapTest {
         assertEquals(1, new.hellos.size)
         assertEquals(3, watch.times(SyncState.CONFIRMED).size)
     }
+
+    /** 新的同步要等舊的寫入有結果才開始，但使用者要馬上看到開關已經開啟。 */
+    @Test
+    fun `turning sync on shows at once although the old write is not over`() = runTest {
+        val (watch, _) = writing()
+        watch.sync.disable()
+        assertEquals(SyncStatus.Off, watch.status)
+        watch.sync.enable()
+        assertEquals(SyncStatus.Waiting, watch.status)
+        wait(3_999)
+        assertEquals("the old write is not over yet", 1, Sending.now)
+        assertEquals(SyncStatus.Waiting, watch.status)
+        wait(30_000)
+        assertEquals(SyncStatus.Completed(rejected = 0), watch.status)
+        assertEquals(3, watch.times(SyncState.CONFIRMED).size)
+    }
+
+    @Test
+    fun `turning sync on again does not hide a running sync`() = runTest {
+        val (watch, link) = writing()
+        assertEquals(SyncStatus.Syncing(remaining = null), watch.status)
+        repeat(3) {
+            watch.sync.enable()
+            assertEquals(SyncStatus.Syncing(remaining = null), watch.status)
+            wait(100)
+        }
+        wait(5_000) // HELLO 已經有回覆，正在送心率
+        watch.sync.enable()
+        assertEquals(SyncStatus.Syncing(remaining = 3), watch.status)
+        wait(30_000)
+        assertEquals(SyncStatus.Completed(rejected = 0), watch.status)
+        assertEquals(1, link.hellos.size)
+    }
 }
