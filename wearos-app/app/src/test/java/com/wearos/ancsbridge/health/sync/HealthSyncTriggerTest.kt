@@ -11,7 +11,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
@@ -22,13 +21,13 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -42,6 +41,9 @@ import java.util.concurrent.Executors
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class HealthSyncTriggerTest {
+
+    @get:Rule
+    internal val sending = Sending
 
     private val context = RuntimeEnvironment.getApplication()
     private val database = HealthDatabase(context)
@@ -428,12 +430,6 @@ class HealthSyncTriggerTest {
         assertTrue(clearing!!.isCompleted)
         assertEquals(emptyMap<String, Any>(), storedSettings())
         assertEquals(SyncStatus.Off, watch.status)
-    }
-
-    /** 已經交給藍牙的寫入無法收回，取消後仍要等它有結果。 */
-    private suspend fun writeThatCannotBeCancelled() = withContext(NonCancellable) {
-        delay(5_000)
-        true
     }
 
     @Test

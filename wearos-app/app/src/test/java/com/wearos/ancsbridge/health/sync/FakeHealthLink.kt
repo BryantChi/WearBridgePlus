@@ -6,6 +6,7 @@ import com.wearos.ancsbridge.health.HeartRateSample
 import com.wearos.ancsbridge.health.SyncState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -14,8 +15,9 @@ import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import org.junit.Assert.assertFalse
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertTrue
+import org.junit.rules.ExternalResource
 import kotlin.coroutines.CoroutineContext
 
 internal const val MINUTE = 60_000L
@@ -28,6 +30,39 @@ internal fun writable(hello: SyncMessage) =
     HelloOk(hello.session, SyncResult.OK, version = 1, minVersion = 1, maxVersion = 1, listOf(SyncPermission.WRITABLE))
 
 internal fun stored(batch: SyncMessage) = Commit(batch.sequence, batch.session, SyncResult.OK)
+
+/**
+ * 同時進行中的 [HealthLink.send] 有幾則，所有通道合計：換成新的通道時，舊的那一則可能還在寫入。
+ * 當成 JUnit 的規則使用，每一項測試結束時都會確認從來沒有超過 1 則。
+ */
+internal object Sending : ExternalResource() {
+    var now = 0
+        private set
+    var most = 0
+        private set
+
+    override fun before() {
+        now = 0
+        most = 0
+    }
+
+    override fun after() = assertTrue("$most messages at the same time", most <= 1)
+
+    suspend fun <T> count(block: suspend () -> T): T {
+        most = maxOf(most, ++now)
+        try {
+            return block()
+        } finally {
+            now--
+        }
+    }
+}
+
+/** 已經交給藍牙的寫入無法收回，取消後仍要等它有結果。 */
+internal suspend fun writeThatCannotBeCancelled(millis: Long = 5_000) = withContext(NonCancellable) {
+    delay(millis)
+    true
+}
 
 /** 一次連線，加上另一端的 iPhone。預設一切正常：收到後 [replyDelay] 毫秒回覆。 */
 internal class FakeHealthLink(private val test: TestScope, override val maxMessageBytes: Int = 509) : HealthLink {
@@ -50,7 +85,6 @@ internal class FakeHealthLink(private val test: TestScope, override val maxMessa
     var afterWrite: suspend () -> Boolean = { true }
     var onSend: () -> Unit = {}
 
-    private var isSending = false
     private val replies = Channel<ByteArray>(Channel.UNLIMITED)
     override val incoming = replies.consumeAsFlow() // 收集第二次就會丟出例外
 
@@ -58,25 +92,22 @@ internal class FakeHealthLink(private val test: TestScope, override val maxMessa
     fun reply(message: SyncMessage) = reply(message.encode())
     fun end() = replies.close()
 
-    override suspend fun send(message: ByteArray): Boolean {
-        assertFalse("only one message at a time", isSending)
-        isSending = true
-        try {
-            onSend()
-            if (!waitForTurn()) return false
-            assertTrue("too long", message.size <= maxMessageBytes)
-            written += message
-            writtenAt += test.testScheduler.currentTime
-            answer((decodeSyncMessage(message) as DecodedSyncMessage.Message).message)?.let { reply ->
-                test.backgroundScope.launch {
-                    delay(replyDelay)
-                    reply(reply)
-                }
+    override suspend fun send(message: ByteArray): Boolean = Sending.count {
+        onSend()
+        waitForTurn() && write(message)
+    }
+
+    private suspend fun write(message: ByteArray): Boolean {
+        assertTrue("too long", message.size <= maxMessageBytes)
+        written += message
+        writtenAt += test.testScheduler.currentTime
+        answer((decodeSyncMessage(message) as DecodedSyncMessage.Message).message)?.let { reply ->
+            test.backgroundScope.launch {
+                delay(replyDelay)
+                reply(reply)
             }
-            return afterWrite()
-        } finally {
-            isSending = false
         }
+        return afterWrite()
     }
 }
 
@@ -90,7 +121,15 @@ internal class FakeWatch(private val test: TestScope, context: Context, val data
     var onIoTask: () -> Unit = {}
     private val main = StandardTestDispatcher(test.testScheduler)
     private val io = object : CoroutineDispatcher() {
-        override fun dispatch(context: CoroutineContext, block: Runnable) = main.dispatch(context) {
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            if (ioBusy == 0L) return main.dispatch(context) { run(block) }
+            test.backgroundScope.launch(main) {
+                delay(ioBusy)
+                run(block)
+            }
+        }
+
+        private fun run(block: Runnable) {
             isOnIo = true
             try {
                 onIoTask()
@@ -100,6 +139,9 @@ internal class FakeWatch(private val test: TestScope, context: Context, val data
             }
         }
     }
+
+    /** 背景執行緒正忙，每件工作要等多久才輪到。 */
+    var ioBusy = 0L
 
     val link = MutableStateFlow<HealthLink?>(null)
     val settings = SyncSettings(context)

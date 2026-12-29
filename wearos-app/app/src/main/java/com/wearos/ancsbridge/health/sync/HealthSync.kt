@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -81,6 +83,12 @@ class HealthSync(
 
     private var connection: Connection? = null
     private var job: Job? = null
+
+    /**
+     * 每一次同步從頭到尾都要持有。取消後，已經交給藍牙的那一則仍要等到有結果才會放開，所以同時最多只有一則。
+     * 不能改成等前一個 [job]：還沒開始就被取消的工作會立刻算結束，更早的那一則卻可能還在寫入。
+     */
+    private val turn = Mutex()
     private var replies = Channel<SyncMessage>(Channel.UNLIMITED)
     private var lastStart: Long? = null
 
@@ -154,8 +162,7 @@ class HealthSync(
     /** 停止同步並忘記所有設定，包括開關與識別碼。返回後不會再送出資料，也不會再寫入設定。 */
     suspend fun clear() {
         disable() // 先關閉，等待期間才不會又開始新的一次
-        job?.join() // 已經開始寫入的那一則，要等藍牙有結果才算停止
-        withContext(io) { settings.clear() }
+        turn.withLock { withContext(io) { settings.clear() } }
         _status.value = idleStatus()
     }
 
@@ -163,12 +170,10 @@ class HealthSync(
     private fun sync(isRequested: Boolean) {
         val connection = connection ?: return
         if (!settings.isEnabled || job?.isActive == true) return
-        val previous = job
         val replies = Channel<SyncMessage>(Channel.UNLIMITED)
         this.replies = replies
         job = connection.scope.launch {
-            previous?.join() // 剛取消的可能還沒完全結束，一次只能送一則
-            SyncRun(connection.link, replies).run(isRequested)
+            turn.withLock { SyncRun(connection.link, replies).run(isRequested) }
         }
     }
 
