@@ -17,12 +17,13 @@ class PassiveDataService : PassiveListenerService() {
 
     override fun onNewDataPointsReceived(dataPoints: DataPointContainer) {
         val boot = bootInstant()
-        val totals = if (isOn(Recording.ACTIVITY)) dailyTotals(dataPoints, boot, ZoneId.systemDefault()) else emptyList()
+        val zone = ZoneId.systemDefault()
+        val totals = if (isOn(Recording.ACTIVITY)) dailyTotals(dataPoints, boot, zone) else emptyList()
         val beats = if (isOn(Recording.HEART_RATE)) heartRateSamples(dataPoints, boot) else emptyList()
         if (totals.isEmpty() && beats.isEmpty()) return
         app.onHealthThread {
             if (totals.isNotEmpty()) app.healthDatabase.saveDaily(totals)
-            if (beats.isNotEmpty()) app.healthDatabase.addBackgroundHeartRates(beats)
+            if (beats.isNotEmpty()) app.healthDatabase.addBackgroundHeartRates(beats, zone.id)
         }
     }
 

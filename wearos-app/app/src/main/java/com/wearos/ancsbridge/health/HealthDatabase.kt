@@ -4,7 +4,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,9 +16,12 @@ import java.time.LocalDate
 /**
  * 自行量測的健康與運動資料。放在 App 專屬空間（其他 App 讀不到），也不進系統備份。
  * 只有幾張簡單的表，直接用系統內建的 SQLite，不為此加入 Room 與程式碼產生器。
+ *
+ * App 一啟動就會讀這裡，所以資料庫打不開或升級失敗時不能丟出例外，否則連 iPhone 通知都收不到：
+ * 讀取回傳空的，寫入略過，下一次讀寫再試。打開之後才發生的錯誤照常丟出。
  */
 @Suppress("TooManyFunctions") // 每種資料一組讀寫，拆成多個類別只會讓同一個檔案的交易分散
-class HealthDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null, 1) {
+class HealthDatabase(private val context: Context) : SQLiteOpenHelper(context, NAME, null, 2) {
 
     private val _changes = MutableStateFlow(0)
 
@@ -46,10 +51,23 @@ class HealthDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null, 1
         // ended_at 是 null 代表還在睡
         db.execSQL("CREATE TABLE sleep (started_at INTEGER PRIMARY KEY, ended_at INTEGER)")
         // 每分鐘一筆就足以看出趨勢，也避免手錶的儲存空間被塞滿
-        db.execSQL("CREATE TABLE background_heart_rate (minute INTEGER PRIMARY KEY, time INTEGER NOT NULL, bpm REAL NOT NULL)")
+        // zone 是收到資料時的時區，null 代表不知道；sync 見 SyncState
+        db.execSQL(
+            """CREATE TABLE background_heart_rate (minute INTEGER PRIMARY KEY, time INTEGER NOT NULL, bpm REAL NOT NULL,
+               zone TEXT, sync INTEGER NOT NULL DEFAULT 0)"""
+        )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    /**
+     * 系統在一個交易裡執行這裡，丟出例外就會整個復原，資料留在舊版本。
+     * 所以不能在這裡攔截例外：那樣會標成新版本，實際上卻缺少欄位。
+     */
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE background_heart_rate ADD COLUMN zone TEXT")
+            db.execSQL("ALTER TABLE background_heart_rate ADD COLUMN sync INTEGER NOT NULL DEFAULT 0")
+        }
+    }
 
     fun saveWorkout(workout: Workout) = write { db ->
         val values = ContentValues().apply {
@@ -170,14 +188,50 @@ class HealthDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null, 1
             SleepSegment(it.getLong(0), it.getLong(1))
         }
 
-    fun addBackgroundHeartRates(samples: List<HeartRateSample>) = write { db ->
-        samples.forEach {
-            db.execSQL(
-                "INSERT OR IGNORE INTO background_heart_rate VALUES (?, ?, ?)", arrayOf<Any>(it.time / 60_000, it.time, it.bpm)
-            )
+    /**
+     * @param zone 收到這些資料時的時區
+     * @param keepPendingMs 待傳的資料保留多久。同步還沒開啟時用預設值，與其他資料一樣是 30 天
+     * @return 因為超過 [keepPendingMs] 而刪除的待傳筆數
+     */
+    fun addBackgroundHeartRates(samples: List<HeartRateSample>, zone: String?, keepPendingMs: Long = KEEP_HEART_RATE_MS): Int {
+        var deleted = 0
+        write { db ->
+            samples.forEach {
+                // 同一分鐘已經有資料時略過，已確認的才不會又變回待傳
+                db.execSQL(
+                    "INSERT OR IGNORE INTO background_heart_rate (minute, time, bpm, zone) VALUES (?, ?, ?, ?)",
+                    arrayOf<Any?>(it.time / 60_000, it.time, it.bpm, zone)
+                )
+            }
+            samples.maxOfOrNull { it.time }?.let { newest ->
+                val pending = SyncState.PENDING.code
+                db.delete("background_heart_rate", "sync <> $pending AND time < ${newest - KEEP_HEART_RATE_MS}", null)
+                deleted = db.delete("background_heart_rate", "sync = $pending AND time < ${newest - keepPendingMs}", null)
+            }
         }
-        samples.maxOfOrNull { it.time }?.let { newest ->
-            db.execSQL("DELETE FROM background_heart_rate WHERE time < ?", arrayOf<Any>(newest - KEEP_HEART_RATE_MS))
+        return deleted
+    }
+
+    fun pendingHeartRateCount(): Int =
+        query("SELECT COUNT(*) FROM background_heart_rate WHERE sync = ${SyncState.PENDING.code}") { it.getInt(0) }.firstOrNull() ?: 0
+
+    /** 從最早的待傳資料開始，遇到不同的時區就停。沒有待傳資料時回傳 null。 */
+    fun nextPendingHeartRates(limit: Int): PendingHeartRates? {
+        // minute 是主鍵，順序與 time 相同；用 time 的話，每取一批都要排序所有待傳資料
+        val oldest = query(
+            "SELECT time, bpm, zone FROM background_heart_rate WHERE sync = ${SyncState.PENDING.code} ORDER BY minute LIMIT $limit"
+        ) { it.optional("zone", Cursor::getString) to HeartRateSample(it.getLong(0), it.getDouble(1)) }
+        val zone = (oldest.firstOrNull() ?: return null).first
+        return PendingHeartRates(zone, oldest.takeWhile { it.first == zone }.map { it.second })
+    }
+
+    /** @param times 每一筆的 [HeartRateSample.time] */
+    fun markHeartRates(times: List<Long>, state: SyncState) = write { db ->
+        times.forEach {
+            // minute 是主鍵，查得快；time 確認是同一筆
+            db.execSQL(
+                "UPDATE background_heart_rate SET sync = ? WHERE minute = ? AND time = ?", arrayOf<Any>(state.code, it / 60_000, it)
+            )
         }
     }
 
@@ -186,10 +240,31 @@ class HealthDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null, 1
             HeartRateSample(it.getLong(0), it.getDouble(1))
         }
 
-    fun clear() = write { db -> TABLES.forEach { db.delete(it, null, null) } }
+    fun clear() {
+        if (open { writableDatabase } == null) {
+            // 使用者要求清除，打不開也要做到，不能讓他以為已經清除，資料卻還在
+            close()
+            context.deleteDatabase(NAME)
+            _changes.update { it + 1 }
+            return
+        }
+        write { db -> TABLES.forEach { db.delete(it, null, null) } }
+    }
+
+    /**
+     * @param get 只能用來取得資料庫。讀寫要放在外面，否則那裡的錯誤也會被略過
+     * @return 打不開或升級失敗時是 null
+     */
+    private fun open(get: () -> SQLiteDatabase): SQLiteDatabase? = try {
+        get()
+    } catch (e: SQLiteException) {
+        // 例外訊息含有 SQL，只記類別名稱
+        Log.e(TAG, "Health database not opened: ${e.javaClass.simpleName}")
+        null
+    }
 
     private fun write(block: (SQLiteDatabase) -> Unit) {
-        val db = writableDatabase
+        val db = open { writableDatabase } ?: return
         db.beginTransaction()
         try {
             block(db)
@@ -201,9 +276,9 @@ class HealthDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null, 1
     }
 
     private fun <T : Any> query(sql: String, vararg args: String, map: (Cursor) -> T?): List<T> =
-        readableDatabase.rawQuery(sql, args).use { cursor ->
+        open { readableDatabase }?.rawQuery(sql, args)?.use { cursor ->
             buildList { while (cursor.moveToNext()) map(cursor)?.let(::add) }
-        }
+        }.orEmpty()
 
     private fun Cursor.text(column: String) = getString(getColumnIndexOrThrow(column))
     private fun Cursor.long(column: String) = getLong(getColumnIndexOrThrow(column))
@@ -211,6 +286,7 @@ class HealthDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null, 1
         getColumnIndexOrThrow(column).let { if (isNull(it)) null else read(it) }
 
     private companion object {
+        const val TAG = "HealthDatabase"
         const val NAME = "health.db"
         val TABLES = listOf("workout", "heart_rate", "route", "daily", "sleep", "background_heart_rate")
 

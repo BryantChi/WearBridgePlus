@@ -57,6 +57,12 @@ data class Workout(
 
 data class HeartRateSample(val time: Long, val bpm: Double)
 
+/** 背景心率傳到 iPhone 的進度。[code] 會存進資料庫，不能更改既有的數字。 */
+enum class SyncState(val code: Int) { PENDING(0), CONFIRMED(1), REJECTED(2) }
+
+/** 同一批的時區一定相同；null 是升級前的舊資料，不知道時區。 */
+data class PendingHeartRates(val zone: String?, val samples: List<HeartRateSample>)
+
 data class RoutePoint(val time: Long, val latitude: Double, val longitude: Double, val altitude: Double?)
 
 /**

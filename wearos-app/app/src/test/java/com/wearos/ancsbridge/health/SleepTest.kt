@@ -99,16 +99,16 @@ class SleepTest {
     @Test
     fun `background heart rate keeps one sample per minute`() {
         val minute = at(23)
-        database.addBackgroundHeartRates((0L..59L).map { HeartRateSample(minute + it * 1000, 50.0 + it) })
-        database.addBackgroundHeartRates(listOf(HeartRateSample(minute + 60_000, 80.0)))
+        database.addBackgroundHeartRates((0L..59L).map { HeartRateSample(minute + it * 1000, 50.0 + it) }, taipei.id)
+        database.addBackgroundHeartRates(listOf(HeartRateSample(minute + 60_000, 80.0)), taipei.id)
         assertEquals(listOf(50.0, 80.0), database.backgroundHeartRates(0, Long.MAX_VALUE).map { it.bpm })
     }
 
     @Test
     fun `old heart rate samples are deleted so storage does not grow forever`() {
         val day = 24 * 3_600_000L
-        database.addBackgroundHeartRates(listOf(HeartRateSample(at(23), 60.0)))
-        database.addBackgroundHeartRates(listOf(HeartRateSample(at(23) + 31 * day, 61.0)))
+        database.addBackgroundHeartRates(listOf(HeartRateSample(at(23), 60.0)), taipei.id)
+        database.addBackgroundHeartRates(listOf(HeartRateSample(at(23) + 31 * day, 61.0)), taipei.id)
         assertEquals(listOf(61.0), database.backgroundHeartRates(0, Long.MAX_VALUE).map { it.bpm })
     }
 
@@ -127,7 +127,7 @@ class SleepTest {
     fun `clearing also removes sleep and heart rate`() {
         database.recordSleepState(true, at(23))
         database.recordSleepState(false, at(7))
-        database.addBackgroundHeartRates(listOf(HeartRateSample(at(1), 50.0)))
+        database.addBackgroundHeartRates(listOf(HeartRateSample(at(1), 50.0)), taipei.id)
         database.recordSleepState(true, at(8))
         database.clear()
         database.recordSleepState(false, at(9))
