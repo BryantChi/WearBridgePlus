@@ -2,6 +2,7 @@ package com.wearos.ancsbridge.ui
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.provider.Settings
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
@@ -20,9 +21,12 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.wear.compose.material3.AppScaffold
 import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.diagnostics.CheckResult
+import com.wearos.ancsbridge.diagnostics.DiagnosticEntry
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
 import com.wearos.ancsbridge.diagnostics.Diagnostics
+import com.wearos.ancsbridge.diagnostics.DiagnosticsState
 import com.wearos.ancsbridge.diagnostics.Moment
+import com.wearos.ancsbridge.diagnostics.StartReason
 import com.wearos.ancsbridge.diagnostics.SystemCheck
 import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.notification.AppRule
@@ -46,6 +50,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 /** 小米 Watch 5 的螢幕規格：圓形、480×480 像素。 */
 internal const val WATCH = "zh-rTW-w240dp-h240dp-small-notlong-round-watch-xhdpi-keyshidden-nonav"
@@ -254,7 +260,7 @@ class ScreensTest {
             SystemCheck(R.string.diag_telecom, CheckResult.UNAVAILABLE)
         )
         val state = diagnostics.state.value
-        show { DiagnosticsScreen(checks, state, batteryNow = 72, now = 9 * 3_600_000L + 5 * 60_000L) }
+        show { DiagnosticsScreen(checks, state, batteryNow = 72, now = Moment(0, 9 * 3_600_000L + 5 * 60_000L, 0)) }
         save("diagnostics")
         compose.onNodeWithText("需要處理").assertIsDisplayed()
         scrollTo("9 小時 5 分")
@@ -262,6 +268,114 @@ class ScreensTest {
         scrollTo("連線失敗 · 133")
         scrollTo("12")
         save("diagnostics_counts")
+    }
+
+    /** 從當地時間 2026/12/29 23:47:05 開始，在哪個時區執行都顯示一樣。 */
+    private class LogClock {
+        var now = Moment(
+            LocalDateTime.of(2026, 12, 29, 23, 47, 5).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), 50_000_000, 40_000_000
+        )
+
+        fun step(awake: Long, asleep: Long = 0) {
+            now = Moment(now.time + awake + asleep, now.elapsed + awake + asleep, now.uptime + awake)
+        }
+    }
+
+    /** 一次離開範圍的經過，包含最長的文字。 */
+    private fun absence(clock: LogClock) = Diagnostics { clock.now }.apply {
+        serviceStarted(90) { null }
+        startedBecause(StartReason.SYSTEM)
+        clock.step(9_000)
+        record(DiagnosticEvent.CONNECTED)
+        clock.step(3_600_000, asleep = 7_200_000)
+        record(DiagnosticEvent.DISCONNECTED)
+        record(DiagnosticEvent.ADVERTISING)
+        clock.step(10_000)
+        record(DiagnosticEvent.REACHED_OUT, 211)
+        clock.step(15_000)
+        record(DiagnosticEvent.CONNECT_FAILED, 133)
+        record(DiagnosticEvent.STOPPED_REACHING_OUT)
+        clock.step(5_000)
+        record(DiagnosticEvent.UNLISTED_LINKED_IN, 291)
+        repeat(1_440) {
+            clock.step(60_000, asleep = 500)
+            record(DiagnosticEvent.ADVERTISING_AGAIN)
+        }
+    }
+
+    private fun showAbsence() {
+        val clock = LogClock()
+        val state = absence(clock).state.value
+        clock.step(5_000, asleep = 754_000)
+        show { DiagnosticsScreen(emptyList(), state, batteryNow = 72, now = clock.now) }
+    }
+
+    @Test
+    fun `the connection log shows date seconds repeats and sleep`() {
+        Settings.System.putString(compose.activity.contentResolver, Settings.System.TIME_12_24, "24")
+        showAbsence()
+        scrollTo("現在")
+        scrollTo("手錶睡眠 12 分 34 秒")
+        save("diagnostics_log_top")
+        scrollTo("重新廣播")
+        scrollTo("共 1440 次")
+        scrollTo("首次 12/30 02:48:44")
+        save("diagnostics_log_repeats")
+        listOf("未知位址連入 · 291", "停止主動連線", "連線失敗 · 133", "手錶主動連線 · 211", "開始廣播", "中斷連線", "已連線").forEach { scrollTo(it) }
+        scrollTo("服務啟動 · 系統重啟服務")
+        scrollTo("12/29 23:47:05")
+        save("diagnostics_log_start")
+    }
+
+    /** 12 小時制的文字最長。 */
+    @Test
+    @Config(qualifiers = WATCH, fontScale = 1.3f)
+    fun `the connection log fits with large text`() {
+        showAbsence()
+        scrollTo("現在")
+        save("diagnostics_large_top")
+        scrollTo("未知位址連入 · 291")
+        save("diagnostics_large_repeats")
+        scrollTo("服務啟動 · 系統重啟服務")
+        save("diagnostics_large_start")
+    }
+
+    /** 服務被結束之後才打開診斷頁，正是最需要看舊紀錄的時候。 */
+    @Test
+    fun `the log is still there when the service is not running`() {
+        val state = absence(LogClock()).state.value.copy(startedAt = null)
+        show { DiagnosticsScreen(emptyList(), state, batteryNow = 72, now = LogClock().now) }
+        scrollTo("服務沒有在執行。")
+        save("diagnostics_not_running")
+        scrollTo("服務啟動 · 系統重啟服務")
+    }
+
+    @Test
+    fun `an empty log says so`() {
+        show { DiagnosticsScreen(emptyList(), DiagnosticsState(), batteryNow = 72, now = LogClock().now) }
+        scrollTo("還沒有紀錄。")
+    }
+
+    @Test
+    fun `a changed clock is pointed out`() {
+        val clock = LogClock()
+        val diagnostics = Diagnostics { clock.now }.apply { serviceStarted(90) }
+        clock.now = clock.now.copy(time = clock.now.time + 3_600_000)
+        diagnostics.record(DiagnosticEvent.CONNECTED)
+        val state = diagnostics.state.value
+        show { DiagnosticsScreen(emptyList(), state, batteryNow = 72, now = clock.now) }
+        scrollTo("手錶時間調整過")
+        scrollTo("0 小時 0 分")
+    }
+
+    /** 每一種會列出的事件都要有名稱，否則畫面上會少一筆而沒有人知道。 */
+    @Test
+    fun `every listed event has a name`() {
+        val listed = DiagnosticEvent.entries.filter { it.id != null }
+        val log = listed.map { DiagnosticEntry(it, Moment(0, 0, 0)) }
+        show { DiagnosticsScreen(emptyList(), DiagnosticsState(log = log), batteryNow = null, now = Moment(0, 0, 0)) }
+        assertEquals(listed.toSet(), CONNECTION_LABELS.keys)
+        assertEquals(StartReason.entries.toSet(), START_REASONS.keys)
     }
 
     @Test

@@ -143,7 +143,7 @@
     <string name="clear_data">清除所有資料</string>
     <string name="clear_data_confirm">再按一次確認清除</string>
     <string name="clear_data_done">已清除</string>
-    <string name="clear_data_desc">會中斷連線，並刪除設定、App 清單、最近的通知、健康與運動紀錄，以及記住的 iPhone。</string>
+    <string name="clear_data_desc">會中斷連線，並刪除設定、App 清單、最近的通知、健康與運動紀錄、連線紀錄，以及記住的 iPhone。</string>
     <string name="unpair">到藍牙設定解除配對</string>
     <string name="manage_permissions">管理權限</string>
     <string name="settings_not_available">這支手錶沒有這個頁面，請從手錶的「設定」操作。</string>
@@ -163,6 +163,7 @@
     <string name="diag_since_start">服務啟動後</string>
     <string name="diag_running">已執行</string>
     <string name="diag_duration">%1$d 小時 %2$d 分</string>
+    <string name="diag_duration_short">%1$d 分 %2$d 秒</string>
     <string name="diag_battery">手錶電量</string>
     <string name="diag_battery_change">%1$d%% → %2$d%%</string>
     <string name="diag_shown">已顯示</string>
@@ -173,6 +174,7 @@
     <string name="diag_action_failed">操作未送出</string>
     <string name="diag_log">連線紀錄</string>
     <string name="diag_not_running">服務沒有在執行。</string>
+    <string name="diag_log_empty">還沒有紀錄。</string>
     <string name="event_service_started">服務啟動</string>
     <string name="event_connected">已連線</string>
     <string name="event_disconnected">中斷連線</string>
@@ -184,7 +186,25 @@
     <string name="event_linked_in">iPhone 連入</string>
     <string name="event_unlisted_linked_in">未知位址連入</string>
     <string name="event_advertise_failed">無法廣播</string>
+    <string name="event_advertising">開始廣播</string>
+    <string name="event_advertising_again">重新廣播</string>
+    <string name="event_stopped_reaching_out">停止主動連線</string>
+    <string name="event_process_ended">上次結束</string>
     <string name="event_with_code">%1$s · %2$d</string>
+    <string name="event_with_detail">%1$s · %2$s</string>
+    <string name="start_unknown">原因不明</string>
+    <string name="start_app_opened">打開 App</string>
+    <string name="start_reconnect">按重新連線</string>
+    <string name="start_boot">手錶開機</string>
+    <string name="start_update">App 更新</string>
+    <string name="start_system">系統重啟服務</string>
+    <string name="start_pairing">配對新裝置</string>
+    <string name="start_other">其他操作</string>
+    <string name="log_now">現在</string>
+    <string name="log_count">共 %1$d 次</string>
+    <string name="log_first">首次 %1$s</string>
+    <string name="log_slept">手錶睡眠 %1$s</string>
+    <string name="log_clock_changed">手錶時間調整過</string>
 
     <!-- 健康與運動 -->
     <string name="health_title">健康與運動</string>

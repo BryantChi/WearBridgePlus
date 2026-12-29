@@ -144,7 +144,7 @@
     <string name="clear_data">Clear all data</string>
     <string name="clear_data_confirm">Tap again to clear</string>
     <string name="clear_data_done">Cleared</string>
-    <string name="clear_data_desc">Disconnects and deletes settings, the app list, recent notifications, health and workout records and the saved iPhone.</string>
+    <string name="clear_data_desc">Disconnects and deletes settings, the app list, recent notifications, health and workout records, the connection log and the saved iPhone.</string>
     <string name="unpair">Unpair in Bluetooth settings</string>
     <string name="manage_permissions">Manage permissions</string>
     <string name="settings_not_available">This watch has no such page. Use its Settings app.</string>
@@ -164,6 +164,7 @@
     <string name="diag_since_start">Since the service started</string>
     <string name="diag_running">Running for</string>
     <string name="diag_duration">%1$d h %2$d min</string>
+    <string name="diag_duration_short">%1$d min %2$d s</string>
     <string name="diag_battery">Watch battery</string>
     <string name="diag_battery_change">%1$d%% → %2$d%%</string>
     <string name="diag_shown">Shown</string>
@@ -174,6 +175,7 @@
     <string name="diag_action_failed">Actions not sent</string>
     <string name="diag_log">Connection log</string>
     <string name="diag_not_running">The service is not running.</string>
+    <string name="diag_log_empty">Nothing recorded yet.</string>
     <string name="event_service_started">Service started</string>
     <string name="event_connected">Connected</string>
     <string name="event_disconnected">Disconnected</string>
@@ -185,7 +187,25 @@
     <string name="event_linked_in">iPhone linked in</string>
     <string name="event_unlisted_linked_in">Unknown address linked in</string>
     <string name="event_advertise_failed">Cannot advertise</string>
+    <string name="event_advertising">Advertising started</string>
+    <string name="event_advertising_again">Advertising restarted</string>
+    <string name="event_stopped_reaching_out">Stopped reaching out</string>
+    <string name="event_process_ended">App ended before</string>
     <string name="event_with_code">%1$s · %2$d</string>
+    <string name="event_with_detail">%1$s · %2$s</string>
+    <string name="start_unknown">unknown reason</string>
+    <string name="start_app_opened">app opened</string>
+    <string name="start_reconnect">Reconnect tapped</string>
+    <string name="start_boot">watch booted</string>
+    <string name="start_update">app updated</string>
+    <string name="start_system">restarted by system</string>
+    <string name="start_pairing">new device paired</string>
+    <string name="start_other">other action</string>
+    <string name="log_now">Now</string>
+    <string name="log_count">%1$d times</string>
+    <string name="log_first">First %1$s</string>
+    <string name="log_slept">Watch asleep %1$s</string>
+    <string name="log_clock_changed">Watch time was changed</string>
 
     <!-- 健康與運動 -->
     <string name="health_title">Health &amp; workouts</string>

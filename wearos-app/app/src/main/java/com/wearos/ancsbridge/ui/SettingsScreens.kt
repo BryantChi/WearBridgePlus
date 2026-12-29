@@ -21,14 +21,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.items
+import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.FilledTonalButton
@@ -43,10 +46,16 @@ import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ancs.AncsService
 import com.wearos.ancsbridge.diagnostics.CheckResult
+import com.wearos.ancsbridge.diagnostics.DiagnosticEntry
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
 import com.wearos.ancsbridge.diagnostics.DiagnosticsState
+import com.wearos.ancsbridge.diagnostics.Moment
+import com.wearos.ancsbridge.diagnostics.StartReason
 import com.wearos.ancsbridge.diagnostics.SystemCheck
+import com.wearos.ancsbridge.diagnostics.clockChangedBefore
 import com.wearos.ancsbridge.diagnostics.runSystemChecks
+import com.wearos.ancsbridge.diagnostics.sleptBefore
+import com.wearos.ancsbridge.diagnostics.sleptBetween
 import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.notification.AppRule
 import com.wearos.ancsbridge.notification.ContentPrivacy
@@ -55,6 +64,7 @@ import com.wearos.ancsbridge.notification.NotificationSettings
 import com.wearos.ancsbridge.notification.QuietHours
 import com.wearos.ancsbridge.notification.SeenApp
 import com.wearos.ancsbridge.notification.VibrationStyle
+import java.text.SimpleDateFormat
 import java.time.LocalTime
 import java.util.Date
 
@@ -158,6 +168,12 @@ internal fun NavGraphBuilder.settingsScreens(nav: NavHostController) {
         val app = app()
         val state by app.diagnostics.state.collectAsState()
         val connection by AncsService.sharedConnectionState.collectAsState()
+        // 停在這一頁時螢幕暗掉又亮起，畫面不會重建，「現在」與「已執行」要自己更新
+        var now by remember(state) { mutableStateOf(Moment.now()) }
+        LifecycleResumeEffect(Unit) {
+            now = Moment.now()
+            onPauseOrDispose {}
+        }
         val battery = remember(state) {
             app.getSystemService(BatteryManager::class.java)
                 .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 1..100 }
@@ -166,7 +182,7 @@ internal fun NavGraphBuilder.settingsScreens(nav: NavHostController) {
             checks = remember(connection) { runSystemChecks(app, connection is ConnectionState.Connected) },
             state = state,
             batteryNow = battery,
-            now = System.currentTimeMillis()
+            now = now
         )
     }
     composable(ABOUT) {
@@ -355,8 +371,8 @@ fun HistoryScreen(items: List<HistoryItem>, enabled: Boolean, onClear: () -> Uni
 }
 
 @Composable
-fun DiagnosticsScreen(checks: List<SystemCheck>, state: DiagnosticsState, batteryNow: Int?, now: Long) {
-    val timeFormat = DateFormat.getTimeFormat(LocalContext.current)
+fun DiagnosticsScreen(checks: List<SystemCheck>, state: DiagnosticsState, batteryNow: Int?, now: Moment) {
+    val timeFormat = rememberLogTimeFormat()
     WearList(stringResource(R.string.settings_diagnostics)) {
         subHeader(R.string.diag_checks)
         items(checks) { check ->
@@ -369,30 +385,96 @@ fun DiagnosticsScreen(checks: List<SystemCheck>, state: DiagnosticsState, batter
         }
 
         subHeader(R.string.diag_since_start)
-        val startedAt = state.startedAt?.time ?: return@WearList message(R.string.diag_not_running)
-        item {
-            val minutes = ((now - startedAt) / 60_000).toInt()
-            ValueRow(stringResource(R.string.diag_running), stringResource(R.string.diag_duration, minutes / 60, minutes % 60))
-        }
-        if (state.batteryAtStart != null && batteryNow != null) {
-            item {
-                ValueRow(
-                    stringResource(R.string.diag_battery),
-                    stringResource(R.string.diag_battery_change, state.batteryAtStart, batteryNow)
-                )
-            }
-        }
-        items(COUNTERS) { (label, event) -> ValueRow(stringResource(label), state.count(event).toString()) }
+        if (state.startedAt == null) message(R.string.diag_not_running) else sinceStart(state, state.startedAt, batteryNow, now)
 
+        // 服務沒有在執行時也要列出：那正是要查「為什麼停了」的時候
         subHeader(R.string.diag_log)
-        items(state.connectionLog) { entry ->
-            CONNECTION_LABELS[entry.event]?.let { label ->
-                val text = stringResource(label)
-                ValueRow(
-                    entry.code?.let { stringResource(R.string.event_with_code, text, it) } ?: text,
-                    timeFormat.format(Date(entry.time))
-                )
-            }
+        connectionLog(state, now, timeFormat)
+    }
+}
+
+private fun ScalingLazyListScope.sinceStart(state: DiagnosticsState, startedAt: Moment, batteryNow: Int?, now: Moment) {
+    item {
+        // 不看時鐘的差：使用者可能調整過手錶的時間
+        val minutes = ((now.elapsed - startedAt.elapsed) / 60_000).toInt()
+        ValueRow(stringResource(R.string.diag_running), stringResource(R.string.diag_duration, minutes / 60, minutes % 60))
+    }
+    if (state.batteryAtStart != null && batteryNow != null) {
+        item {
+            ValueRow(
+                stringResource(R.string.diag_battery),
+                stringResource(R.string.diag_battery_change, state.batteryAtStart, batteryNow)
+            )
+        }
+    }
+    items(COUNTERS) { (label, event) -> ValueRow(stringResource(label), state.count(event).toString()) }
+}
+
+private fun ScalingLazyListScope.connectionLog(state: DiagnosticsState, now: Moment, timeFormat: SimpleDateFormat) {
+    val log = state.log
+    if (log.isEmpty()) return message(R.string.diag_log_empty)
+    // 拍照回報時看得出是何時拍的；最後一筆之後一直在睡的話，也只有這裡看得到
+    item {
+        val slept = if (state.startedAt == null) null else sleptBetween(log.first().at, now)
+        LogRow(stringResource(R.string.log_now), timeFormat.format(Date(now.time)), listOfNotNull(sleepNote(slept)))
+    }
+    itemsIndexed(log) { index, entry ->
+        val label = CONNECTION_LABELS[entry.event] ?: return@itemsIndexed
+        LogRow(
+            label = labelWithCode(stringResource(label), entry),
+            time = timeFormat.format(Date(entry.time)),
+            notes = listOfNotNull(
+                if (entry.count > 1) stringResource(R.string.log_count, entry.count) else null,
+                if (entry.count > 1) stringResource(R.string.log_first, timeFormat.format(Date(entry.firstTime))) else null,
+                sleepNote(log.sleptBefore(index)),
+                if (log.clockChangedBefore(index)) stringResource(R.string.log_clock_changed) else null
+            )
+        )
+    }
+}
+
+/** 紀錄可能跨好幾天，而且要算得出隔了幾秒。 */
+@Composable
+private fun rememberLogTimeFormat(): SimpleDateFormat {
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(context, locale) {
+        val fields = if (DateFormat.is24HourFormat(context)) "MMddHHmmss" else "MMddhmmss"
+        SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, fields), locale)
+    }
+}
+
+@Composable
+private fun labelWithCode(label: String, entry: DiagnosticEntry): String = when {
+    entry.event == DiagnosticEvent.SERVICE_STARTED -> {
+        val reason = START_REASONS.entries.firstOrNull { it.key.code == entry.code }?.value ?: R.string.start_unknown
+        stringResource(R.string.event_with_detail, label, stringResource(reason))
+    }
+    entry.code != null -> stringResource(R.string.event_with_code, label, entry.code)
+    else -> label
+}
+
+/** 螢幕暗著時常常睡個幾秒，列出來只會干擾判讀。 */
+@Composable
+private fun sleepNote(sleptMs: Long?): String? {
+    if (sleptMs == null || sleptMs < 10_000) return null
+    val seconds = (sleptMs / 1_000).toInt()
+    val duration = if (seconds < 3_600) {
+        stringResource(R.string.diag_duration_short, seconds / 60, seconds % 60)
+    } else {
+        stringResource(R.string.diag_duration, seconds / 3_600, seconds / 60 % 60)
+    }
+    return stringResource(R.string.log_slept, duration)
+}
+
+/** 圓形畫面很窄，名稱與時間並排會各折成好幾行，所以上下排列。 */
+@Composable
+private fun LogRow(label: String, time: String, notes: List<String>) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall)
+        Text(time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        notes.forEach {
+            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -406,7 +488,18 @@ private val COUNTERS = listOf(
     R.string.diag_action_failed to DiagnosticEvent.ACTION_FAILED
 )
 
-private val CONNECTION_LABELS = mapOf(
+internal val START_REASONS = mapOf(
+    StartReason.UNKNOWN to R.string.start_unknown,
+    StartReason.APP_OPENED to R.string.start_app_opened,
+    StartReason.RECONNECT to R.string.start_reconnect,
+    StartReason.BOOT to R.string.start_boot,
+    StartReason.UPDATE to R.string.start_update,
+    StartReason.SYSTEM to R.string.start_system,
+    StartReason.PAIRING to R.string.start_pairing,
+    StartReason.OTHER to R.string.start_other
+)
+
+internal val CONNECTION_LABELS = mapOf(
     DiagnosticEvent.SERVICE_STARTED to R.string.event_service_started,
     DiagnosticEvent.CONNECTED to R.string.event_connected,
     DiagnosticEvent.DISCONNECTED to R.string.event_disconnected,
@@ -417,7 +510,11 @@ private val CONNECTION_LABELS = mapOf(
     DiagnosticEvent.CONNECT_FAILED to R.string.event_connect_failed,
     DiagnosticEvent.LINKED_IN to R.string.event_linked_in,
     DiagnosticEvent.UNLISTED_LINKED_IN to R.string.event_unlisted_linked_in,
-    DiagnosticEvent.ADVERTISE_FAILED to R.string.event_advertise_failed
+    DiagnosticEvent.ADVERTISE_FAILED to R.string.event_advertise_failed,
+    DiagnosticEvent.ADVERTISING to R.string.event_advertising,
+    DiagnosticEvent.ADVERTISING_AGAIN to R.string.event_advertising_again,
+    DiagnosticEvent.STOPPED_REACHING_OUT to R.string.event_stopped_reaching_out,
+    DiagnosticEvent.PROCESS_ENDED to R.string.event_process_ended
 )
 
 /** 部分手錶拿掉了某些系統設定頁，打不開時要告訴使用者，不能閃退。 */
