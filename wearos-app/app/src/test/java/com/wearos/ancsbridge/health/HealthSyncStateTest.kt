@@ -205,6 +205,21 @@ class HealthSyncStateTest {
         assertNull(database.nextPendingHeartRates(39))
     }
 
+    /** 兩者都是 0 筆的話，打不開時會誤顯示成「全部同步完成」。 */
+    @Test
+    fun `an unreadable database is not the same as nothing to send`() {
+        versionOne(*oneOfEach.toTypedArray())
+        blockUpgrade()
+        assertNull(database.pendingHeartRateCount())
+        assertNull(database.nextPendingHeartRates(39))
+
+        unblockUpgrade()
+        assertEquals(1, database.pendingHeartRateCount())
+        assertTrue(database.markHeartRates(listOf(MINUTE), SyncState.CONFIRMED))
+        assertEquals(0, database.pendingHeartRateCount())
+        assertNull(database.nextPendingHeartRates(39))
+    }
+
     @Test
     fun `a failed upgrade keeps every record and does not crash`() {
         versionOne(*oneOfEach.toTypedArray())
@@ -220,7 +235,7 @@ class HealthSyncStateTest {
         assertEquals(emptyList<DailyTotal>(), database.daily(LocalDate.of(2026, 12, 28)))
         assertEquals(emptyList<SleepSegment>(), database.sleepSince(0))
         assertEquals(emptyList<HeartRateSample>(), database.backgroundHeartRates(0, Long.MAX_VALUE))
-        assertEquals(0, database.pendingHeartRateCount())
+        assertNull(database.pendingHeartRateCount())
         assertNull(database.nextPendingHeartRates(39))
 
         database.saveWorkout(Workout("b", WorkoutType.YOGA, startedAt = 1, updatedAt = 1, zone = "Asia/Taipei"))

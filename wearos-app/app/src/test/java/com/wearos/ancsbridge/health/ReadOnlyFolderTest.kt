@@ -125,4 +125,41 @@ class ReadOnlyFolderTest {
         assertEquals(emptyList<HeartRateSample>(), database.backgroundHeartRates(0, Long.MAX_VALUE))
         assertTrue("usable again", database.saveWorkout(running))
     }
+
+    /** 標記失敗卻沒有人知道的話，同步會一直重送同一批。 */
+    @Test
+    fun `the caller learns that samples could not be marked`() {
+        assertFalse(database.markHeartRates(listOf(beat.time), SyncState.CONFIRMED))
+        assertRefusedAsReadOnly()
+        assertEquals("still waiting", 1, database.pendingHeartRateCount())
+
+        unblock()
+        assertTrue(database.markHeartRates(listOf(beat.time), SyncState.CONFIRMED))
+        assertEquals(0, database.pendingHeartRateCount())
+    }
+
+    /** 刪除之後、提交時才失敗：資料整個復原，筆數也不能算，否則每失敗一次就多算一次。 */
+    @Test
+    fun `samples that are back after a failed write are not counted as expired`() {
+        unblock()
+        val later = listOf(10, 31).map { HeartRateSample(beat.time + it * 24 * 3_600_000L, 70.0) }
+        val beats = object : AbstractList<HeartRateSample>() {
+            override val size = 2
+            override fun get(index: Int): HeartRateSample {
+                if (index == 1) assertTrue(folder.setWritable(false))
+                return later[index]
+            }
+        }
+        assertEquals(0, database.addBackgroundHeartRates(beats, "Asia/Taipei"))
+        val log = ShadowLog.getLogsForTag("HealthDatabase").single().msg
+        assertEquals("Health database not readable or writable: SQLiteDiskIOException", log)
+
+        // 復原用的日誌還留在唯讀的資料夾裡，恢復可寫入後 SQLite 才讀得到資料
+        assertNull("unreadable is not the same as empty", database.pendingHeartRateCount())
+        unblock()
+        assertUnchanged()
+        assertEquals("really deleted now", 1, database.addBackgroundHeartRates(later, "Asia/Taipei"))
+        assertEquals("and only counted once", 0, database.addBackgroundHeartRates(later, "Asia/Taipei"))
+        assertEquals(later, database.backgroundHeartRates(0, Long.MAX_VALUE))
+    }
 }

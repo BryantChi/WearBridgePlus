@@ -214,7 +214,7 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
      */
     fun addBackgroundHeartRates(samples: List<HeartRateSample>, zone: String?, keepPendingMs: Long = KEEP_HEART_RATE_MS): Int {
         var deleted = 0
-        write { db ->
+        val saved = write { db ->
             samples.forEach {
                 // 同一分鐘已經有資料時略過，已確認的才不會又變回待傳
                 db.execSQL(
@@ -231,13 +231,18 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
                 deleted = db.delete("background_heart_rate", "sync = $pending AND time < ?", expiredPending)
             }
         }
-        return deleted
+        return if (saved) deleted else 0 // 沒有存成時整個復原，一筆都沒有刪
     }
 
-    fun pendingHeartRateCount(): Int =
-        query("SELECT COUNT(*) FROM background_heart_rate WHERE sync = ${SyncState.PENDING.code}") { it.getInt(0) }.firstOrNull() ?: 0
+    /** @return 資料庫讀不到時是 null，不能當成 0 筆，否則會誤以為全部都同步完了 */
+    fun pendingHeartRateCount(): Int? =
+        query("SELECT COUNT(*) FROM background_heart_rate WHERE sync = ${SyncState.PENDING.code}") { it.getInt(0) }.firstOrNull()
 
-    /** 從最早的待傳資料開始，遇到不同的時區就停。沒有待傳資料時回傳 null。 */
+    /**
+     * 從最早的待傳資料開始，遇到不同的時區就停。
+     *
+     * @return 沒有待傳資料，或資料庫讀不到時是 null。兩者要用 [pendingHeartRateCount] 分辨
+     */
     fun nextPendingHeartRates(limit: Int): PendingHeartRates? {
         // minute 是主鍵，順序與 time 相同；用 time 的話，每取一批都要排序所有待傳資料
         val oldest = query(
@@ -247,8 +252,11 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
         return PendingHeartRates(zone, oldest.takeWhile { it.first == zone }.map { it.second })
     }
 
-    /** @param times 每一筆的 [HeartRateSample.time] */
-    fun markHeartRates(times: List<Long>, state: SyncState) = write { db ->
+    /**
+     * @param times 每一筆的 [HeartRateSample.time]
+     * @return 是否真的標記了。失敗時全部仍是待傳，立刻再取一批會拿到相同的資料
+     */
+    fun markHeartRates(times: List<Long>, state: SyncState): Boolean = write { db ->
         times.forEach {
             // minute 是主鍵，查得快；time 確認是同一筆
             db.execSQL(
