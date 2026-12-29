@@ -41,7 +41,10 @@
 
 ## Silent/Pre-existing Notification Handling
 
-- Pre-existing notifications (`EVENT_FLAG_PRE_EXISTING`) are skipped at NS event level — no GATT writes, no haptics
+- iOS replays everything in its Notification Center on every connection, with new UIDs. `MissedMessages` finds the ones that came while disconnected: dated after the newest message handled before (iPhone time on both sides; only that time is stored, never content). They go to the `quiet` channel and never ring. Pre-existing calls, and everything on the very first connection, are skipped without reading
+- That time is saved only when nothing is left to read (queue, retries) and the session is 60 s old, otherwise a drop in between loses messages. The start of the search is fixed when the session starts
+- `ReadingQueue` reads new notifications before old ones. A read without an answer is tried 3 times, 1 s apart, without blocking the queue; calls are not retried (they would ring again)
+- `ShownNotifications` keeps the 20 newest by date, not by posting order
 - Backlog that iOS re-sends without the flag is recognised by its Date attribute (`AncsSession.isBacklog`: first 60 s, dated more than 2 min before the session). It is fetched but not shown. The old rule — drop every non-call event for 60 s — lost real messages
 - One Control Point request at a time (`AncsRequester`, 5 s timeout); responses for another UID are discarded
 - Events that are removed, or whose session ended, while being read are dropped (`QueuedEvent.isRemoved`, `isStale`)

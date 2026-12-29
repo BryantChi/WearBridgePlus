@@ -33,7 +33,9 @@ import org.robolectric.shadows.ShadowBluetoothManager
 import org.robolectric.shadows.ShadowBuild
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
+import java.text.SimpleDateFormat
 import java.time.Duration
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -493,13 +495,14 @@ class FakeIPhone(private val app: Application) {
     /** 回覆手錶讀取通知內容的請求。 */
     @Suppress("LongParameterList") // 對應 ANCS 的各個欄位
     fun answer(
-        uid: Int, app: String, title: String, message: String, actions: List<String> = emptyList(), subtitle: String = ""
+        uid: Int, app: String, title: String, message: String, actions: List<String> = emptyList(), subtitle: String = "",
+        time: Long? = null
     ) = change(
         data,
         byteArrayOf(AncsConstants.COMMAND_GET_NOTIFICATION_ATTRIBUTES.toByte(), uid.toByte(), 0, 0, 0) +
             attribute(AncsConstants.ATTR_APP_IDENTIFIER, app) + attribute(AncsConstants.ATTR_TITLE, title) +
             attribute(AncsConstants.ATTR_SUBTITLE, subtitle) + attribute(AncsConstants.ATTR_MESSAGE, message) +
-            attribute(AncsConstants.ATTR_DATE, "") +
+            attribute(AncsConstants.ATTR_DATE, time?.let { SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US).format(it) }.orEmpty()) +
             actions.flatMapIndexed { i, label ->
                 attribute(AncsConstants.ATTR_POSITIVE_ACTION_LABEL + i, label).toList()
             }.toByteArray()
@@ -520,6 +523,11 @@ class FakeIPhone(private val app: Application) {
         link.gattCallback.onCharacteristicWrite(gatt, quickReply, BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION)
         idle()
     }
+
+    /** 手錶最近一次要求讀取的通知編號。 */
+    val lastReadUid: Int?
+        get() = link.latestWrittenBytes
+            ?.takeIf { it.first().toInt() == AncsConstants.COMMAND_GET_NOTIFICATION_ATTRIBUTES }?.get(1)?.toInt()
 
     val lastCommand: Int? get() = link.latestWrittenBytes?.firstOrNull()?.toInt()
 

@@ -8,12 +8,13 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.SharedPreferences
+import com.wearos.ancsbridge.ancs.MissedMessages
 
 /** 記住配對的是哪一支 iPhone，並從系統的配對清單找出它。 */
 @SuppressLint("MissingPermission")
 object PairedIPhone {
 
-    private const val PREFS_NAME = "wearbridge"
+    internal const val PREFS_NAME = "wearbridge"
     private const val KEY_ADDRESS = "paired_iphone_address"
     private const val KEY_OTHER_ADDRESS = "paired_iphone_other_address"
     private val ACCESSORIES = listOf(BluetoothClass.Device.Major.AUDIO_VIDEO, BluetoothClass.Device.Major.PERIPHERAL)
@@ -104,9 +105,10 @@ object PairedIPhone {
      */
     fun forgetIfUnpaired(context: Context) {
         if (context.adapter?.isEnabled != true || saved(context) != null) return
-        context.prefs.edit().remove(KEY_ADDRESS).remove(KEY_OTHER_ADDRESS).apply()
+        // 下次配對的可能是另一支 iPhone，不能拿這支收到哪裡去比
+        context.prefs.edit().remove(KEY_ADDRESS).remove(KEY_OTHER_ADDRESS).remove(MissedMessages.KEY).apply()
     }
 
-    /** 刪除記住的 iPhone 位址與重新連線方式。 */
+    /** 刪除記住的 iPhone 位址、重新連線方式與收到哪裡的紀錄。 */
     fun forget(context: Context) = context.prefs.edit().clear().apply()
 }

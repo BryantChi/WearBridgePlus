@@ -16,6 +16,9 @@ class AncsSession(private val startedAt: Long) {
     /** 連線的識別碼，會跟著通知按鈕一起保存。用開始時間，服務重啟後也不會重複。 */
     val id: Long get() = startedAt
 
+    /** 連線已經穩定一陣子，iPhone 重送的舊通知應該都到了。 */
+    var isSettled = false
+
     /**
      * iOS 有時會在重連後重送舊通知，卻沒有標上 PreExisting。
      * 只有在連線後的短時間內，而且通知時間明顯早於連線時間，才視為重送的舊通知。

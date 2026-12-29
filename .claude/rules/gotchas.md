@@ -18,7 +18,7 @@
 
 9. **Telecom self-managed ConnectionService**: Self-managed calls do NOT use the system's InCallService UI. The app must handle its own call UI. Only `CallProvider` connections (like the native dialer) get the system call screen. Our self-managed connection still gets priority over the charging screen though.
 
-10. **GATT writes trigger system haptics**: During attribute fetching, GATT characteristic writes trigger system haptic feedback on Wear OS. This caused constant vibration on reconnect when pre-existing notifications triggered attribute fetches. Fixed by skipping pre-existing notifications at NS event level — no attribute fetch = no GATT writes = no haptics. Unflagged backlog after a reconnect is still fetched to read its date, so this may show up again: check on hardware (`docs/TEST_PLAN.md` B10).
+10. **GATT writes trigger system haptics**: During attribute fetching, GATT characteristic writes trigger system haptic feedback on Wear OS. This caused constant vibration on reconnect when pre-existing notifications triggered attribute fetches. Upstream fixed it by never reading pre-existing notifications. Since 1.0.9 they are read again to find missed messages; the Orbit fork saw no vibration from writes on Pixel Watch 3 (only from posting), but Xiaomi Watch 5 is unverified (`docs/TEST_PLAN.md` B10).
 
 11. **Notification channel sound for overlays**: Channels must have a sound set (even the default `notification_sound`) for heads-up overlays to trigger. Channels with `setSound(null, null)` won't show overlays regardless of importance level.
 

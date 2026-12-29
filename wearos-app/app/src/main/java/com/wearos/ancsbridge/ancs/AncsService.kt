@@ -50,7 +50,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -90,6 +89,8 @@ class AncsService : Service() {
         const val NOTIFICATION_ID_CALL = 999
         private const val WRITE_ATTEMPTS = 5
         private const val WRITE_RETRY_DELAY_MS = 200L
+        private const val READ_ATTEMPTS = 3
+        private const val READ_RETRY_DELAY_MS = 1_000L
         // App 名稱只是輔助資訊，等太久會拖慢通知，寧可先用內建名稱
         private const val APP_NAME_TIMEOUT_MS = 1_500L
         private const val STABLE_CONNECTION_MS = 60_000L
@@ -116,8 +117,8 @@ class AncsService : Service() {
     private val settings get() = app.notificationSettings.settings.value
     private val diagnostics get() = app.diagnostics
 
-    // Track active notification IDs in posting order (oldest first) for auto-cleanup
-    private val activeNotificationIds = ArrayDeque<Int>()
+    private val shownNotifications = ShownNotifications(MAX_ACTIVE_NOTIFICATIONS)
+    private lateinit var missedMessages: MissedMessages
 
     // 目前（或最近一次）的 ANCS 連線；通知編號只在同一次連線內有效
     private var session = AncsSession(startedAt = 0)
@@ -126,14 +127,18 @@ class AncsService : Service() {
     // ANCS uid of the "call in progress" notification, shown as an ongoing activity
     private var ongoingCallUid: Long = -1
 
-    // 依序讀取通知內容。記下事件所屬的連線，斷線後排隊中的舊事件就不會再拿去查詢。
-    private val eventQueue = Channel<QueuedEvent>(Channel.UNLIMITED)
+    // 記下事件所屬的連線，斷線後排隊中的舊事件就不會再拿去查詢。
+    private val eventQueue = ReadingQueue<QueuedEvent>()
 
-    // 排隊中與處理中的事件。讀取內容和 App 名稱都要等 iPhone 回應，這段期間通知可能已在 iPhone 上被清除。
+    // 排隊中、處理中與等待重試的事件。讀取內容和 App 名稱都要等 iPhone 回應，這段期間通知可能已在 iPhone 上被清除。
     private val unfinishedEvents = mutableListOf<QueuedEvent>()
 
     private class QueuedEvent(val event: AncsEvent, val session: AncsSession) {
         var isRemoved = false
+        var failedReads = 0
+
+        /** 斷線期間收到的，現在才補上。 */
+        var isMissed = false
     }
 
     /** 已被清除，或屬於先前的連線：編號已失效，顯示出來也無法操作，之後更不會有人來移除它。 */
@@ -150,6 +155,7 @@ class AncsService : Service() {
         advertiser = (application as AncsApplication).advertiser
         waiter = IPhoneWaiter(this, scope, connectionManager, advertiser, diagnostics::record)
         notificationManager = getSystemService(NotificationManager::class.java)
+        missedMessages = MissedMessages(this)
         vibrator = getSystemService(Vibrator::class.java)
         darkScreenVibration = DarkScreenVibration(this)
 
@@ -212,7 +218,9 @@ class AncsService : Service() {
                 // 讀到 iPhone 名稱時會再收到一次 Connected，那仍是同一次連線
                 if (state is ConnectionState.Connected) {
                     if (!isSessionActive) {
-                        session = AncsSession(System.currentTimeMillis())
+                        val now = System.currentTimeMillis()
+                        session = AncsSession(now)
+                        missedMessages.onConnected(now)
                         diagnostics.record(DiagnosticEvent.CONNECTED)
                     }
                     isSessionActive = true
@@ -250,6 +258,8 @@ class AncsService : Service() {
                         // 這段時間內狀態一改變，collectLatest 就會取消這裡
                         delay(STABLE_CONNECTION_MS)
                         waiter.resetPauses()
+                        session.isSettled = true
+                        saveProgress()
                     }
                     is ConnectionState.Disconnected, is ConnectionState.Error -> {
                         releaseLink()
@@ -314,11 +324,11 @@ class AncsService : Service() {
                 }
             }
             ACTION_CLEAR_ALL -> {
-                Log.i(TAG, "Clearing all notifications (${activeNotificationIds.size} tracked)")
-                activeNotificationIds.forEach { id ->
+                Log.i(TAG, "Clearing all notifications (${shownNotifications.ids.size} tracked)")
+                shownNotifications.ids.forEach { id ->
                     notificationManager.cancel(id)
                 }
-                activeNotificationIds.clear()
+                shownNotifications.clear()
                 notificationManager.cancel(NOTIFICATION_ID_CALL)
             }
             ACTION_STOP -> {
@@ -347,7 +357,6 @@ class AncsService : Service() {
         amsMediaSession.release()
         connectionManager.destroy()
         advertiser.close()
-        eventQueue.close()
         scope.cancel()
     }
 
@@ -435,9 +444,9 @@ class AncsService : Service() {
 
         when {
             event.isAdded || event.isModified -> {
-                // Skip pre-existing notifications at the NS level — don't even
-                // fetch attributes. This avoids GATT writes that trigger system haptics.
-                if (event.isPreExisting) {
+                // 既有的通知要讀到時間，才知道是不是斷線期間漏掉的。沒有上次可比，或是電話，就不必讀
+                val isCall = event.isIncomingCall || event.categoryId == AncsConstants.CATEGORY_ACTIVE_CALL
+                if (event.isPreExisting && (isCall || !missedMessages.isPossible)) {
                     Log.d(TAG, "Skipping pre-existing NS event uid=${event.notificationUid}")
                     return
                 }
@@ -488,14 +497,14 @@ class AncsService : Service() {
                 // Enqueue attribute fetch (for all notifications including calls)
                 val queued = QueuedEvent(event, session)
                 unfinishedEvents += queued
-                eventQueue.trySend(queued)
+                eventQueue.add(queued, isOld = event.isPreExisting)
             }
             event.isRemoved -> {
                 dropUnfinished(event.notificationUid)
                 // Cancel the Android notification and remove from tracking
                 val removedId = notificationIdForUid(event.notificationUid)
                 notificationManager.cancel(removedId)
-                activeNotificationIds.remove(removedId)
+                shownNotifications.remove(removedId)
                 if (event.notificationUid == ongoingCallUid) {
                     Log.i(TAG, "Call in progress ended uid=${event.notificationUid}")
                     clearOngoingCall()
@@ -552,55 +561,67 @@ class AncsService : Service() {
 
     private fun startEventProcessor() {
         scope.launch {
-            for (queued in eventQueue) {
-                process(queued)
-                unfinishedEvents -= queued
+            while (true) {
+                val queued = eventQueue.next()
+                if (process(queued)) {
+                    unfinishedEvents -= queued
+                    saveProgress()
+                } else {
+                    readAgainLater(queued)
+                }
             }
         }
     }
 
-    private suspend fun process(queued: QueuedEvent) {
-        if (isStale(queued)) return
+    /** 等待時不佔用佇列，其他訊息照常處理。 */
+    private fun readAgainLater(queued: QueuedEvent) = scope.launch {
+        delay(READ_RETRY_DELAY_MS)
+        eventQueue.add(queued, isOld = queued.event.isPreExisting)
+    }
+
+    /** 全部處理完才記錄收到哪裡：中途斷線的話，下次要從同一個地方重新找。 */
+    private fun saveProgress() {
+        if (isSessionActive && session.isSettled && unfinishedEvents.isEmpty()) missedMessages.save()
+    }
+
+    /** @return false 表示沒讀到內容，要再試一次 */
+    private suspend fun process(queued: QueuedEvent): Boolean {
+        if (isStale(queued)) return true
         val event = queued.event
         val notification = requester.fetchNotification(event)
-        if (isStale(queued)) return
+        if (isStale(queued)) return true
         if (notification == null) {
             Log.w(TAG, "No attributes received for uid=${event.notificationUid}")
+            // 來電一收到就響鈴了，內容只是補上姓名。晚幾秒才讀到的話可能已經接聽或拒接，不能又響一次
+            if (!event.isIncomingCall && ++queued.failedReads < READ_ATTEMPTS) return false
             diagnostics.record(DiagnosticEvent.NOTIFICATION_READ_FAILED)
-            return
+            return true
         }
         val time = AncsSession.parseDate(notification.date)
-        if (!event.isIncomingCall && queued.session.isBacklog(time, System.currentTimeMillis())) {
-            Log.d(TAG, "Skipping backlog replayed after reconnect uid=${event.notificationUid}")
+        val now = System.currentTimeMillis()
+        val isOld = event.isPreExisting || !event.isIncomingCall && queued.session.isBacklog(time, now)
+        missedMessages.onHandled(time, now)
+        if (isOld && !missedMessages.isMissed(time)) {
+            Log.d(TAG, "Skipping notification from before the disconnection uid=${event.notificationUid}")
             diagnostics.record(DiagnosticEvent.NOTIFICATION_BACKLOG_SKIPPED)
-            return
+            return true
         }
+        queued.isMissed = isOld
         postNotification(queued, notification)
+        return true
     }
 
     private suspend fun postNotification(queued: QueuedEvent, notification: AncsNotification) {
-        val isPreExisting = notification.eventFlags and AncsConstants.EVENT_FLAG_PRE_EXISTING != 0
-
         Log.d(TAG, "postNotification: uid=${notification.uid} cat=${notification.categoryId} " +
-            "flags=0x${notification.eventFlags.toString(16)} preExisting=$isPreExisting")
+            "flags=0x${notification.eventFlags.toString(16)} missed=${queued.isMissed}")
 
-        if (ringsAsCall(notification)) {
+        if (!queued.isMissed && ringsAsCall(notification)) {
             // 來電要立刻顯示，不等 iPhone 回覆 App 名稱
             showIncomingCall(notification.copy(appDisplayName = fallbackAppName(notification.appIdentifier)))
             return
         }
 
-        val delivery = settings.delivery(
-            notification.appIdentifier,
-            isSilentOnIPhone = notification.eventFlags and AncsConstants.EVENT_FLAG_SILENT != 0,
-            minuteOfDay = minuteOfDay()
-        )
-
-        // Skip pre-existing notifications — they're already on the phone.
-        if (isPreExisting) {
-            Log.d(TAG, "Skipping pre-existing notification uid=${notification.uid}")
-            return
-        }
+        val delivery = deliveryOf(queued, notification)
 
         // iOS re-adds some notifications under a new uid without the PreExisting flag
         // (the Phone app's missed call, after every call). Announce each one once.
@@ -639,6 +660,7 @@ class AncsService : Service() {
         val senderName = plan.title
         val messagePreview = plan.text
         val notifTime = AncsSession.parseDate(notification.date) ?: System.currentTimeMillis()
+        if (queued.isMissed && shownNotifications.isFullOfNewerThan(notifTime)) return
 
         val builder = NotificationCompat.Builder(this, plan.channelId)
             .setSmallIcon(icon)
@@ -671,7 +693,39 @@ class AncsService : Service() {
             builder.setStyle(messagingStyle(plan, avatar, appLabel, notifTime))
         }
 
-        // Add action buttons if available
+        addActions(builder, notification, notifId)
+
+        // Never call setNotificationSilent() — it suppresses the heads-up overlay
+        // on Wear OS. Let the channel handle sound/vibration; darkScreenVibration only
+        // steps in where the watch is known not to vibrate.
+
+        // Auto-cleanup: evict oldest notifications if approaching the system cap
+        shownNotifications.add(notifId, notifTime).forEach(notificationManager::cancel)
+
+        if (notification.categoryId == AncsConstants.CATEGORY_ACTIVE_CALL) {
+            showAsOngoingCall(notification, senderName, notifId, builder)
+        }
+
+        notificationManager.notify(notifId, builder.build())
+        darkScreenVibration.onPosted(queued.event, plan.channelId, settings.vibration)
+        diagnostics.record(DiagnosticEvent.NOTIFICATION_SHOWN)
+        app.history.record(
+            HistoryItem(notification.uid, appLabel, senderName, messagePreview, notifTime),
+            enabled = settings.keepHistory
+        )
+    }
+
+    private fun deliveryOf(queued: QueuedEvent, notification: AncsNotification): Delivery {
+        val delivery = settings.delivery(
+            notification.appIdentifier,
+            isSilentOnIPhone = notification.eventFlags and AncsConstants.EVENT_FLAG_SILENT != 0,
+            minuteOfDay = minuteOfDay()
+        )
+        // 晚了才補上的只列出來：重新連上時一次震好幾下，也分不出哪些是剛傳來的
+        return if (queued.isMissed && delivery == Delivery.ALERT) Delivery.QUIET else delivery
+    }
+
+    private fun addActions(builder: NotificationCompat.Builder, notification: AncsNotification, notifId: Int) {
         if (notification.positiveActionLabel != null) {
             val positiveIntent = PendingIntent.getBroadcast(
                 this, notifId,
@@ -690,28 +744,6 @@ class AncsService : Service() {
             )
             builder.addAction(R.drawable.ic_close, notification.negativeActionLabel, negativeIntent)
         }
-
-        // Never call setNotificationSilent() — it suppresses the heads-up overlay
-        // on Wear OS. Let the channel handle sound/vibration; darkScreenVibration only
-        // steps in where the watch is known not to vibrate.
-
-        // Auto-cleanup: evict oldest notifications if approaching the system cap
-        evictOldestIfNeeded()
-
-        if (notification.categoryId == AncsConstants.CATEGORY_ACTIVE_CALL) {
-            showAsOngoingCall(notification, senderName, notifId, builder)
-        }
-
-        notificationManager.notify(notifId, builder.build())
-        darkScreenVibration.onPosted(queued.event, plan.channelId, settings.vibration)
-        // An update (MODIFIED) re-posts the same ID: keep one entry per notification.
-        activeNotificationIds.remove(notifId)
-        activeNotificationIds.addLast(notifId)
-        diagnostics.record(DiagnosticEvent.NOTIFICATION_SHOWN)
-        app.history.record(
-            HistoryItem(notification.uid, appLabel, senderName, messagePreview, notifTime),
-            enabled = settings.keepHistory
-        )
     }
 
     private fun messagingStyle(
@@ -756,18 +788,6 @@ class AncsService : Service() {
     }
 
     private fun minuteOfDay(): Int = LocalTime.now().toSecondOfDay() / 60
-
-    /**
-     * Evict the oldest notifications to stay under the system limit.
-     * Keeps MAX_ACTIVE_NOTIFICATIONS slots, leaving room for service + call notifications.
-     */
-    private fun evictOldestIfNeeded() {
-        while (activeNotificationIds.size >= MAX_ACTIVE_NOTIFICATIONS) {
-            val oldId = activeNotificationIds.removeFirst()
-            notificationManager.cancel(oldId)
-            Log.d(TAG, "Auto-evicted oldest notification id=$oldId (${activeNotificationIds.size} active)")
-        }
-    }
 
     @SuppressLint("WakelockTimeout")
     private fun showIncomingCall(notification: AncsNotification) {
@@ -894,7 +914,7 @@ class AncsService : Service() {
             }
             val notifId = notificationIdForUid(uid)
             notificationManager.cancel(notifId)
-            activeNotificationIds.remove(notifId)
+            shownNotifications.remove(notifId)
         }
     }
 
