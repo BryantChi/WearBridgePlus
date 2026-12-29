@@ -38,7 +38,6 @@ import com.wearos.ancsbridge.model.AncsEvent
 import com.wearos.ancsbridge.model.AncsNotification
 import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.notification.Avatar
-import com.wearos.ancsbridge.notification.DarkScreenVibration
 import com.wearos.ancsbridge.notification.Delivery
 import com.wearos.ancsbridge.notification.HistoryItem
 import com.wearos.ancsbridge.notification.NotificationPlan
@@ -108,7 +107,6 @@ class AncsService : Service() {
     private lateinit var waiter: IPhoneWaiter
     private lateinit var notificationManager: NotificationManager
     private lateinit var vibrator: Vibrator
-    private lateinit var darkScreenVibration: DarkScreenVibration
     private lateinit var amsMediaSession: AmsMediaSession
 
     private val requester = AncsRequester { data -> writeControlPointWithRetry(data) }
@@ -157,7 +155,6 @@ class AncsService : Service() {
         notificationManager = getSystemService(NotificationManager::class.java)
         missedMessages = MissedMessages(this)
         vibrator = getSystemService(Vibrator::class.java)
-        darkScreenVibration = DarkScreenVibration(this)
 
         // Register bond state receiver
         registerReceiver(connectionManager.bondStateReceiver, BondStateReceiver.intentFilter)
@@ -696,8 +693,7 @@ class AncsService : Service() {
         addActions(builder, notification, notifId)
 
         // Never call setNotificationSilent() — it suppresses the heads-up overlay
-        // on Wear OS. Let the channel handle sound/vibration; darkScreenVibration only
-        // steps in where the watch is known not to vibrate.
+        // on Wear OS. Let the channel handle sound/vibration.
 
         // Auto-cleanup: evict oldest notifications if approaching the system cap
         shownNotifications.add(notifId, notifTime).forEach(notificationManager::cancel)
@@ -707,7 +703,6 @@ class AncsService : Service() {
         }
 
         notificationManager.notify(notifId, builder.build())
-        darkScreenVibration.onPosted(queued.event, plan.channelId, settings.vibration)
         diagnostics.record(DiagnosticEvent.NOTIFICATION_SHOWN)
         app.history.record(
             HistoryItem(notification.uid, appLabel, senderName, messagePreview, notifTime),

@@ -12,6 +12,7 @@ import androidx.annotation.ColorInt
 import androidx.annotation.DrawableRes
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.IconCompat
+import java.io.ByteArrayOutputStream
 
 // 品牌本來就用白字配這些顏色：LINE 的綠底對比約 2.4，「訊息」的綠底約 1.8；Snapchat 的黃底只有 1.1
 private const val LEAST_CONTRAST = 1.6
@@ -75,10 +76,16 @@ object Avatar {
     fun letterIcon(name: String): IconCompat? =
         firstLetter(name)?.let { letter -> image { drawLetter(letter, Color.WHITE, SIZE * LETTER_ALONE) } }
 
+    /**
+     * 存成 PNG，不能直接給點陣圖。手錶休眠時，系統會把通知轉交給低功耗晶片，由它震動並列出；
+     * 點陣圖不論大小都用檔案描述元（file descriptor）傳送，而小米 Watch 5 的這條通道不支援，整則通知就轉交失敗。
+     * PNG 是一般資料，16 KB 以內會直接跟著通知送出。
+     */
     private fun image(draw: Canvas.() -> Unit): IconCompat {
         val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         Canvas(bitmap).draw()
-        return IconCompat.createWithBitmap(bitmap)
+        val png = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        return IconCompat.createWithData(png, 0, png.size)
     }
 
     private fun circle(@ColorInt color: Int, content: Canvas.() -> Unit): IconCompat = image {

@@ -5,8 +5,10 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Icon
 import androidx.core.app.NotificationCompat
 import com.wearos.ancsbridge.AncsApplication
+import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.notification.ContentPrivacy
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -120,6 +122,24 @@ class MessageAppearanceTest {
         iPhone.answer(1, LINE, "小明", "")
         iPhone.answerAppName(LINE, "LINE")
         assertNotNull(shown(1)?.getLargeIcon())
+    }
+
+    /**
+     * 小米 Watch 5 實測（2026-12-29）：手錶休眠時，系統把通知轉交給低功耗晶片，由它震動並列出。
+     * 通知裡只要有點陣圖，轉交就會失敗，使用者既感覺不到，也看不到這則通知。
+     */
+    @Test
+    fun `a message can be handed over to the low-power chip while the watch sleeps`() {
+        connect()
+        iPhone.notify(uid = 1)
+        iPhone.answer(1, LINE, "小明", "晚上吃什麼？")
+        iPhone.answerAppName(LINE, "LINE")
+        iPhone.notify(uid = 2, category = AncsConstants.CATEGORY_OTHER)
+        iPhone.answer(2, "com.example.unknown", "提醒", "沒有圖示的 App，小圖示是名稱的第一個字")
+        iPhone.answerAppName("com.example.unknown", "貓咪日記")
+        val icons = listOf(1, 2).flatMap { listOf(shown(it)!!.smallIcon, shown(it)!!.getLargeIcon(), shown(it)!!.avatar!!.toIcon(app)) }
+        assertEquals(6, icons.size)
+        assertTrue(icons.none { it.type == Icon.TYPE_BITMAP || it.type == Icon.TYPE_ADAPTIVE_BITMAP })
     }
 
     /** 頭像上的字也是內容：選擇只顯示 App 名稱時，不能從頭像看出是誰傳來的。 */

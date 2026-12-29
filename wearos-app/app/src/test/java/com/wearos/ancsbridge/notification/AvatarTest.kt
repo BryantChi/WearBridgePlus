@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.os.Parcel
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.IconCompat
 import com.wearos.ancsbridge.ancs.APP_ICONS
@@ -114,6 +115,27 @@ class AvatarTest {
     fun `a name without any letter has no avatar of its own`() {
         assertNull(Avatar.ofPerson("🐱🐱"))
         assertNull(Avatar.ofPerson(""))
+    }
+
+    /**
+     * 圖片資料超過 16 KB，系統就會改用檔案描述元傳送，手錶休眠時的轉交又會失敗
+     * （AOSP 16 Parcel.cpp 的 BLOB_INPLACE_LIMIT）。
+     */
+    @Test
+    fun `every avatar is small enough to be sent along with the notification`() {
+        fun size(icon: IconCompat) = Parcel.obtain().run {
+            icon.toIcon(context).writeToParcel(this, 0)
+            dataSize().also { recycle() }
+        }
+        val largest = APP_ICONS.maxOf { app ->
+            val id = app.ids.trim().split(Regex("\\s+")).first()
+            val avatar = Avatar.ofApp(
+                context, AppIconMapper.getIcon(context, id, AncsConstants.CATEGORY_OTHER, null), AppIconMapper.getColor(id),
+                AppIconMapper.getLogo(id)
+            )
+            maxOf(size(avatar), size(Avatar.of("龘", context, avatar)))
+        }
+        assertTrue("最大的有 $largest 位元組", largest in 500..16 * 1024)
     }
 
     /** 存到 build/reports/screens 供人工檢查。 */

@@ -107,7 +107,7 @@ class AppIconMapperTest {
 
         fun pixels(name: String?) = draw(letter(name).loadDrawable(context)!!).pixels().toList()
 
-        assertEquals(Icon.TYPE_BITMAP, letter("貓咪日記").type)
+        assertEquals("畫出來的字，用能轉交給低功耗晶片的格式", Icon.TYPE_DATA, letter("貓咪日記").type)
         assertNotNull(draw(letter("貓咪日記").loadDrawable(context)!!).ink())
         assertFalse("不同的字要看得出不同", pixels("貓咪日記") == pixels("狗狗日記"))
         // 名稱開頭常有 emoji、引號或看不見的方向字元，略過後才是使用者認得的字
