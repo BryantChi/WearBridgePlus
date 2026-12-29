@@ -3,6 +3,7 @@ package com.wearos.ancsbridge.health
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
+import android.database.sqlite.SQLiteCantOpenDatabaseException
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteDiskIOException
@@ -24,7 +25,7 @@ import java.time.LocalDate
  * App 一啟動就會讀這裡，丟出例外的話連 iPhone 通知都收不到。所以以下情況都不丟出，讀取回傳空的，寫入算失敗：
  * - 打不開或升級失敗：檔案不動，下一次讀寫再試。
  * - 檔案損毀：改名保留（最多 [MAX_DAMAGED] 份），下一次讀寫建立新的。
- * - 磁碟已滿或讀寫錯誤：這一次寫入整個復原，現有資料不變。
+ * - 磁碟已滿、讀寫錯誤，或建不出復原用的日誌檔：這一次寫入整個復原，現有資料不變，檔案不搬動。
  *
  * 其他 SQL 錯誤是程式寫錯，照常丟出。
  *
@@ -291,7 +292,7 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
         null
     }
 
-    /** @return 檔案損毀、磁碟已滿或讀寫錯誤時是 null。其他錯誤照常丟出 */
+    /** @return 檔案損毀、磁碟已滿、讀寫錯誤或建不出日誌檔時是 null。其他錯誤照常丟出 */
     private fun <T : Any> guarded(action: () -> T): T? = try {
         action()
     } catch (e: SQLiteDatabaseCorruptException) {
@@ -303,6 +304,10 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
         null
     } catch (e: SQLiteDiskIOException) {
         Log.e(TAG, "Health database not readable or writable: ${e.javaClass.simpleName}")
+        null
+    } catch (e: SQLiteCantOpenDatabaseException) {
+        // 資料庫已經打開，也可能在寫入前建立 -journal 檔時發生
+        Log.e(TAG, "Health database file not opened: ${e.javaClass.simpleName}")
         null
     }
 
