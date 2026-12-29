@@ -121,6 +121,28 @@ iPhone 測試的限制：App 需要 iOS 26，但本機只有 iOS 18.0 模擬器�
 - **清單也會晚更新**：通知已即時送出，但使用者切回主頁後才在通知中心看到。當時最上層是運動 App，不是錶面。因此只由 App 自己震動，不能解決清單的問題。
 - **已知的反例**：前一晚的記錄裡，螢幕亮著時，最上層是其他 App 也會震動。
 - **其他專案與網路**：上游沒有更新的提交，也沒有人回報這個問題。另外搜尋了 34 個相關專案的程式與文件，沒有找到小米 Watch 5 這個現象的記錄。Orbit（同一個上游的分支）的來電與 Galaxios 的來電都由 App 自己震動；前者用通知類的用途（`USAGE_RINGTONE`），註解說明螢幕關閉時仍會震。
-- **採用的做法（1.0.8，待實機驗證）**：螢幕暗著、沒有在充電時，由 App 補上震動。[Android 16 原始碼](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/services/core/java/com/android/server/vibrator/VibrationSettings.java)允許背景 App 以 `USAGE_NOTIFICATION` 震動，並會自動套用靜音與震動強度。只用在小米 Watch 5，其他手錶會變成震兩次。
+- **1.0.8 的做法（實測無效，見下一節）**：螢幕暗著、沒有在充電時，由 App 補上震動。[Android 16 原始碼](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/services/core/java/com/android/server/vibrator/VibrationSettings.java)允許背景 App 以 `USAGE_NOTIFICATION` 震動，並會自動套用靜音與震動強度。只用在小米 Watch 5，其他手錶會變成震兩次。
 - **沒有採用：收到訊息就點亮螢幕**。wear-bridge 試過後移除，因為彈出方式仍由系統決定；而且每則都亮會多耗電，夜間也刺眼。
-- **系統介面不震動的條件還不知道**：螢幕暗時最上層是不是錶面；通知有沒有自己的群組、是不是公開顯示、優先程度。下一步是 TEST_PLAN B16，用不屬於本 App 的通知對照，不需要改程式。
+- **系統介面不震動的條件**：見下一節。
+
+### 休眠時不震動、連續震動（2026-12-29）
+
+1.0.9 正式版，手錶戴著、勿擾關閉、鈴聲模式為震動、沒有省電。
+
+- **看起來亮著不代表醒著**：使用者看到錶面亮著，系統其實在休眠（`mWakefulness=Dozing`）。這時由低功耗晶片（MCU）顯示錶面，通知也要由系統轉交給它，由它震動並列出。
+- **原因：轉交失敗**。休眠時收到的訊息，手錶記錄每則都有：
+  - `[OffloadStreamListener] Failure to complete request #postLocalNotifications`
+  - `Could not write bitmap blob file descriptor`，出現在寫入寄件人頭像的時候
+- **對照**：
+
+| 休眠時貼出 | 轉交 | 使用者 |
+|---|---|---|
+| 1.0.9 的訊息 3 則（1193～1195，有頭像） | 都失敗 | 1195 確認沒有震動，也沒有馬上列出 |
+| adb 的測試通知 3 則（沒有圖片） | 沒有錯誤 | 有震動，直接在通知中心看得到 |
+
+- **為什麼**：依 Android 16 原始碼，[`Icon`](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/graphics/java/android/graphics/drawable/Icon.java) 傳送點陣圖時，不論大小都會改用檔案描述元（file descriptor），而手錶的這條通道不支援。所以把圖片縮小沒有用。改存成 PNG 資料就走另一條路，[16 KB 以內](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/android16-release/libs/binder/Parcel.cpp)會直接跟著通知送出。
+- **從 1.0.5 開始**：頭像是那一版加入的。
+- **1.0.8 的補震沒有用**：每次都被系統擋下（`ignored_app_ops`），而且不是真正的原因，已移除。晶片的震動不會出現在 `dumpsys vibrator_manager`，所以不能用「沒有紀錄」判斷沒有震動。
+- 1196、1197 也是休眠時收到，卻沒有錯誤，原因不明。
+- **連續震動不是讀取造成的**：系統介面的震動都緊接在貼出通知之後，包括「靜音」頻道與連線狀態的通知。另外，手錶醒著時，貼出約 3 秒後常常再震一次，時間與 Android 16 的強制併組相同。**這一項還沒有修正**，要先看修正轉交後是否仍然發生。
+- **訊息變少**：用測試重現了 4 種情況，見 CHANGELOG。實際遇到的是哪一種，從記錄無法判斷。
