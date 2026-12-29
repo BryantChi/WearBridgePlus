@@ -72,10 +72,11 @@ class BleConnectionManager(
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
-    private val _notificationSourceEvents = MutableSharedFlow<ByteArray>(extraBufferCapacity = 64)
+    // 不設上限：剛連上時，iPhone 會把通知中心的上百則一口氣送來，放不下的會直接消失
+    private val _notificationSourceEvents = MutableSharedFlow<ByteArray>(extraBufferCapacity = Int.MAX_VALUE)
     val notificationSourceEvents: SharedFlow<ByteArray> = _notificationSourceEvents.asSharedFlow()
 
-    private val _dataSourceEvents = MutableSharedFlow<ByteArray>(extraBufferCapacity = 64)
+    private val _dataSourceEvents = MutableSharedFlow<ByteArray>(extraBufferCapacity = Int.MAX_VALUE)
     val dataSourceEvents: SharedFlow<ByteArray> = _dataSourceEvents.asSharedFlow()
 
     private val _callStateEvents = MutableSharedFlow<ByteArray>(extraBufferCapacity = 16)

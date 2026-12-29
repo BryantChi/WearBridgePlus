@@ -494,6 +494,16 @@ class FakeIPhone(private val app: Application) {
     private fun event(uid: Int, event: Int, category: Int, flags: Int) =
         byteArrayOf(event.toByte(), flags.toByte(), category.toByte(), 1, uid.toByte(), 0, 0, 0)
 
+    /** 剛連上時，通知中心的所有通知一口氣送到，手錶來不及一則一則處理。 */
+    fun notifyAllAtOnce(uids: IntRange, flags: Int) {
+        uids.forEach {
+            link.gattCallback.onCharacteristicChanged(
+                gatt, source, event(it, AncsConstants.EVENT_ID_ADDED, AncsConstants.CATEGORY_SOCIAL, flags)
+            )
+        }
+        idle()
+    }
+
     fun remove(uid: Int, category: Int = AncsConstants.CATEGORY_SOCIAL) =
         notify(uid, AncsConstants.EVENT_ID_REMOVED, category)
 

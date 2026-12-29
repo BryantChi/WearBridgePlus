@@ -17,30 +17,29 @@ class RedeliveryFilter(private val capacity: Int = 200) {
 
     private val seen = LinkedHashSet<String>()
 
-    /**
-     * Records the notification.
-     * @return true if an identical one was already recorded, i.e. this is a redelivery.
-     */
-    fun isRedelivery(notification: AncsNotification): Boolean {
-        val date = notification.date
-        if (date.isNullOrEmpty()) return false
+    /** @return true if an identical one was already remembered, i.e. this is a redelivery. */
+    fun isRedelivery(notification: AncsNotification): Boolean = keyOf(notification) in seen
 
-        val key = listOf(
+    /** Only once it is certain to be handled: whatever is remembered is never shown again. */
+    fun remember(notification: AncsNotification) {
+        val key = keyOf(notification) ?: return
+        if (seen.add(key) && seen.size > capacity) {
+            val oldest = seen.iterator()
+            oldest.next()
+            oldest.remove()
+        }
+    }
+
+    private fun keyOf(notification: AncsNotification): String? {
+        val date = notification.date
+        if (date.isNullOrEmpty()) return null
+        return listOf(
             notification.appIdentifier,
             notification.title,
             notification.subtitle.orEmpty(),
             notification.message,
             date
         ).joinToString(SEPARATOR)
-
-        if (!seen.add(key)) return true
-
-        if (seen.size > capacity) {
-            val oldest = seen.iterator()
-            oldest.next()
-            oldest.remove()
-        }
-        return false
     }
 
     private companion object {

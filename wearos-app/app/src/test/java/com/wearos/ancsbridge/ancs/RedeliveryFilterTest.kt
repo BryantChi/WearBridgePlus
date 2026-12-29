@@ -31,6 +31,8 @@ class RedeliveryFilterTest {
         val filter = RedeliveryFilter()
 
         assertFalse(filter.isRedelivery(notification(uid = 24)))
+        assertFalse("還沒處理完，再送來一次仍然要顯示", filter.isRedelivery(notification(uid = 26)))
+        filter.remember(notification(uid = 26))
         assertTrue(filter.isRedelivery(notification(uid = 28)))
         assertTrue(filter.isRedelivery(notification(uid = 30)))
     }
@@ -38,7 +40,7 @@ class RedeliveryFilterTest {
     @Test
     fun `a later notification with the same text is not a redelivery`() {
         val filter = RedeliveryFilter()
-        filter.isRedelivery(notification(uid = 1, date = "20261203T145000"))
+        filter.remember(notification(uid = 1, date = "20261203T145000"))
 
         assertFalse(filter.isRedelivery(notification(uid = 2, date = "20261203T201013")))
     }
@@ -46,7 +48,7 @@ class RedeliveryFilterTest {
     @Test
     fun `different content at the same second is not a redelivery`() {
         val filter = RedeliveryFilter()
-        filter.isRedelivery(notification(uid = 1, message = "Someone"))
+        filter.remember(notification(uid = 1, message = "Someone"))
 
         assertFalse(filter.isRedelivery(notification(uid = 2, message = "Someone else")))
     }
@@ -55,16 +57,16 @@ class RedeliveryFilterTest {
     fun `a notification without a timestamp is never a redelivery`() {
         val filter = RedeliveryFilter()
 
-        assertFalse(filter.isRedelivery(notification(uid = 1, date = null)))
+        filter.remember(notification(uid = 1, date = null))
         assertFalse(filter.isRedelivery(notification(uid = 2, date = null)))
     }
 
     @Test
     fun `the oldest entry is forgotten once capacity is exceeded`() {
         val filter = RedeliveryFilter(capacity = 2)
-        filter.isRedelivery(notification(uid = 1, message = "a"))
-        filter.isRedelivery(notification(uid = 2, message = "b"))
-        filter.isRedelivery(notification(uid = 3, message = "c"))
+        filter.remember(notification(uid = 1, message = "a"))
+        filter.remember(notification(uid = 2, message = "b"))
+        filter.remember(notification(uid = 3, message = "c"))
 
         assertFalse(filter.isRedelivery(notification(uid = 4, message = "a")))
         assertTrue(filter.isRedelivery(notification(uid = 5, message = "c")))

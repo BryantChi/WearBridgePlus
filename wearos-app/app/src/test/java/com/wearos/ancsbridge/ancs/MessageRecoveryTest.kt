@@ -295,10 +295,12 @@ class MessageRecoveryTest {
     @Test
     fun `a message overtaken by a newer one is found again`() {
         connectAndReceiveOne()
+        val overtaken = later(1)
+        receive(2, later(30))
         iPhone.dropLink()
         reconnect()
-        receive(2, clock - 30_000, flags = OLD)
-        assertQuiet(2)
+        receive(3, overtaken, flags = OLD)
+        assertQuiet(3)
     }
 
     @Test
@@ -359,6 +361,74 @@ class MessageRecoveryTest {
         reconnect()
         receive(50, missed, flags = OLD)
         assertQuiet(50)
+    }
+
+    /** iPhone 的通知中心可能有上百則，一口氣送到時一則都不能掉。 */
+    @Test
+    fun `a missed message is found among a hundred old ones`() {
+        connectAndReceiveOne()
+        val received = clock
+        val missed = later(5)
+        iPhone.dropLink()
+        reconnect()
+        iPhone.notifyAllAtOnce(1..100, flags = OLD)
+        (1..99).forEach { answer(it, received - 3_600_000) }
+        answer(100, missed)
+        assertQuiet(100)
+    }
+
+    /** 內容已經讀到，等 App 名稱時斷線：重連後 iPhone 再送一次，不能當成已經顯示過。 */
+    @Test
+    fun `a message is not lost when the link drops while its app name is read`() {
+        lastHandled(clock)
+        connect()
+        iPhone.notify(1)
+        val time = later(1)
+        iPhone.answer(1, LINE, "小明", "第 1 則", time = time)
+        assertEquals("正在等 App 名稱", AncsConstants.COMMAND_GET_APP_ATTRIBUTES, iPhone.lastCommand)
+        iPhone.dropLink()
+        reconnect()
+        receive(1, time, flags = OLD)
+        assertNotNull(shown(1))
+    }
+
+    /** 重新開機前收過的訊息，新的程序沒有紀錄可以比對，第二次連線也不能再列一次。 */
+    @Test
+    fun `messages from before a restart are not listed on a later connection either`() {
+        connectAndReceiveOne()
+        val received = clock
+        restartWatch()
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        receive(1, received, flags = OLD)
+        idleFor(Duration.ofSeconds(61))
+        iPhone.dropLink()
+        reconnect()
+        receive(1, received, flags = OLD)
+        assertNull(shown(1))
+    }
+
+    /** 斷線期間來了好幾則，連上時一起送到。每則都提醒，手錶就會震個不停。 */
+    @Test
+    fun `messages from a short disconnection alert only once`() {
+        connectAndReceiveOne()
+        iPhone.dropLink()
+        reconnect()
+        (2..4).forEach { receive(it, later(1)) }
+        assertEquals(1, (2..4).count { shown(it)?.channelId != AncsApplication.CHANNEL_QUIET })
+        receive(5, System.currentTimeMillis())
+        assertNotEquals("剛傳來的照常提醒", AncsApplication.CHANNEL_QUIET, shown(5)?.channelId)
+    }
+
+    /** 已經顯示過的又送來一次，不能用掉那唯一一次提醒。 */
+    @Test
+    fun `a message shown before does not use up the one alert`() {
+        connectAndReceiveOne()
+        val shown = clock
+        iPhone.dropLink()
+        reconnect()
+        receive(1, shown)
+        receive(2, later(1))
+        assertNotEquals(AncsApplication.CHANNEL_QUIET, shown(2)?.channelId)
     }
 
     // endregion

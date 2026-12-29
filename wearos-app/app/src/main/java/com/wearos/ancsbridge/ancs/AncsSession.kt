@@ -29,6 +29,18 @@ class AncsSession(private val startedAt: Long) {
             notificationTime != null &&
             notificationTime < startedAt - CLOCK_TOLERANCE_MS
 
+    private var hasOneFromBefore = false
+
+    /**
+     * 斷線期間來了好幾則時，連上後會一起送到，不一定標有 PreExisting。只有第一則要提醒，
+     * 其餘的列出來就好，否則手錶會震個不停。
+     */
+    fun isAnotherFromBefore(notificationTime: Long?, now: Long): Boolean {
+        if (now - startedAt >= GRACE_PERIOD_MS || notificationTime == null) return false
+        if (notificationTime >= startedAt - ROUNDING_MS) return false
+        return hasOneFromBefore.also { hasOneFromBefore = true }
+    }
+
     fun accepts(sessionId: Long): Boolean = sessionId == id
 
     companion object {
@@ -36,6 +48,9 @@ class AncsSession(private val startedAt: Long) {
 
         // 手錶與 iPhone 的時鐘可能有些微誤差
         private const val CLOCK_TOLERANCE_MS = 120_000L
+
+        // iPhone 的時間只到秒；剛連上才傳來的訊息，不能因為幾秒的誤差就不提醒
+        private const val ROUNDING_MS = 5_000L
 
         /** ANCS 的時間是 iPhone 當地時間，不含時區，以手錶的時區解讀。 */
         fun parseDate(date: String?, zone: TimeZone = TimeZone.getDefault()): Long? {

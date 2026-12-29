@@ -613,8 +613,6 @@ class AncsService : Service() {
             return
         }
 
-        val delivery = deliveryOf(queued, notification)
-
         // iOS re-adds some notifications under a new uid without the PreExisting flag
         // (the Phone app's missed call, after every call). Announce each one once.
         if (redeliveryFilter.isRedelivery(notification)) {
@@ -624,6 +622,9 @@ class AncsService : Service() {
 
         val appName = resolveAppName(notification.appIdentifier)
         if (isStale(queued)) return
+        // 確定要處理了才記下。等 App 名稱時斷線的話，重連後 iPhone 會再送一次，那時還要顯示
+        redeliveryFilter.remember(notification)
+        val delivery = deliveryOf(queued, notification)
         // 被過濾的 App 也要記下來，使用者才能在設定裡找到它並改回來
         app.notificationSettings.recordApp(notification.appIdentifier, appName ?: notification.appIdentifier)
         if (delivery == Delivery.DROP) {
@@ -711,8 +712,11 @@ class AncsService : Service() {
             isSilentOnIPhone = notification.eventFlags and AncsConstants.EVENT_FLAG_SILENT != 0,
             minuteOfDay = minuteOfDay()
         )
+        if (delivery != Delivery.ALERT) return delivery
         // 晚了才補上的只列出來：重新連上時一次震好幾下，也分不出哪些是剛傳來的
-        return if (queued.isMissed && delivery == Delivery.ALERT) Delivery.QUIET else delivery
+        val isQuiet = queued.isMissed ||
+            queued.session.isAnotherFromBefore(AncsSession.parseDate(notification.date), System.currentTimeMillis())
+        return if (isQuiet) Delivery.QUIET else Delivery.ALERT
     }
 
     private fun addActions(builder: NotificationCompat.Builder, notification: AncsNotification, notifId: Int) {
