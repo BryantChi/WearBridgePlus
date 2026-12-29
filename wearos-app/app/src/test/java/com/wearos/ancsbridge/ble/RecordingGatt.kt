@@ -38,6 +38,7 @@ internal object Bluetooth {
         held.clear()
         isBusy = false
         holdsResults = false
+        reportsOwnDisconnect = true
         mtuReports = null
         healthSubscriptionResult = BluetoothGatt.GATT_SUCCESS
     }
@@ -47,9 +48,12 @@ internal object Bluetooth {
         held += result
     }
 
-    /** 回報最早那一筆還沒有結果的寫入。 */
-    fun report(status: Int = BluetoothGatt.GATT_SUCCESS) {
-        isBusy = false
+    /** 主動斷線後會不會回報。真的系統在關閉連線後就不再回報。 */
+    var reportsOwnDisconnect = true
+
+    /** 回報最早那一筆還沒有結果的寫入。[staysBusy]：系統接著又在忙別的。 */
+    fun report(status: Int = BluetoothGatt.GATT_SUCCESS, staysBusy: Boolean = false) {
+        isBusy = staysBusy
         held.removeFirst()(status)
     }
 
@@ -147,7 +151,7 @@ class RecordingGatt : ShadowBluetoothGatt() {
     @Filter(order = Filter.Order.AFTER)
     override fun disconnect() {
         record("disconnect")
-        super.disconnect()
+        if (Bluetooth.reportsOwnDisconnect) super.disconnect()
     }
 
     @Filter(order = Filter.Order.AFTER)

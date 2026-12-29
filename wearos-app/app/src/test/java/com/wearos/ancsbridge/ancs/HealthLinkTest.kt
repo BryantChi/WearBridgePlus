@@ -139,6 +139,23 @@ class HealthLinkTest {
         assertNotNull(link)
     }
 
+    /** 系統剛好在音樂控制等著重試時有空，也不能插隊。 */
+    @Test
+    fun `the health service does not jump the queue while music waits for another try`() {
+        link()
+        Bluetooth.holdsResults = true
+        seconds(2.1)
+        assertEquals("subscribe remote command", Bluetooth.operations.last { it.startsWith("subscribe") })
+        Bluetooth.report(staysBusy = true) // 下一個訂閱被拒絕，0.3 秒後才重試
+        Bluetooth.holdsResults = false
+        Bluetooth.isBusy = false
+        seconds(5.0)
+        assertEquals(
+            listOf("subscribe entity update", "subscribe health reply"),
+            Bluetooth.operations.filter { it.startsWith("subscribe") }.takeLast(2)
+        )
+    }
+
     private fun connectAndList(): List<String> {
         link()
         seconds(5.0)
@@ -393,6 +410,7 @@ class HealthLinkTest {
 
     @Test
     fun `the link ends with the service`() {
+        Bluetooth.reportsOwnDisconnect = false
         assertEndsWhen { manager.destroy() }
     }
 
