@@ -165,9 +165,14 @@ class AmsClient(
             repeat(WRITE_ATTEMPTS) { attempt ->
                 val gatt = gattProvider() ?: return@withLock false
                 writeResults.tryReceive() // drop a stale result from a timed-out write
-                val rc = gatt.writeCharacteristic(
-                    characteristic, value, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                )
+                // 系統的藍牙程序當掉時，新版的寫入函式會丟出例外（舊版只返回 false），不攔截的話整個 App 會閃退。
+                // 當成被拒絕就好。只能包住這一次呼叫：協程的取消也是 RuntimeException，包到會暫停的部分就會被吃掉
+                val rc = try {
+                    gatt.writeCharacteristic(characteristic, value, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
+                } catch (_: RuntimeException) {
+                    Log.w(TAG, "The Bluetooth process failed during a write")
+                    BluetoothStatusCodes.ERROR_UNKNOWN
+                }
                 if (rc == BluetoothStatusCodes.SUCCESS) {
                     val status = withTimeoutOrNull(WRITE_TIMEOUT_MS) { writeResults.receive() }
                     if (status != BluetoothGatt.GATT_SUCCESS) {
