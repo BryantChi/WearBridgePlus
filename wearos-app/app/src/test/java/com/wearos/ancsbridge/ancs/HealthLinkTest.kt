@@ -494,6 +494,33 @@ class HealthLinkTest {
         assertEquals(listOf(listOf<Byte>(7)), received)
     }
 
+    /**
+     * 健康訂閱的結果與其他訂閱無關。當成別人的，還在等重試的那一筆就會被插隊，順序跟著改變。
+     * 真正會發生的是舊連線的結果晚到，這時新的連線正在訂閱音樂控制。
+     */
+    @Test
+    fun `a late subscription result does not disturb the other subscriptions`() {
+        connect()
+        val oldCallback = iPhone.link.gattCallback
+        val oldGatt = ReflectionHelpers.getField<BluetoothGatt>(iPhone.link, "real")
+        val subscription = oldGatt.getService(AncsConstants.HEALTH_SERVICE_UUID)
+            .getCharacteristic(AncsConstants.HEALTH_REPLY_UUID).getDescriptor(AncsConstants.CCCD_UUID)
+        iPhone.dropLink()
+        seconds(5.0)
+        iPhone.accept()
+        seconds(1.4)
+        Bluetooth.operations.clear()
+        Bluetooth.isBusy = true
+        seconds(0.2) // 第一筆被拒絕，0.3 秒後才重試
+        Bluetooth.isBusy = false
+        oldCallback.onDescriptorWrite(oldGatt, subscription, BluetoothGatt.GATT_SUCCESS)
+        seconds(5.0)
+        assertEquals(
+            listOf("subscribe remote command", "subscribe entity update", "subscribe health reply"),
+            Bluetooth.operations.filter { it.startsWith("subscribe") }
+        )
+    }
+
     // endregion
 
     // region 系統又回報一次找到的服務
