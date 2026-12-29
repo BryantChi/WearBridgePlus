@@ -8,6 +8,7 @@ import com.wearos.ancsbridge.ams.AmsConstants
 import org.robolectric.annotation.Filter
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
 import org.robolectric.shadows.ShadowBluetoothGatt
 import java.util.UUID
 
@@ -18,9 +19,30 @@ internal object Bluetooth {
     /** 系統正在忙，寫入會當場被拒絕，而且沒有回報。 */
     var isBusy = false
 
+    /** 寫入後先不回報結果，由 [report] 決定何時回報。和真的系統一樣，回報以前不接受下一筆。 */
+    var holdsResults = false
+    private val held = ArrayDeque<(Int) -> Unit>()
+
+    /** 送到健康服務的內容。 */
+    val uploads = mutableListOf<ByteArray>()
+
     fun reset() {
         operations.clear()
+        uploads.clear()
+        held.clear()
         isBusy = false
+        holdsResults = false
+    }
+
+    fun hold(result: (Int) -> Unit) {
+        isBusy = true
+        held += result
+    }
+
+    /** 回報最早那一筆還沒有結果的寫入。 */
+    fun report(status: Int = BluetoothGatt.GATT_SUCCESS) {
+        isBusy = false
+        held.removeFirst()(status)
     }
 
     private val names = mapOf(
@@ -28,6 +50,8 @@ internal object Bluetooth {
         AncsConstants.DATA_SOURCE_UUID to "data source",
         AncsConstants.CONTROL_POINT_UUID to "control point",
         AncsConstants.CALL_STATE_CHARACTERISTIC_UUID to "call state",
+        AncsConstants.HEALTH_UPLOAD_UUID to "health upload",
+        AncsConstants.HEALTH_REPLY_UUID to "health reply",
         AmsConstants.REMOTE_COMMAND_UUID to "remote command",
         AmsConstants.ENTITY_UPDATE_UUID to "entity update"
     )
@@ -38,6 +62,9 @@ internal object Bluetooth {
 /** 記下每一個會用到藍牙的操作，其餘和 Robolectric 內建的相同。 */
 @Implements(BluetoothGatt::class)
 class RecordingGatt : ShadowBluetoothGatt() {
+
+    @RealObject
+    private lateinit var real: BluetoothGatt
 
     private fun record(operation: String) {
         Bluetooth.operations += operation
@@ -71,6 +98,10 @@ class RecordingGatt : ShadowBluetoothGatt() {
     override fun writeDescriptor(descriptor: BluetoothGattDescriptor): Boolean {
         if (Bluetooth.isBusy) return false
         record("subscribe ${Bluetooth.nameOf(descriptor.characteristic.uuid)}")
+        if (Bluetooth.holdsResults) {
+            Bluetooth.hold { gattCallback.onDescriptorWrite(real, descriptor, it) }
+            return true
+        }
         return super.writeDescriptor(descriptor)
     }
 
@@ -91,6 +122,11 @@ class RecordingGatt : ShadowBluetoothGatt() {
     override fun writeCharacteristic(characteristic: BluetoothGattCharacteristic, value: ByteArray, writeType: Int): Int {
         if (Bluetooth.isBusy) return BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY
         record("write ${Bluetooth.nameOf(characteristic.uuid)} type $writeType")
+        if (characteristic.uuid == AncsConstants.HEALTH_UPLOAD_UUID) Bluetooth.uploads += value
+        if (Bluetooth.holdsResults) {
+            Bluetooth.hold { gattCallback.onCharacteristicWrite(real, characteristic, it) }
+            return BluetoothStatusCodes.SUCCESS
+        }
         return super.writeCharacteristic(characteristic, value, writeType)
     }
 
