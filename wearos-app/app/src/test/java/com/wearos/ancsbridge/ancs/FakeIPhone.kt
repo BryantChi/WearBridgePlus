@@ -20,6 +20,7 @@ import android.bluetooth.le.BluetoothLeAdvertiser
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
+import com.wearos.ancsbridge.ams.AmsConstants
 import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.ble.ReconnectMode
@@ -101,6 +102,9 @@ class FakeIPhone(private val app: Application) {
     var offersAncs = true
     var offersCompanion = false
 
+    /** 音樂控制（AMS）。 */
+    var offersMusic = false
+
     /** ANCS 服務少了必要的特徵值（characteristic）。 */
     var isAncsIncomplete = false
 
@@ -112,6 +116,10 @@ class FakeIPhone(private val app: Application) {
     private val quickReply = characteristic(AncsConstants.QUICK_REPLY_CHARACTERISTIC_UUID)
     private val callState = characteristic(AncsConstants.CALL_STATE_CHARACTERISTIC_UUID)
     private val companion = service(AncsConstants.COMPANION_SERVICE_UUID, quickReply, callState)
+    private val music = service(
+        AmsConstants.AMS_SERVICE_UUID,
+        characteristic(AmsConstants.REMOTE_COMMAND_UUID), characteristic(AmsConstants.ENTITY_UPDATE_UUID)
+    )
     private val unrelated = service(UUID.fromString("0000180a-0000-1000-8000-00805f9b34fb"))
 
     /** 手錶開過的連線，依照先後順序。 */
@@ -438,6 +446,7 @@ class FakeIPhone(private val app: Application) {
         link.addDiscoverableService(unrelated)
         if (offersAncs) link.addDiscoverableService(if (isAncsIncomplete) service(AncsConstants.ANCS_SERVICE_UUID) else ancs)
         if (offersCompanion) link.addDiscoverableService(companion)
+        if (offersMusic) link.addDiscoverableService(music)
         listOf(source, data).forEach(link::allowCharacteristicNotification)
     }
 
