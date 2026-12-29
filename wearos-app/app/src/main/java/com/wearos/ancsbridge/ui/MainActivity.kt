@@ -1,12 +1,17 @@
 package com.wearos.ancsbridge.ui
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -46,8 +51,14 @@ class MainActivity : ComponentActivity() {
         else viewModel.showPairWithoutAppPermissionDenied()
     }
 
+    /** 點了「有新版本」，還沒切換到更新頁。 */
+    private var updateRequested by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // 畫面因語言等設定改變而重建時，拿到的還是同一個 Intent，不能又跳回更新頁
+        updateRequested = savedInstanceState == null && intent.asksForUpdate()
 
         requestPermissionsIfNeeded()
         keepWorkoutInForeground()
@@ -56,13 +67,25 @@ class MainActivity : ComponentActivity() {
             AncsBridgeTheme {
                 MainScreen(
                     viewModel = viewModel,
-                    startRoute = UPDATE_ROUTE.takeIf { intent.action == ACTION_SHOW_UPDATE && savedInstanceState == null },
+                    updateRequested = updateRequested,
+                    onUpdateShown = { updateRequested = false },
                     onPairWithoutApp = ::requestAdvertisePermissionAndPair,
                     onFixPermissions = ::openAppSettings
                 )
             }
         }
     }
+
+    /**
+     * App 已經開著時，點通知或從清單打開會進到這裡，不會執行 onCreate。
+     * 這裡不啟動服務，否則按過「中斷連線」之後，點任何一則通知都會重新連線。
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.asksForUpdate()) updateRequested = true
+    }
+
+    private fun Intent.asksForUpdate() = getBooleanExtra(EXTRA_SHOW_UPDATE, false)
 
     /**
      * 運動進行中要有前景服務，關掉螢幕後才收得到資料。系統只允許畫面看得到時啟動它，所以由畫面負責；
@@ -131,7 +154,18 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        /** 點「有新版本」通知時直接打開更新頁。 */
-        const val ACTION_SHOW_UPDATE = "com.wearos.ancsbridge.SHOW_UPDATE"
+        private const val EXTRA_SHOW_UPDATE = "show_update"
+
+        /**
+         * 通知用來打開 App 的 Intent，內容和 App 清單用的相同，系統才會回到原本的畫面。
+         * 不同的話，權限視窗蓋在上面時會再疊一個畫面。
+         *
+         * @param showUpdate 直接打開更新頁。系統比對時不看附加資料，所以這種 PendingIntent 要用自己的編號
+         */
+        fun openIntent(context: Context, showUpdate: Boolean = false): Intent =
+            Intent(context, MainActivity::class.java)
+                .setAction(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .apply { if (showUpdate) putExtra(EXTRA_SHOW_UPDATE, true) }
     }
 }

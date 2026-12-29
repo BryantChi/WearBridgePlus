@@ -1,7 +1,6 @@
 package com.wearos.ancsbridge.ui
 
 import android.app.Application
-import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -45,7 +44,7 @@ class MainActivityTest {
     @Test
     fun `the notification about a new version opens the update page`() {
         (app as AncsApplication).setUpdateMode(UpdateMode.OFF) // 測試時不要真的連上 GitHub
-        val tap = Intent(app, MainActivity::class.java).setAction(MainActivity.ACTION_SHOW_UPDATE)
+        val tap = MainActivity.openIntent(app, showUpdate = true)
         ActivityScenario.launch<MainActivity>(tap).use {
             compose.onNodeWithText("檢查更新").assertIsDisplayed()
         }

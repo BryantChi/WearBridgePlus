@@ -656,7 +656,7 @@ class AncsService : Service() {
 
         val contentIntent = PendingIntent.getActivity(
             this, 0,
-            Intent(this, MainActivity::class.java),
+            MainActivity.openIntent(this),
             PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -1003,7 +1003,7 @@ class AncsService : Service() {
     private fun buildServiceNotification(text: String): Notification {
         val intent = PendingIntent.getActivity(
             this, 0,
-            Intent(this, MainActivity::class.java),
+            MainActivity.openIntent(this),
             PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, AncsApplication.CHANNEL_SERVICE)
