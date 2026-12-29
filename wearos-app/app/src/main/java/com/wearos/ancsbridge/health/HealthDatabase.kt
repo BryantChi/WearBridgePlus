@@ -412,7 +412,8 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
          * 所以要有一筆比它早 1 天到 30 天的紀錄，也就是這個時間已經用了一天，才相信它並清理。
          *
          * 已知限制：錯誤的時間連續記錄超過一天，仍會刪除；只調快 30 天以內時，快到期的會提早刪除；
-         * 超過 30 天沒有記錄時，恢復記錄滿一天後才清理。
+         * 超過 30 天沒有記錄時，恢復記錄滿一天後才清理；第二次又誤調到相近的未來時，
+         * 第一次留下的那一筆會讓它被當成可信，舊資料會被刪除。
          */
         const val TIME_IS_TRUSTED = "EXISTS (SELECT 1 FROM background_heart_rate WHERE time BETWEEN ? AND ?)"
     }
