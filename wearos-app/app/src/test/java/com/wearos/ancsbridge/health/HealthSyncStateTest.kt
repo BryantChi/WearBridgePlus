@@ -360,4 +360,38 @@ class HealthSyncStateTest {
         assertThrows(SQLiteException::class.java) { database.recordSleepState(asleep = false, at = 2) }
         assertThrows(SQLiteException::class.java) { database.clear() }
     }
+
+    /**
+     * SQL 出錯時，系統會把整句寫進 log，正式版也一樣。這段原生程式的 log 在測試裡攔不到，
+     * 所以改看例外訊息，裡面是同一句 SQL。
+     */
+    @Test
+    fun `an SQL error does not reveal when something was measured`() {
+        val time = 1_234_567_890_123L
+        database.workout("a") // 先開啟。用過的 SQL 會留在快取，錯誤訊息就不附 SQL，所以不能用下面要測的查詢
+        raw {
+            it.execSQL("DROP TABLE sleep")
+            it.execSQL("ALTER TABLE background_heart_rate DROP COLUMN sync")
+        }
+        val stored = assertThrows(SQLiteException::class.java) { database.addBackgroundHeartRates(beat(time, 60.0), "Asia/Taipei") }
+        raw { it.execSQL("DROP TABLE background_heart_rate") }
+        val messages = listOf(
+            stored,
+            assertThrows(SQLiteException::class.java) { database.sleepSince(time) },
+            assertThrows(SQLiteException::class.java) { database.backgroundHeartRates(time, time + 1) }
+        ).map { it.message!! }
+        assertTrue(messages.toString(), "DELETE" in messages[0] && messages.drop(1).all { "SELECT" in it })
+        messages.forEach { assertFalse(it, Regex("""\d{6,}""").containsMatchIn(it)) }
+        assertEquals(emptyList<String>(), ShadowLog.getLogs().mapNotNull { it.msg }.filter { "1234567890" in it || "1231975890" in it })
+    }
+
+    /** 上面只能讓每個函式的第一句 SQL 出錯，所以再檢查原始碼：拼進 SQL 的只能是這幾項。 */
+    @Test
+    fun `no time or value is written into the SQL text`() {
+        val source = File("src/main/java/com/wearos/ancsbridge/health/HealthDatabase.kt").readText()
+        val sql = Regex("""\b(SELECT|INSERT|UPDATE|DELETE|WHERE|AND|SET|VALUES|sync|time)\b""")
+        val inserted = source.lines().filter { '"' in it && sql.containsMatchIn(it) }
+            .flatMap { line -> Regex("""\$\{[^}]*}|\$\w+""").findAll(line).map { it.value } }.toSet()
+        assertEquals(setOf("\$where", "\$limit", "\$pending", "\${SyncState.PENDING.code}"), inserted)
+    }
 }

@@ -184,7 +184,7 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(context, N
 
     /** 在 [time] 之後醒來的睡眠；還沒醒來的不包含在內。 */
     fun sleepSince(time: Long): List<SleepSegment> =
-        query("SELECT started_at, ended_at FROM sleep WHERE ended_at >= $time ORDER BY started_at") {
+        query("SELECT started_at, ended_at FROM sleep WHERE ended_at >= ? ORDER BY started_at", time.toString()) {
             SleepSegment(it.getLong(0), it.getLong(1))
         }
 
@@ -205,8 +205,11 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(context, N
             }
             samples.maxOfOrNull { it.time }?.let { newest ->
                 val pending = SyncState.PENDING.code
-                db.delete("background_heart_rate", "sync <> $pending AND time < ${newest - KEEP_HEART_RATE_MS}", null)
-                deleted = db.delete("background_heart_rate", "sync = $pending AND time < ${newest - keepPendingMs}", null)
+                // 時間一律用 ? 帶入：SQL 出錯時，系統會把整句寫進 log
+                val expired = arrayOf((newest - KEEP_HEART_RATE_MS).toString())
+                val expiredPending = arrayOf((newest - keepPendingMs).toString())
+                db.delete("background_heart_rate", "sync <> $pending AND time < ?", expired)
+                deleted = db.delete("background_heart_rate", "sync = $pending AND time < ?", expiredPending)
             }
         }
         return deleted
@@ -236,9 +239,9 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(context, N
     }
 
     fun backgroundHeartRates(from: Long, until: Long): List<HeartRateSample> =
-        query("SELECT time, bpm FROM background_heart_rate WHERE time BETWEEN $from AND $until ORDER BY time") {
-            HeartRateSample(it.getLong(0), it.getDouble(1))
-        }
+        query(
+            "SELECT time, bpm FROM background_heart_rate WHERE time BETWEEN ? AND ? ORDER BY time", from.toString(), until.toString()
+        ) { HeartRateSample(it.getLong(0), it.getDouble(1)) }
 
     fun clear() {
         if (open { writableDatabase } == null) {
