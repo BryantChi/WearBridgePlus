@@ -69,7 +69,7 @@ class AncsService : Service() {
 
     companion object {
         private const val TAG = "AncsService"
-        private const val SERVICE_NOTIFICATION_ID = 1
+        const val SERVICE_NOTIFICATION_ID = 1
 
         const val ACTION_START = "com.wearos.ancsbridge.START"
         const val ACTION_STOP = "com.wearos.ancsbridge.STOP"
@@ -1001,6 +1001,8 @@ class AncsService : Service() {
             .setContentIntent(intent)
             .setOngoing(true)
             .setSilent(true)
+            // 每次連線狀態改變都會重貼，而小米 Watch 5 對靜音的狀態通知仍會提醒；這一項是否有效還沒有實機確認
+            .setOnlyAlertOnce(true)
             .build()
     }
 

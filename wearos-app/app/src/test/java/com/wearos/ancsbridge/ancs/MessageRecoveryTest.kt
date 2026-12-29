@@ -532,5 +532,14 @@ class MessageRecoveryTest {
         assertNull(shown(1))
     }
 
+    /** 小米 Watch 5 會為重貼的狀態通知震動，連靜音的低重要度通知也一樣；斷線再連上就連續震好幾下。 */
+    @Test
+    fun `a change of the connection does not alert again`() {
+        connect()
+        val status = shadowOf(app.getSystemService(NotificationManager::class.java))
+            .getNotification(AncsService.SERVICE_NOTIFICATION_ID)
+        assertNotEquals(0, status.flags and Notification.FLAG_ONLY_ALERT_ONCE)
+    }
+
     // endregion
 }
