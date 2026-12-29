@@ -187,9 +187,16 @@ class WorkoutController(
         val route = pendingRoute.toList().also { pendingRoute.clear() }
         lastWriteAt = clock()
         return scope.launch(io) {
-            database.saveWorkout(workout)
-            if (beats.isNotEmpty() || route.isNotEmpty()) database.addSamples(workout.id, beats, route)
+            // 發現檔案損毀的那一次會失敗，再試一次就會存進新的資料庫。重做不會重複，所以整組一起重試
+            if (!save(workout, beats, route)) save(workout, beats, route)
         }
+    }
+
+    /** 運動存不進去時仍然要存心率與路線：磁碟已滿時可能還放得下，而先前存過的那筆運動還在。 */
+    private fun save(workout: Workout, beats: List<HeartRateSample>, route: List<RoutePoint>): Boolean {
+        val saved = database.saveWorkout(workout)
+        val added = beats.isEmpty() && route.isEmpty() || database.addSamples(workout.id, beats, route)
+        return saved && added
     }
 
     private suspend fun ignoreUnavailable(block: suspend () -> Unit) {
