@@ -14,6 +14,7 @@ import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ams.AmsClient
 import com.wearos.ancsbridge.ams.AmsConstants
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
+import com.wearos.ancsbridge.health.sync.HealthLink
 import com.wearos.ancsbridge.model.ConnectionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +38,9 @@ import kotlinx.coroutines.launch
 class BleConnectionManager(
     private val context: Context,
     /** 留在診斷頁的紀錄。只能帶數字代碼，內容不會混進去。 */
-    private val record: (DiagnosticEvent, Int?) -> Unit = { _, _ -> }
+    private val record: (DiagnosticEvent, Int?) -> Unit = { _, _ -> },
+    /** 健康資料現在可不可以占用藍牙。只有服務知道有沒有來電和未讀完的通知。 */
+    private val mayWriteHealth: () -> Boolean
 ) {
 
     companion object {
@@ -146,6 +149,10 @@ class BleConnectionManager(
 
     private val subscriptions = SubscriptionQueue(scope) { gatt }
     private val companion = CompanionClient(subscriptions) { gatt }
+    private val health = HealthChannel(scope) { subscriptions.isIdle && mayWriteHealth() }
+
+    /** 這次連線的健康資料通道，不能用時是 null。每次連線都是新的物件。 */
+    val healthLink: StateFlow<HealthLink?> get() = health.link
 
     private var serviceDiscoveryRetries = 0
     private var notificationSourceChar: BluetoothGattCharacteristic? = null
@@ -201,6 +208,7 @@ class BleConnectionManager(
                 notificationSourceChar = null
                 controlPointChar = null
                 dataSourceChar = null
+                health.drop()
             }
             Log.i(TAG, "Bond completed as ${device.logId}")
             subscribeAfterBonding(device)
@@ -238,6 +246,7 @@ class BleConnectionManager(
                 giveUpSilentLink(gatt)
             }
             linkWatcher.onReached(gatt.device)
+            health.onConnected(gatt)
 
             // Request higher MTU for less fragmentation
             gatt.requestMtu(TARGET_MTU)
@@ -268,6 +277,8 @@ class BleConnectionManager(
                 gatt.disconnect()
                 return@GattCallback
             }
+
+            health.onServicesDiscovered(gatt)
 
             // 看得到 ANCS 也要先配對才能訂閱。不能靠系統在訂閱失敗時自動配對：
             // 小米 Watch 5 的藍牙堆疊只回覆籠統的失敗（status 1），不會開始配對
@@ -337,6 +348,7 @@ class BleConnectionManager(
                     readGapDeviceName()
                     // Read companion status to notify iPhone app
                     companion.readStatus()
+                    val healthFound = health.found
                     // Subscribe to call state from companion app (if available)
                     scope.launch {
                         delay(500) // Small delay to avoid GATT queue congestion
@@ -346,6 +358,7 @@ class BleConnectionManager(
                         this@BleConnectionManager.gatt?.let { g ->
                             ams.attach(g).forEach { subscriptions.add(it) }
                         }
+                        healthFound?.subscribe()
                     }
                 }
                 AmsConstants.ENTITY_UPDATE_UUID -> ams.onEntityUpdateSubscribed()
@@ -384,7 +397,7 @@ class BleConnectionManager(
             // ANCS 不保證一直存在（例如 iPhone 重新開機後還沒解鎖）。它出現時 iPhone 會通知，不必等下一次重連
             if (notificationSourceChar == null) gatt.discoverServices()
         }
-    )
+    ).also { it.health = health }
 
     /** 要求配對；完成後由 [bondStateReceiver] 重新探索服務並訂閱。 */
     private fun requestBond(device: BluetoothDevice) {
@@ -434,6 +447,7 @@ class BleConnectionManager(
             gatt.disconnect() // 留著連線的話，之後按「重新連線」會以為還連著而沒有動作
             return
         }
+        health.find(gatt)
         subscriptions.add(dataSourceChar!!)
     }
 
@@ -831,6 +845,7 @@ class BleConnectionManager(
         dataSourceChar = null
         subscriptions.clear()
         ams.reset()
+        health.drop()
     }
 
     fun destroy() {
@@ -838,6 +853,7 @@ class BleConnectionManager(
         reconnectJob?.cancel()
         connectTimeout?.cancel()
         silenceTimeout?.cancel()
+        health.drop()
         gatt?.disconnect()
         gatt?.close()
         gatt = null

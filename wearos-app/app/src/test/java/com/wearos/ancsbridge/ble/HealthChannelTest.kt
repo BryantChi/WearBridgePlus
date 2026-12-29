@@ -123,7 +123,7 @@ class HealthChannelTest {
         assertNotNull("health link", link)
     }
 
-    private fun BluetoothGatt.reply(vararg bytes: Byte) = channel.onChanged(this, AncsConstants.HEALTH_REPLY_UUID, bytes)
+    private fun BluetoothGatt.reply(vararg bytes: Byte) = channel.onReply(this, bytes)
 
     // endregion
 
@@ -227,7 +227,6 @@ class HealthChannelTest {
         val gatt = connectFully()
         val other = characteristic(AncsConstants.DATA_SOURCE_UUID, handle = 10)
         assertFalse(channel.onDescriptorWritten(gatt, other.descriptors.single(), BluetoothGatt.GATT_SUCCESS))
-        assertFalse(channel.onChanged(gatt, AncsConstants.CALL_STATE_CHARACTERISTIC_UUID, message))
     }
 
     // endregion
@@ -479,7 +478,7 @@ class HealthChannelTest {
         Bluetooth.holdsResults = true
         val gatt = connect()
         subscribe()
-        assertTrue(gatt.reply(7))
+        gatt.reply(7)
         Bluetooth.report()
         assertEquals(listOf(listOf<Byte>(7)), collect().replies)
     }
@@ -548,7 +547,7 @@ class HealthChannelTest {
     fun `a late reply from the old connection does not reach the new link`() {
         val old = connectFully()
         connectFully()
-        assertTrue("handled", old.reply(7))
+        old.reply(7)
         assertEquals(emptyList<List<Byte>>(), collect().replies)
     }
 

@@ -151,7 +151,10 @@ class AncsService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        connectionManager = BleConnectionManager(this, diagnostics::record)
+        connectionManager = BleConnectionManager(this, diagnostics::record) {
+            // iOS 27 接聽後會換成「通話中」的另一則通知，要兩個都沒有才算結束
+            unfinishedEvents.isEmpty() && activeCallUid == -1L && ongoingCallUid == -1L
+        }
         scanner = BleScanner(this)
         advertiser = (application as AncsApplication).advertiser
         waiter = IPhoneWaiter(this, scope, connectionManager, advertiser, diagnostics::record)

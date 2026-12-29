@@ -105,6 +105,9 @@ class FakeIPhone(private val app: Application) {
     /** 音樂控制（AMS）。 */
     var offersMusic = false
 
+    /** iPhone App 的健康同步服務。 */
+    var offersHealth = false
+
     /** ANCS 服務少了必要的特徵值（characteristic）。 */
     var isAncsIncomplete = false
 
@@ -119,6 +122,10 @@ class FakeIPhone(private val app: Application) {
     private val music = service(
         AmsConstants.AMS_SERVICE_UUID,
         characteristic(AmsConstants.REMOTE_COMMAND_UUID), characteristic(AmsConstants.ENTITY_UPDATE_UUID)
+    )
+    private val healthReply = characteristic(AncsConstants.HEALTH_REPLY_UUID)
+    private val health = service(
+        AncsConstants.HEALTH_SERVICE_UUID, characteristic(AncsConstants.HEALTH_UPLOAD_UUID), healthReply
     )
     private val unrelated = service(UUID.fromString("0000180a-0000-1000-8000-00805f9b34fb"))
 
@@ -447,6 +454,7 @@ class FakeIPhone(private val app: Application) {
         if (offersAncs) link.addDiscoverableService(if (isAncsIncomplete) service(AncsConstants.ANCS_SERVICE_UUID) else ancs)
         if (offersCompanion) link.addDiscoverableService(companion)
         if (offersMusic) link.addDiscoverableService(music)
+        if (offersHealth) link.addDiscoverableService(health)
         listOf(source, data).forEach(link::allowCharacteristicNotification)
     }
 
@@ -494,6 +502,29 @@ class FakeIPhone(private val app: Application) {
         offersAncs = true
         offerServices(link)
         link.gattCallback.onServiceChanged(gatt)
+        idle()
+    }
+
+    /** iPhone App 比連線晚開，或重新啟動。通知（ANCS）一直都在。 */
+    fun startOfferingHealth() {
+        offersHealth = true
+        offerServices(link)
+        link.gattCallback.onServiceChanged(gatt)
+        idle()
+    }
+
+    /** iPhone App 回覆健康資料。 */
+    fun replyToHealth(vararg bytes: Byte) = change(healthReply, bytes)
+
+    /** 系統又回報一次找到的服務。內容相同時也會換成新的物件；[isEmpty] 是找失敗了，但 Android 仍回報成功。 */
+    fun reportsServicesAgain(isEmpty: Boolean) {
+        val copies = gatt.services.map { old ->
+            service(old.uuid, *old.characteristics.map { characteristic(it.uuid) }.toTypedArray())
+        }
+        listOf(unrelated, ancs, companion, music, health).forEach(link::removeDiscoverableService)
+        if (!isEmpty) copies.forEach(link::addDiscoverableService)
+        gatt.discoverServices() // 沒有任何服務時，Robolectric 只清空清單，不會回報
+        if (isEmpty) link.gattCallback.onServicesDiscovered(gatt, BluetoothGatt.GATT_SUCCESS)
         idle()
     }
 

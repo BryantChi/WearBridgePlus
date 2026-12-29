@@ -23,6 +23,12 @@ internal object Bluetooth {
     var holdsResults = false
     private val held = ArrayDeque<(Int) -> Unit>()
 
+    /** 每次連線回報的 MTU 與狀態碼。小米 Watch 5 可能回報兩次；null 代表照要求的大小回報一次。 */
+    var mtuReports: List<Pair<Int, Int>>? = null
+
+    /** iPhone 對健康服務的訂閱怎麼回覆。 */
+    var healthSubscriptionResult = BluetoothGatt.GATT_SUCCESS
+
     /** 送到健康服務的內容。 */
     val uploads = mutableListOf<ByteArray>()
 
@@ -32,6 +38,8 @@ internal object Bluetooth {
         held.clear()
         isBusy = false
         holdsResults = false
+        mtuReports = null
+        healthSubscriptionResult = BluetoothGatt.GATT_SUCCESS
     }
 
     fun hold(result: (Int) -> Unit) {
@@ -73,7 +81,9 @@ class RecordingGatt : ShadowBluetoothGatt() {
     @Implementation
     override fun requestMtu(mtu: Int): Boolean {
         record("mtu $mtu")
-        return super.requestMtu(mtu)
+        val reports = Bluetooth.mtuReports ?: return super.requestMtu(mtu)
+        reports.forEach { (size, status) -> gattCallback.onMtuChanged(real, size, status) }
+        return true
     }
 
     @Implementation
@@ -100,6 +110,10 @@ class RecordingGatt : ShadowBluetoothGatt() {
         record("subscribe ${Bluetooth.nameOf(descriptor.characteristic.uuid)}")
         if (Bluetooth.holdsResults) {
             Bluetooth.hold { gattCallback.onDescriptorWrite(real, descriptor, it) }
+            return true
+        }
+        if (descriptor.characteristic.uuid == AncsConstants.HEALTH_REPLY_UUID) {
+            gattCallback.onDescriptorWrite(real, descriptor, Bluetooth.healthSubscriptionResult)
             return true
         }
         return super.writeDescriptor(descriptor)

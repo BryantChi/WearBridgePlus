@@ -22,6 +22,9 @@ internal class SubscriptionQueue(private val scope: CoroutineScope, private val 
     private val waiting = LinkedList<Pair<BluetoothGattCharacteristic, BluetoothGattDescriptor>>()
     private var isWriting = false
 
+    /** 沒有正在訂閱，也沒有在等的。 */
+    val isIdle get() = !isWriting && waiting.isEmpty()
+
     fun add(characteristic: BluetoothGattCharacteristic) {
         val gatt = gatt() ?: return
         gatt.setCharacteristicNotification(characteristic, true)

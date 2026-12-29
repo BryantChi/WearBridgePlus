@@ -33,6 +33,9 @@ class GattCallback(
         private const val TAG = "GattCallback"
     }
 
+    /** 直接交給它，並帶著是哪一條連線：舊連線遲到的回報要擋下來。 */
+    internal var health: HealthChannel? = null
+
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
         Log.d(TAG, "Connection state changed: status=$status newState=$newState")
         when (newState) {
@@ -68,7 +71,7 @@ class GattCallback(
         characteristic: BluetoothGattCharacteristic
     ) {
         val data = characteristic.value ?: return
-        routeCharacteristicData(characteristic.uuid.toString().uppercase(), data)
+        routeCharacteristicData(gatt, characteristic.uuid.toString().uppercase(), data)
     }
 
     override fun onCharacteristicChanged(
@@ -76,10 +79,10 @@ class GattCallback(
         characteristic: BluetoothGattCharacteristic,
         value: ByteArray
     ) {
-        routeCharacteristicData(characteristic.uuid.toString().uppercase(), value)
+        routeCharacteristicData(gatt, characteristic.uuid.toString().uppercase(), value)
     }
 
-    private fun routeCharacteristicData(uuid: String, data: ByteArray) {
+    private fun routeCharacteristicData(gatt: BluetoothGatt, uuid: String, data: ByteArray) {
         when (uuid) {
             AncsConstants.NOTIFICATION_SOURCE_UUID.toString().uppercase() -> {
                 Log.d(TAG, "Notification Source: ${data.toHexString()}")
@@ -93,6 +96,7 @@ class GattCallback(
                 Log.d(TAG, "Call State: ${data.toHexString()}")
                 onCallStateChanged?.invoke(data)
             }
+            AncsConstants.HEALTH_REPLY_UUID.toString().uppercase() -> health?.onReply(gatt, data)
             else -> {
                 if (onOtherCharacteristicChanged?.invoke(uuid, data) != true) {
                     Log.d(TAG, "Unknown characteristic changed: $uuid")
@@ -107,7 +111,7 @@ class GattCallback(
         status: Int
     ) {
         Log.d(TAG, "Descriptor written: ${descriptor.characteristic.uuid} status=$status")
-        onDescriptorWritten(descriptor, status)
+        if (health?.onDescriptorWritten(gatt, descriptor, status) != true) onDescriptorWritten(descriptor, status)
     }
 
     @Deprecated("Deprecated in Java")
@@ -118,6 +122,7 @@ class GattCallback(
     ) {
         Log.d(TAG, "Characteristic written: ${characteristic.uuid} status=$status")
         onCharacteristicWritten(characteristic, status)
+        health?.onWritten(gatt, characteristic.uuid, status)
     }
 
     @Deprecated("Deprecated in Java")
@@ -135,6 +140,7 @@ class GattCallback(
 
     override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
         Log.d(TAG, "MTU changed: mtu=$mtu status=$status")
+        health?.onMtuChanged(gatt, mtu, status)
         onMtuChanged(mtu, status)
     }
 

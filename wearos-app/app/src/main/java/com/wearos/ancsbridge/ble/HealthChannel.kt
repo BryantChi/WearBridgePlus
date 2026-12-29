@@ -104,11 +104,8 @@ internal class HealthChannel(private val scope: CoroutineScope, private val mayW
         if (uuid == AncsConstants.HEALTH_UPLOAD_UUID) listening(gatt)?.onWritten(status)
     }
 
-    /** @return 是不是健康服務的回覆 */
-    fun onChanged(gatt: BluetoothGatt, uuid: UUID, value: ByteArray): Boolean {
-        if (uuid != AncsConstants.HEALTH_REPLY_UUID) return false
+    fun onReply(gatt: BluetoothGatt, value: ByteArray) {
         listening(gatt)?.onReply(value)
-        return true
     }
 
     /** 只比對連線，不比對特徵值物件：重新找過服務後，系統會換成新的物件。 */
