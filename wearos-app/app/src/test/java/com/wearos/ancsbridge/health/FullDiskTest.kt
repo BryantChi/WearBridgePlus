@@ -16,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -107,9 +108,40 @@ class FullDiskTest {
         }
         val log = ShadowLog.getLogsForTag("HealthDatabase").single().msg
         assertEquals("Health database not readable or writable: SQLiteDiskIOException", log)
-        database.close()
         assertEquals(before, rows())
-        assertTrue("usable again", database.saveWorkout(running.copy(activeMillis = 401)))
+
+        val next = running.copy(id = "b")
+        assertTrue("the same connection is usable again", database.saveWorkout(next))
+        assertEquals(next, database.workout("b"))
+        database.close()
+        HealthDatabase(context).use {
+            assertEquals(running, it.workout("a"))
+            assertEquals(next, it.workout("b"))
+            assertEquals("the refused part never appears", emptyList<HeartRateSample>(), it.heartRates("a"))
+        }
+    }
+
+    /** 沒有結束的交易會讓同一個連線之後的寫入都存不進檔案，看起來卻像成功。 */
+    @Test
+    fun `a write stopped by another error does not block the next one`() {
+        assertTrue(database.saveWorkout(running))
+        val beats = object : AbstractList<HeartRateSample>() {
+            override val size = 2
+            override fun get(index: Int): HeartRateSample {
+                check(index == 0) { "not an SQL error" }
+                return HeartRateSample(1, 60.0)
+            }
+        }
+        val error = assertThrows(IllegalStateException::class.java) { database.addSamples("a", beats, emptyList()) }
+        assertEquals("not an SQL error", error.message)
+
+        val next = running.copy(id = "b")
+        assertTrue(database.saveWorkout(next))
+        database.close()
+        HealthDatabase(context).use {
+            assertEquals(next, it.workout("b"))
+            assertEquals("the stopped write is undone", emptyList<HeartRateSample>(), it.heartRates("a"))
+        }
     }
 
     /** 使用者跑完一小時才發現沒有紀錄，比一開始就說不能記錄更糟。 */

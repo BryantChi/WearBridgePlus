@@ -331,19 +331,25 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
     }
 
     private fun inTransaction(db: SQLiteDatabase, block: (SQLiteDatabase) -> Unit) {
+        var complete = false
         db.beginTransaction()
         try {
             block(db)
             db.setTransactionSuccessful()
-        } catch (e: SQLiteException) {
-            try {
-                db.endTransaction()
-            } catch (_: SQLiteException) {
-                // 磁碟已滿時 SQLite 可能已經自行復原，這裡只會說「沒有交易」，不能蓋掉真正的原因
-            }
-            throw e
+            complete = true
+        } finally {
+            // 任何例外都要結束交易，否則之後的寫入看似成功，其實都沒有存進檔案
+            endTransaction(db, complete)
         }
-        db.endTransaction()
+    }
+
+    private fun endTransaction(db: SQLiteDatabase, complete: Boolean) {
+        try {
+            db.endTransaction()
+        } catch (e: SQLiteException) {
+            // 磁碟已滿時 SQLite 可能已經自行復原，這裡只會說「沒有交易」，不能蓋掉真正的原因
+            if (complete) throw e
+        }
     }
 
     private fun <T : Any> query(sql: String, vararg args: String, map: (Cursor) -> T?): List<T> {
