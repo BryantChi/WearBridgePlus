@@ -27,6 +27,9 @@ import java.time.LocalDate
  * - 磁碟已滿或讀寫錯誤：這一次寫入整個復原，現有資料不變。
  *
  * 其他 SQL 錯誤是程式寫錯，照常丟出。
+ *
+ * 讀、寫與清除整段都要鎖住（[write]、[query]、[clear]），因為處理損毀時會關閉連線並搬走檔案，不能有別的執行緒正在使用。
+ * 用物件本身的鎖，因為 SQLiteOpenHelper 的開啟與 close() 用的也是這一把。
  */
 @Suppress("TooManyFunctions") // 每種資料一組讀寫，拆成多個類別只會讓同一個檔案的交易分散
 class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
@@ -262,6 +265,7 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
      *
      * @return 舊資料是否真的都不在了
      */
+    @Synchronized
     fun clear(): Boolean {
         val files = (1..MAX_DAMAGED).map(::damagedFile).toMutableList()
         if (!write { db -> TABLES.forEach { db.delete(it, null, null) } }) {
@@ -323,6 +327,7 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
     private fun damagedFile(number: Int): File = context.getDatabasePath("$NAME.damaged-$number")
 
     /** @return 是否成功。失敗時整個復原 */
+    @Synchronized
     private fun write(block: (SQLiteDatabase) -> Unit): Boolean {
         val db = open { writableDatabase } ?: return false
         guarded { inTransaction(db, block) } ?: return false
@@ -352,6 +357,7 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
         }
     }
 
+    @Synchronized
     private fun <T : Any> query(sql: String, vararg args: String, map: (Cursor) -> T?): List<T> {
         val db = open { readableDatabase } ?: return emptyList()
         return guarded {
