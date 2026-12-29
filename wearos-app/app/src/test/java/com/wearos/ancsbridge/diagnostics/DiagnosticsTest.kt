@@ -11,7 +11,7 @@ import org.junit.Test
 class DiagnosticsTest {
 
     private var now = 0L
-    private val diagnostics = Diagnostics(capacity = 4) { now++ }
+    private val diagnostics = Diagnostics(capacity = 4) { now++.let { Moment(it, it, it) } }
 
     @Test
     fun `notifications are counted but do not push connection events out of the log`() {
@@ -48,7 +48,7 @@ class DiagnosticsTest {
         val state = diagnostics.state.value
         assertEquals(4, state.connectionLog.size)
         assertEquals(DISCONNECTED, state.connectionLog.first().event)
-        assertEquals(0L, state.startedAt)
+        assertEquals(0L, state.startedAt?.time)
         assertEquals(10, state.count(DISCONNECTED))
     }
 }

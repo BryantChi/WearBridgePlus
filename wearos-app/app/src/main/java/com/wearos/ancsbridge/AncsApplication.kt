@@ -14,6 +14,7 @@ import com.wearos.ancsbridge.ble.AncsAdvertiser
 import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.diagnostics.Diagnostics
+import com.wearos.ancsbridge.diagnostics.DiagnosticsStore
 import com.wearos.ancsbridge.health.BackgroundRecording
 import com.wearos.ancsbridge.health.HealthDatabase
 import com.wearos.ancsbridge.health.HealthProvider
@@ -35,6 +36,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /** 整個 App 共用的狀態放在這裡，服務與畫面看到的才會是同一份。 */
 open class AncsApplication : Application() {
@@ -43,7 +45,14 @@ open class AncsApplication : Application() {
         NotificationSettingsStore(getSharedPreferences(NotificationSettingsStore.PREFS_NAME, MODE_PRIVATE))
     }
     val history = NotificationHistory()
-    val diagnostics = Diagnostics()
+
+    /** 用到時才讀檔：背景更新檢查等工作也會讓 App 啟動，那時用不到。 */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val diagnostics by lazy {
+        val oneAtATime = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+        // 這個資料夾不會進入系統備份或裝置轉移
+        Diagnostics(store = DiagnosticsStore(File(noBackupFilesDir, "connection_log"), oneAtATime))
+    }
     val messageGroup by lazy { MessageGroup(this) }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -146,6 +155,7 @@ open class AncsApplication : Application() {
             startService(Intent(this, AncsService::class.java).setAction(AncsService.ACTION_DISCONNECT))
         }
         history.clear()
+        diagnostics.clear()
         notificationSettings.clear()
         PairedIPhone.forget(this)
         updater.clear()

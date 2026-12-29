@@ -4,20 +4,25 @@ import android.Manifest
 import android.app.job.JobScheduler
 import com.wearos.ancsbridge.ancs.AncsService
 import com.wearos.ancsbridge.ble.ReconnectMode
+import com.wearos.ancsbridge.diagnostics.DiagnosticEntry
+import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
 import com.wearos.ancsbridge.notification.ContentPrivacy
 import com.wearos.ancsbridge.notification.HistoryItem
 import com.wearos.ancsbridge.notification.NotificationSettings
 import com.wearos.ancsbridge.update.UpdateJob
 import com.wearos.ancsbridge.update.UpdateMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -77,5 +82,36 @@ class AncsApplicationTest {
         recordMessage()
         app.changeNotificationSettings(NotificationSettings(keepHistory = false))
         assertEquals(emptyList<HistoryItem>(), app.history.items.value)
+    }
+
+    private val savedLog get() = File(app.noBackupFilesDir, "connection_log")
+
+    /** 寫入在背景執行緒進行，等它完成。 */
+    private fun waitUntil(what: String, isTrue: () -> Boolean) {
+        val giveUpAt = System.nanoTime() + 10_000_000_000
+        while (!isTrue() && System.nanoTime() < giveUpAt) Thread.sleep(10)
+        assertTrue(what, isTrue())
+    }
+
+    @Test
+    fun `clearing all data also deletes the connection log`() {
+        app.diagnostics.record(DiagnosticEvent.CONNECTED)
+        waitUntil("saved") { savedLog.exists() }
+        app.diagnostics.record(DiagnosticEvent.CONNECT_FAILED, 133) // 還在排隊
+        app.clearAllData()
+        waitUntil("deleted") { !savedLog.exists() }
+        assertEquals(emptyList<DiagnosticEntry>(), app.diagnostics.state.value.log)
+        Thread.sleep(2_500) // 排隊的那筆原本會在這時寫入
+        assertFalse("an old entry came back", savedLog.exists())
+    }
+
+    /** 系統固定略過 noBackupFilesDir；規則檔也排除了它所在的整個 root，備份與裝置轉移都要有。 */
+    @Test
+    fun `the connection log is neither backed up nor transferred`() {
+        assertTrue(savedLog.startsWith(app.dataDir))
+        val rules = File("src/main/res/xml/data_extraction_rules.xml").readText()
+        listOf("cloud-backup", "device-transfer").forEach { section ->
+            assertTrue(section, rules.substringAfter("<$section>").substringBefore("</$section>").contains("<exclude domain=\"root\" />"))
+        }
     }
 }

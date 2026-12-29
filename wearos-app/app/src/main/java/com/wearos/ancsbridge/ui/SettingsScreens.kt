@@ -369,7 +369,7 @@ fun DiagnosticsScreen(checks: List<SystemCheck>, state: DiagnosticsState, batter
         }
 
         subHeader(R.string.diag_since_start)
-        val startedAt = state.startedAt ?: return@WearList message(R.string.diag_not_running)
+        val startedAt = state.startedAt?.time ?: return@WearList message(R.string.diag_not_running)
         item {
             val minutes = ((now - startedAt) / 60_000).toInt()
             ValueRow(stringResource(R.string.diag_running), stringResource(R.string.diag_duration, minutes / 60, minutes % 60))

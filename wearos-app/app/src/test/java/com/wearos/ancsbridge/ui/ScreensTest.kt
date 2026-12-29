@@ -22,6 +22,7 @@ import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.diagnostics.CheckResult
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
 import com.wearos.ancsbridge.diagnostics.Diagnostics
+import com.wearos.ancsbridge.diagnostics.Moment
 import com.wearos.ancsbridge.diagnostics.SystemCheck
 import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.notification.AppRule
@@ -241,8 +242,7 @@ class ScreensTest {
 
     @Test
     fun `diagnostics show problems and measured numbers`() {
-        var now = 0L
-        val diagnostics = Diagnostics { now }.apply {
+        val diagnostics = Diagnostics { Moment(0, 0, 0) }.apply {
             serviceStarted(90)
             record(DiagnosticEvent.CONNECTED)
             record(DiagnosticEvent.CONNECT_FAILED, 133)
