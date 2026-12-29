@@ -57,6 +57,8 @@ fun MainScreen(
     viewModel: MainViewModel,
     updateRequested: Boolean,
     onUpdateShown: () -> Unit,
+    onDisconnect: () -> Unit,
+    onReconnect: () -> Unit,
     onPairWithoutApp: () -> Unit,
     onFixPermissions: () -> Unit
 ) {
@@ -80,8 +82,8 @@ fun MainScreen(
                     missingPermissions = missingPermissions,
                     onFixPermissions = onFixPermissions,
                     onClearNotifications = viewModel::clearAllNotifications,
-                    onDisconnect = viewModel::disconnect,
-                    onReconnect = viewModel::reconnect,
+                    onDisconnect = onDisconnect,
+                    onReconnect = onReconnect,
                     onPairNewDevice = { navController.navigate(Routes.PAIR) },
                     workoutRunning = liveWorkout != null,
                     onOpenHealth = { navController.navigate(if (liveWorkout != null) LIVE_WORKOUT_ROUTE else HEALTH_ROUTE) },

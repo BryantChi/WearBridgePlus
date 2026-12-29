@@ -1,0 +1,416 @@
+package com.wearos.ancsbridge.ui
+
+import android.Manifest
+import android.app.ActivityManager
+import android.app.NotificationManager
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import com.wearos.ancsbridge.AncsApplication
+import com.wearos.ancsbridge.ancs.AncsService
+import com.wearos.ancsbridge.ancs.FakeIPhone
+import com.wearos.ancsbridge.ancs.TrackingBluetoothManager
+import com.wearos.ancsbridge.ancs.idle
+import com.wearos.ancsbridge.ancs.idleFor
+import com.wearos.ancsbridge.ancs.messages
+import com.wearos.ancsbridge.ble.ReconnectMode
+import com.wearos.ancsbridge.health.WorkoutService
+import com.wearos.ancsbridge.model.ConnectionState
+import com.wearos.ancsbridge.update.AppVersion
+import com.wearos.ancsbridge.update.Release
+import com.wearos.ancsbridge.update.UpdateMode
+import com.wearos.ancsbridge.update.UpdateNotice
+import com.wearos.ancsbridge.update.Updater
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.time.Duration
+
+/** App 的畫面還留著時，點通知會重新連線；從 App 清單回來則不會，否則「中斷連線」就沒有用了。 */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = WATCH, shadows = [TrackingBluetoothManager::class])
+class NotificationReconnectTest {
+
+    /** 沒有它的話，「正在連線」的動畫會讓模擬的時間一直前進，連線馬上就逾時。 */
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val app = RuntimeEnvironment.getApplication() as AncsApplication
+    private val manager = app.getSystemService(NotificationManager::class.java)
+    private val service = Robolectric.buildService(AncsService::class.java)
+    private val iPhone: FakeIPhone
+    private val state get() = AncsService.sharedConnectionState.value
+
+    /** App 清單用的 Intent。 */
+    private val fromList = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        .setComponent(ComponentName(app, MainActivity::class.java))
+
+    init {
+        app.setUpdateMode(UpdateMode.OFF) // 測試時不要真的連上 GitHub
+        shadowOf(app).grantPermissions(*STARTUP_REQUIRED_PERMISSIONS.toTypedArray(), Manifest.permission.BLUETOOTH_ADVERTISE)
+        iPhone = FakeIPhone(app)
+        ReconnectMode.set(app, ReconnectMode.ADVERTISE)
+        service.create()
+    }
+
+    @After
+    fun stop() {
+        service.destroy()
+        idle()
+    }
+
+    /** 模擬環境只記下 App 要求啟動服務，要自己送過去。傳回送了幾次。 */
+    private fun deliverStarts(): Int {
+        idle()
+        val starts = generateSequence { shadowOf(app).nextStartedService }
+            .filter { it.component?.className == AncsService::class.java.name }.toList()
+        starts.forEach { service.get().onStartCommand(it, 0, 0) }
+        idle()
+        return starts.size
+    }
+
+    private fun disconnect() {
+        service.get().onStartCommand(Intent(AncsService.ACTION_DISCONNECT), 0, 0)
+        idle()
+        assertEquals(ConnectionState.Idle, state)
+    }
+
+    private fun ActivityScenario<MainActivity>.receive(intent: Intent): Int {
+        onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, intent) }
+        return deliverStarts()
+    }
+
+    private fun tapOn(id: Int): Intent = shadowOf(shadowOf(manager).getNotification(id).contentIntent).savedIntent
+
+    private val status get() = tapOn(AncsService.SERVICE_NOTIFICATION_ID)
+
+    /** App 真正貼出的四種通知。訊息要連線中才收得到。 */
+    private fun allTaps(): Map<String, Intent> {
+        iPhone.notify(1)
+        iPhone.answer(1, "jp.naver.line", "小明", "你好")
+        iPhone.answerAppName("jp.naver.line", "LINE")
+        idle()
+        UpdateNotice(app, app.getSharedPreferences("test", Context.MODE_PRIVATE))
+            .show(Release(AppVersion(listOf(9, 9)), notes = "", url = "", size = 1, sha256 = null))
+        shadowOf(app).grantPermissions(Manifest.permission.ACTIVITY_RECOGNITION)
+        val workout = Robolectric.buildService(WorkoutService::class.java).create().startCommand(0, 1).get()
+        return mapOf(
+            "訊息" to shadowOf(app.messages.single().contentIntent).savedIntent,
+            "連線狀態" to status,
+            "運動" to shadowOf(shadowOf(workout).lastForegroundNotification.contentIntent).savedIntent,
+            "有新版本" to tapOn(Updater.NOTIFICATION_ID)
+        )
+    }
+
+    /** 讓 App 以為服務正在執行；模擬環境不會自己列出來。 */
+    private fun serviceIsRunning(running: Boolean = true) {
+        val info = ActivityManager.RunningServiceInfo().apply { service = ComponentName(app, AncsService::class.java) }
+        shadowOf(app.getSystemService(ActivityManager::class.java)).setServices(listOf(info).filter { running })
+    }
+
+    private fun ActivityScenario<MainActivity>.tapEvery20Seconds(times: Int) = repeat(times) {
+        receive(status)
+        idleFor(Duration.ofSeconds(20))
+    }
+
+    private fun turnBluetooth(on: Boolean) {
+        val adapter = app.getSystemService(BluetoothManager::class.java).adapter
+        shadowOf(adapter).setEnabled(on)
+        val state = if (on) BluetoothAdapter.STATE_ON else BluetoothAdapter.STATE_OFF
+        app.sendBroadcast(Intent(BluetoothAdapter.ACTION_STATE_CHANGED).putExtra(BluetoothAdapter.EXTRA_STATE, state))
+        idle()
+    }
+
+    private fun press(button: String) {
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(button))
+        compose.onNodeWithText(button).performClick()
+        deliverStarts()
+    }
+
+    private fun open(connected: Boolean = true, test: (ActivityScenario<MainActivity>) -> Unit) {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            deliverStarts()
+            serviceIsRunning()
+            if (connected) {
+                iPhone.accept()
+                assertConnected()
+            }
+            test(scenario)
+        }
+    }
+
+    private fun assertConnected() = assertTrue("$state", state is ConnectionState.Connected)
+
+    @Test
+    fun `after Disconnect a tap on any notification reconnects`() = open { scenario ->
+        for ((name, tap) in allTaps()) {
+            disconnect()
+            scenario.receive(tap)
+            assertTrue("$name：$state", state is ConnectionState.Connecting)
+            iPhone.accept()
+            assertConnected()
+        }
+    }
+
+    /** 防止退步：這些本來就不會重新連線。先點過一次通知，確認標記沒有留下來。 */
+    @Test
+    fun `after Disconnect the app list and the screen turning on do not reconnect`() = open { scenario ->
+        scenario.receive(status)
+        disconnect()
+        assertEquals(0, scenario.receive(fromList))
+        scenario.moveToState(Lifecycle.State.CREATED)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        assertEquals(0, deliverStarts())
+        assertEquals(ConnectionState.Idle, state)
+    }
+
+    /** 重建的畫面本來就會要求一次，但不能因為先前點過通知而多一次。 */
+    @Test
+    fun `a recreated screen does not repeat the tap`() = open { scenario ->
+        scenario.receive(status)
+        scenario.recreate()
+        assertEquals(1, deliverStarts())
+    }
+
+    /** 防止退步。 */
+    @Test
+    fun `a tap while connected leaves the link alone`() = open { scenario ->
+        val attempts = iPhone.connectionAttempts
+        scenario.tapEvery20Seconds(3)
+        assertConnected()
+        assertEquals(attempts, iPhone.connectionAttempts)
+        assertEquals(1, iPhone.openLinks)
+    }
+
+    @Test
+    fun `a tap while waiting keeps the watch waiting`() = open(connected = false) { scenario ->
+        iPhone.onXiaomi()
+        idleFor(Duration.ofMinutes(5))
+        scenario.tapEvery20Seconds(3)
+        assertEquals(1, iPhone.advertisements)
+        iPhone.linkIn()
+        iPhone.accept()
+        assertConnected()
+    }
+
+    // region 小米 Watch 5：連續約 6 次沒有回應，藍牙就會卡住，要重新開機
+
+    /** 同一次離開裡一起算：打開 App 1 次、背景 3 次，不管點幾次通知都只多 1 次。 */
+    @Test
+    fun `however often a notification is tapped the watch calls only once more`() = open(connected = false) { scenario ->
+        iPhone.onXiaomi()
+        scenario.tapEvery20Seconds(5)
+        idleFor(Duration.ofMinutes(5))
+        scenario.tapEvery20Seconds(5)
+        idleFor(Duration.ofHours(1))
+        assertEquals(1 + 3 + 1, iPhone.connectionAttempts)
+    }
+
+    @Test
+    fun `after the iPhone was back a tap calls once more`() = open(connected = false) { scenario ->
+        iPhone.onXiaomi()
+        idleFor(Duration.ofMinutes(5))
+        scenario.tapEvery20Seconds(2)
+        iPhone.linkIn()
+        iPhone.accept()
+        assertConnected()
+        iPhone.dropLink()
+        idleFor(Duration.ofMinutes(5))
+        val attempts = iPhone.connectionAttempts
+        scenario.tapEvery20Seconds(3)
+        assertEquals(attempts + 1, iPhone.connectionAttempts)
+    }
+
+    @Test
+    fun `after pressing Reconnect a tap calls once more`() = open(connected = false) { scenario ->
+        iPhone.onXiaomi()
+        idleFor(Duration.ofMinutes(5))
+        scenario.tapEvery20Seconds(2)
+        repeat(2) { // 按鈕本身沒有上限
+            val before = iPhone.connectionAttempts
+            press("重新連線")
+            assertEquals(before + 1, iPhone.connectionAttempts)
+            idleFor(Duration.ofSeconds(20))
+        }
+        val attempts = iPhone.connectionAttempts
+        scenario.tapEvery20Seconds(3)
+        assertEquals(attempts + 1, iPhone.connectionAttempts)
+    }
+
+    /** 每次中斷後的第一次都要連，不管先前點過幾次。 */
+    @Test
+    fun `after Disconnect a tap always calls`() = open(connected = false) { scenario ->
+        iPhone.onXiaomi()
+        idleFor(Duration.ofMinutes(5))
+        scenario.tapEvery20Seconds(2)
+        repeat(3) {
+            press("重新連線")
+            press("停止連線")
+            assertEquals(ConnectionState.Idle, state)
+            val attempts = iPhone.connectionAttempts
+            scenario.tapEvery20Seconds(3)
+            assertEquals(attempts + 1, iPhone.connectionAttempts)
+        }
+    }
+
+    /** 不經過首頁按鈕的中斷，額度沒有重新計算，但狀態看得出不是在等 iPhone。 */
+    @Test
+    fun `a disconnect from elsewhere does not block the next tap`() = open(connected = false) { scenario ->
+        iPhone.onXiaomi()
+        idleFor(Duration.ofSeconds(20))
+        scenario.tapEvery20Seconds(2)
+        disconnect()
+        assertEquals(1, scenario.receive(status))
+    }
+
+    @Test
+    fun `a restarted service does not remember the taps before`() = open(connected = false) { scenario ->
+        iPhone.onXiaomi()
+        idleFor(Duration.ofSeconds(20))
+        scenario.tapEvery20Seconds(2)
+        assertEquals(0, scenario.receive(status))
+        app.diagnostics.serviceStarted(batteryPercent = null)
+        assertEquals(1, scenario.receive(status))
+    }
+
+    /** 中斷後關過藍牙，狀態看起來就和正在等 iPhone 一樣，但其實沒有在等。 */
+    @Test
+    fun `after Disconnect a tap calls although Bluetooth was off in between`() = open(connected = false) { scenario ->
+        iPhone.onXiaomi()
+        idleFor(Duration.ofSeconds(20)) // 打開 App 的那次已經結束
+        scenario.receive(status) // 用掉這次離開的額度
+        press("停止連線")
+        turnBluetooth(on = false)
+        turnBluetooth(on = true)
+        assertTrue("$state", state is ConnectionState.Disconnected)
+        assertEquals(1, scenario.receive(status))
+        assertTrue("$state", state is ConnectionState.Connecting)
+    }
+
+    /** 不能把沒有在執行的服務當成正在等。 */
+    @Test
+    fun `a tap always starts a service that is not running`() = open(connected = false) { scenario ->
+        iPhone.onXiaomi()
+        idleFor(Duration.ofMinutes(5))
+        scenario.tapEvery20Seconds(2)
+        assertEquals(0, scenario.receive(status))
+        serviceIsRunning(false)
+        assertEquals(1, scenario.receive(status))
+    }
+
+    // endregion
+
+    // region 小米 Watch 5：同一次離開的主動連線次數，和 1.0.12 比較
+    //
+    // before 是 1.0.12 的次數。量法：把這幾個情境放進 1.0.12 的原始碼（31f6f14）用同樣的模擬環境執行，不是實機。
+    // 唯一的差別是點通知：1.0.12 每次都會另外打開一個新畫面，所以那時用打開新畫面代替。
+    // 打開與重建畫面不受限制，和 1.0.12 相同，所以總數仍可能超過 6 次。
+
+    @Test
+    fun `opening the app and waiting`() = compare(before = 4, now = 4) { openAndWait() }
+
+    @Test
+    fun `ten taps while waiting`() = compare(before = 14, now = 5) { openAndWait().tapEvery20Seconds(10) }
+
+    @Test
+    fun `ten taps and one recreated screen`() = compare(before = 15, now = 6) {
+        openAndWait().apply { tapEvery20Seconds(10) }.recreateEvery20Seconds(1)
+    }
+
+    @Test
+    fun `ten taps and three recreated screens`() = compare(before = 17, now = 8) {
+        openAndWait().apply { tapEvery20Seconds(10) }.recreateEvery20Seconds(3)
+    }
+
+    @Test
+    fun `one recreated screen without a tap`() = compare(before = 5, now = 5) { openAndWait().recreateEvery20Seconds(1) }
+
+    @Test
+    fun `leaving and opening the app three times without a tap`() = compare(before = 7, now = 7) {
+        var screen = openAndWait()
+        repeat(3) { screen = screen.leaveAndOpen() }
+    }
+
+    @Test
+    fun `one tap, then leaving and opening the app`() = compare(before = 6, now = 6) {
+        openAndWait().apply { tapEvery20Seconds(1) }.leaveAndOpen()
+    }
+
+    @Test
+    fun `the service started at boot, the app opened later and one tap`() = compare(before = 6, now = 6) {
+        service.get().onStartCommand(Intent(AncsService.ACTION_RECONNECT), 0, 0)
+        idleFor(Duration.ofMinutes(5))
+        openScreen(Duration.ofSeconds(20)).tapEvery20Seconds(1)
+    }
+
+    private fun compare(before: Int, now: Int, scenario: () -> Unit) {
+        iPhone.onXiaomi()
+        serviceIsRunning()
+        scenario()
+        assertTrue("${iPhone.connectionAttempts} 次，1.0.12 是 $before 次", iPhone.connectionAttempts <= before)
+        assertEquals(now, iPhone.connectionAttempts)
+    }
+
+    private fun openScreen(thenWait: Duration): ActivityScenario<MainActivity> {
+        val screen = ActivityScenario.launch(MainActivity::class.java)
+        deliverStarts()
+        idleFor(thenWait)
+        return screen
+    }
+
+    private fun openAndWait() = openScreen(Duration.ofMinutes(5))
+
+    private fun ActivityScenario<MainActivity>.recreateEvery20Seconds(times: Int) = repeat(times) {
+        recreate()
+        deliverStarts()
+        idleFor(Duration.ofSeconds(20))
+    }
+
+    private fun ActivityScenario<MainActivity>.leaveAndOpen(): ActivityScenario<MainActivity> {
+        moveToState(Lifecycle.State.DESTROYED)
+        return openScreen(Duration.ofSeconds(20))
+    }
+
+    // endregion
+
+    @Test
+    fun `other watches call on every tap`() = open(connected = false) { scenario ->
+        val attempts = iPhone.connectionAttempts
+        repeat(10) {
+            assertEquals(1, scenario.receive(status))
+            idleFor(Duration.ofSeconds(20))
+        }
+        assertTrue(iPhone.connectionAttempts >= attempts + 10)
+    }
+
+    /** 沒有藍牙權限時啟動服務會閃退。和打開新的畫面一樣，再問一次權限。 */
+    @Test
+    fun `without the Bluetooth permission a tap asks for it instead of starting the service`() = open(connected = false) { scenario ->
+        val tap = status
+        shadowOf(app).denyPermissions(Manifest.permission.BLUETOOTH_CONNECT)
+        assertEquals(0, scenario.receive(tap))
+        scenario.onActivity {
+            val asked = generateSequence { shadowOf(it).nextStartedActivityForResult }.map { r -> r.intent.action }.toList()
+            assertTrue("$asked", asked.any { action -> action?.contains("REQUEST_PERMISSIONS") == true })
+        }
+    }
+}
