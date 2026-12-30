@@ -13,7 +13,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -227,6 +229,8 @@ class HealthSync(
             } catch (e: Stop) {
                 SyncStatus.Stopped(e.reason)
             }
+            // 背景工作正常結束時，協程接續前會檢查取消；以例外結束時不會，所以剛被關閉也會走到這裡
+            currentCoroutineContext().ensureActive()
             _status.value = outcome
             val result = if (outcome is SyncStatus.Stopped) "stopped: ${outcome.reason}," else "completed:"
             Log.i(TAG, "Health sync $result $stored stored, $rejected rejected, ${uptime() - startedAt} ms")

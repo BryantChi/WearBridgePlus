@@ -119,6 +119,9 @@ internal class FakeWatch(private val test: TestScope, context: Context, val data
     var isOnIo = false
         private set
     var onIoTask: () -> Unit = {}
+
+    /** 這件工作已經有結果，但主執行緒還沒接續。 */
+    var afterIoTask: () -> Unit = {}
     private val main = StandardTestDispatcher(test.testScheduler)
     private val io = object : CoroutineDispatcher() {
         override fun dispatch(context: CoroutineContext, block: Runnable) {
@@ -137,6 +140,7 @@ internal class FakeWatch(private val test: TestScope, context: Context, val data
             } finally {
                 isOnIo = false
             }
+            afterIoTask()
         }
     }
 
