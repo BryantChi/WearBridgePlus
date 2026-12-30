@@ -12,7 +12,7 @@
 |---|---|---|---|---|
 | 每日活動：步數、距離、總熱量、樓層、爬升 | 背景 | `PassiveMonitoringClient` | 活動辨識 | 直到你清除 |
 | 睡眠時間：何時睡著、何時醒來 | 背景 | 同上（`USER_ACTIVITY_ASLEEP`） | 活動辨識 | 直到你清除 |
-| 背景心率：每分鐘最多一筆 | 背景 | 同上 | 感測器、背景感測器 | 30 天 |
+| 背景心率：每分鐘最多一筆 | 背景 | 同上 | 感測器、背景感測器 | 30 天；開啟同步時，還沒傳到 iPhone 的最多 90 天（還沒有推出） |
 | 即時心率 | 只在心率頁開著時 | `MeasureClient` | 感測器 | 不儲存 |
 | 運動紀錄：11 種 | 你按下開始之後 | `ExerciseClient` | 活動辨識、感測器；戶外運動另需定位 | 直到你刪除 |
 
@@ -70,10 +70,11 @@ PassiveDataService ──► HealthDatabase（手錶上的 SQLite）
 | 背景資料批次送達，同一批可能同時有昨天和今天 | 依「日期＋項目」各取最新的一筆 |
 | 健康類型的前景服務至少需要一項感測器權限 | 沒有權限就不啟動，否則會閃退 |
 
-## 尚未實作
+## 還沒推出與還沒做
 
-- 傳送到 iPhone 與 Apple Health（階段 5）。
-- target SDK 升到 36 時，心率權限要改用 `READ_HEART_RATE` 與 `READ_HEALTH_DATA_IN_BACKGROUND`。
+- **背景心率傳到 iPhone、寫入 Apple 健康**：程式已寫好，自動化測試通過，**尚未實機驗證，也還沒有推出**。做法見 [HEALTHKIT_INTEGRATION](HEALTHKIT_INTEGRATION.md)。
+- 其他健康資料的同步還沒做。
+- target SDK 目前是 35。升到 36 時，心率權限要改用 `READ_HEART_RATE` 與 `READ_HEALTH_DATA_IN_BACKGROUND`。
 
 ## 依據
 

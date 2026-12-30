@@ -6,8 +6,9 @@
 - Only one watch active at a time (BLE limitation with ANCS)
 
 ## Health Data Bridge
-- Recording on the watch is done (`health/`, see `docs/HEALTH_SERVICES.md`); the transfer to iPhone is not
-- Requires a versioned custom BLE service on both sides + HealthKit entitlement (`docs/HEALTHKIT_INTEGRATION.md`)
+- Recording on the watch is done (`health/`, see `docs/HEALTH_SERVICES.md`)
+- Sending background heart rate to Apple Health is written and passes the automated tests, but is not verified on hardware and not released (`health/sync/`, `docs/HEALTHKIT_INTEGRATION.md`). Do not release it before H1 in `docs/TEST_PLAN.md` passes
+- Everything else (steps, sleep, workouts, routes) is not transferred yet
 - Sleep stages, SpO2, HRV and stress are not in the public watch API: never estimate them
 
 ## Quick Reply List Sync

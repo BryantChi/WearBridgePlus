@@ -8,9 +8,9 @@
 
 修改自 [k97/WearBridge](https://github.com/k97/WearBridge)（MIT 授權，作者 Karthik Rajendran），主要目標是小米 Watch 5 國際版搭配 iPhone。
 
-> **開發中，只在小米 Watch 5 上實測過配對、自動重連與訊息通知，其餘功能待測。** 訊息可能晚幾秒到十幾秒才出現，原因還在查。結果見 [測試結果](docs/TEST_RESULTS.md)。程式可以編譯，自動化測試也通過。小米官方不支援 Watch 5 搭配 iPhone，手錶首次設定需要 Android 手機。
+> **開發中，只在小米 Watch 5 上實測過配對、自動重連、訊息通知、在手錶上更新與連線紀錄；來電只測過用快速回覆拒接 1 次，其餘功能待測。** 訊息可能晚幾秒到十幾秒才出現，原因還在查。結果見 [測試結果](docs/TEST_RESULTS.md)。程式可以編譯，自動化測試也通過。小米官方不支援 Watch 5 搭配 iPhone，手錶首次設定需要 Android 手機。
 
-*English: A fork of WearBridge that mirrors iPhone notifications, calls and media controls to Wear OS watches over Bluetooth (ANCS/AMS), and can record sleep times, heart rate and workouts on the watch (off by default, stored on the watch only in released versions; writing heart rate to Apple Health is not released yet). No cloud, no accounts; the network is only used to check GitHub for app updates. The UI is available in English and Traditional Chinese. Only pairing, automatic reconnection and message notifications have been tested on real hardware (Xiaomi Watch 5); everything else is still to be tested. Messages can arrive several seconds to over ten seconds late, and the cause is still unknown.*
+*English: A fork of WearBridge that mirrors iPhone notifications, calls and media controls to Wear OS watches over Bluetooth (ANCS/AMS), and can record sleep times, heart rate and workouts on the watch (off by default, stored on the watch only in released versions; writing heart rate to Apple Health is not released yet). No cloud, no accounts; the network is only used to check GitHub for app updates. The UI is available in English and Traditional Chinese. Only pairing, automatic reconnection, message notifications, updating on the watch and the connection log have been tested on real hardware (Xiaomi Watch 5), plus declining one call with a quick reply; everything else is still to be tested. Messages can arrive several seconds to over ten seconds late, and the cause is still unknown.*
 
 ## 功能
 

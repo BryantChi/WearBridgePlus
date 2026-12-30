@@ -2,7 +2,7 @@
 
 iPhone → Wear OS notification mirroring via BLE/ANCS. All local, no cloud relay.
 
-This is **WearBridge Plus**, a fork of [k97/WearBridge](https://github.com/k97/WearBridge) (MIT). Primary target: Xiaomi Watch 5. **On hardware only pairing, reconnecting and message notifications have been verified** — see `docs/TEST_RESULTS.md`. User-facing docs are in Traditional Chinese under `docs/`.
+This is **WearBridge Plus**, a fork of [k97/WearBridge](https://github.com/k97/WearBridge) (MIT). Primary target: Xiaomi Watch 5. **On hardware only pairing, reconnecting, message notifications, on-watch updates and the connection log have been verified, plus one call declined with a quick reply** — see `docs/TEST_RESULTS.md`. User-facing docs are in Traditional Chinese under `docs/`.
 
 **Display Name**: WearBridge (package names unchanged: `com.wearos.ancsbridge`)
 **iOS Bundle ID**: `com.wearbridgeplus.companion`
