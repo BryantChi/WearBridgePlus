@@ -2,9 +2,9 @@ import HealthKit
 import SwiftUI
 
 struct HealthSettingsView: View {
-    @ObservedObject private var settings: SettingsStore
+    @ObservedObject private(set) var settings: SettingsStore
     @StateObject private var authorization: HealthAuthorization
-    @ObservedObject private var sync: SyncSession
+    @ObservedObject private(set) var sync: SyncSession
 
     init(settings: SettingsStore, sync: SyncSession, store: @autoclosure @escaping () -> HealthAuthorizing = HKHealthStore()) {
         self.settings = settings
@@ -140,5 +140,12 @@ struct HealthSettingsView: View {
     static func name(of watch: WatchInfo) -> String {
         let model = watch.model.trimmingCharacters(in: .whitespacesAndNewlines)
         return model.isEmpty ? String(localized: "This watch") : model
+    }
+}
+
+extension PeripheralManager {
+    /// 畫面一定要用藍牙正在用的那一份設定與同步狀態。接到另一份也能正常開啟，只是永遠看不到進度，所以集中在這裡並由測試確認
+    @MainActor func healthSettingsView() -> HealthSettingsView {
+        HealthSettingsView(settings: settingsStore, sync: healthLink.session)
     }
 }

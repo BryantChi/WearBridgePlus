@@ -26,7 +26,7 @@ struct SettingsView: View {
                     }
 
                     NavigationLink {
-                        HealthSettingsView(settings: viewModel.peripheralManager.settingsStore, sync: viewModel.peripheralManager.healthLink.session)
+                        viewModel.peripheralManager.healthSettingsView()
                     } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {

@@ -62,10 +62,12 @@ final class HealthSettingsViewTests: XCTestCase {
         }
     }
 
-    private var toggle: UISwitch? {
+    private var toggle: UISwitch? { find() }
+
+    private func find<T: UIView>() -> T? {
         var views: [UIView] = window.map { [$0] } ?? []
         while let view = views.popLast() {
-            if let toggle = view as? UISwitch { return toggle }
+            if let found = view as? T { return found }
             views += view.subviews
         }
         return nil
@@ -80,13 +82,33 @@ final class HealthSettingsViewTests: XCTestCase {
         await redraw()
     }
 
-    private func texts() throws -> [String] {
+    /// SwiftUI 的按鈕底下沒有 `UIButton`。它在清單裡時，觸發那一列的主要動作就會執行按鈕的動作。
+    /// 由畫面上的文字找出是哪一列，所以按鈕沒有顯示時也會失敗
+    private func tap(_ title: String) async throws {
+        let list: UICollectionView = try XCTUnwrap(find())
+        let texts = try recognize()
+        let box = try XCTUnwrap(texts.first { $0.text == title }, "找不到「\(title)」：\(texts.map(\.text))").box
+        let row = try XCTUnwrap(list.indexPathForItem(at: list.convert(CGPoint(x: box.midX, y: box.midY), from: window)))
+        try XCTUnwrap(list.delegate?.collectionView(_:performPrimaryActionForItemAt:))(list, row)
+        await settle()
+        await redraw()
+    }
+
+    private func texts() throws -> [String] { try recognize().map(\.text) }
+
+    /// 文字與它在視窗裡的位置
+    private func recognize() throws -> [(text: String, box: CGRect)] {
         let window = try XCTUnwrap(window)
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
         let request = VNRecognizeTextRequest()
         request.recognitionLanguages = ["en-US"]
         try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        return (request.results ?? []).compactMap { result in
+            // Vision 的座標是 0～1，而且由下往上
+            let box = result.boundingBox.applying(.init(translationX: 0, y: 1).scaledBy(x: 1, y: -1))
+                .applying(.init(scaleX: window.bounds.width, y: window.bounds.height))
+            return result.topCandidates(1).first.map { ($0.string, box) }
+        }
     }
 
     // MARK: - 開關與授權
@@ -121,6 +143,42 @@ final class HealthSettingsViewTests: XCTestCase {
         try await open()
         let allowed = try texts()
         XCTAssertTrue(allowed.contains("Allowed"), "\(allowed)")
+    }
+
+    // MARK: - 按鈕
+
+    func testFinishAuthorizationButton() async throws {
+        settings.writeToHealth = true
+        try await open()
+        try await tap("Finish Authorization")
+        XCTAssertEqual(store.requests, 1)
+        let after = try texts()
+        XCTAssertTrue(after.contains("Allowed"), "\(after)")
+    }
+
+    func testAllowButton() async throws {
+        settings.writeToHealth = true
+        store.status = .sharingAuthorized
+        sync.subscribed(device)
+        hello(watchId)
+        try await open()
+        let before = sent
+        try await tap("Allow")
+        XCTAssertEqual(settings.approvedWatches, [watchId])
+        XCTAssertEqual(sent, before + 1)
+        let after = try texts()
+        XCTAssertTrue(after.joined(separator: " ").contains("Waiting for your watch"), "\(after)")
+        XCTAssertFalse(after.contains("Example Watch"), "\(after)")
+    }
+
+    func testSyncNowButton() async throws {
+        settings.writeToHealth = true
+        store.status = .sharingAuthorized
+        sync.subscribed(device)
+        try await open()
+        try await tap("Sync Now")
+        XCTAssertEqual(sent, 1)
+        XCTAssertEqual(sync.status, .waitingForWatch)
     }
 
     // MARK: - 確認手錶與同步狀態

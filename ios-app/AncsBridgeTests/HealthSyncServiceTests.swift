@@ -745,4 +745,12 @@ final class HealthSyncServiceTests: XCTestCase {
         XCTAssertEqual(manager.healthLink.session.status, .nextConnection)
         XCTAssertTrue(manager.settingsStore === settings)
     }
+
+    /// 接到另一份的話，畫面照樣能開、按鈕也能按，只是手錶的進度永遠不會出現
+    func testHealthPageUsesTheSessionOfTheConnection() {
+        let manager = manager(enabled: true)
+        let page = manager.healthSettingsView()
+        XCTAssertTrue(page.sync === manager.healthLink.session)
+        XCTAssertTrue(page.settings === settings)
+    }
 }
