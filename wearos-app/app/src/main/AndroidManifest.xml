@@ -51,9 +51,11 @@
             android:name="com.google.android.wearable.standalone"
             android:value="true" />
 
+        <!-- singleTop：已經在最上面時重複使用，不再疊一個。不用 singleTask：它會關掉蓋在上面的權限視窗 -->
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:taskAffinity="">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -100,6 +100,14 @@ class AncsService : Service() {
         /** Shared connection state observable by the ViewModel */
         private val _sharedConnectionState = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
         val sharedConnectionState: StateFlow<ConnectionState> = _sharedConnectionState.asStateFlow()
+
+        private var pausedCheck: () -> Boolean = { true }
+
+        /**
+         * 服務沒有在執行，或已經中斷而不會等 iPhone 回來：按了「中斷連線」、清除所有資料，或配對失敗。
+         * 從 [sharedConnectionState] 看不出來，配對失敗與關過藍牙後，狀態和還在等的時候一樣。
+         */
+        val isPaused: Boolean get() = pausedCheck()
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -154,6 +162,7 @@ class AncsService : Service() {
         connectionManager = BleConnectionManager(this, diagnostics::record)
         scanner = BleScanner(this)
         advertiser = (application as AncsApplication).advertiser
+        pausedCheck = { connectionManager.isUserDisconnected }
         waiter = IPhoneWaiter(this, scope, connectionManager, advertiser, diagnostics::record)
         notificationManager = getSystemService(NotificationManager::class.java)
         shownNotifications = ShownNotifications(notificationManager, MAX_ACTIVE_NOTIFICATIONS, app.messageGroup)
@@ -353,6 +362,7 @@ class AncsService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        pausedCheck = { true }
         try {
             unregisterReceiver(connectionManager.bondStateReceiver)
         } catch (_: IllegalArgumentException) { }
@@ -656,7 +666,7 @@ class AncsService : Service() {
 
         val contentIntent = PendingIntent.getActivity(
             this, 0,
-            Intent(this, MainActivity::class.java),
+            MainActivity.openIntent(this),
             PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -1003,7 +1013,7 @@ class AncsService : Service() {
     private fun buildServiceNotification(text: String): Notification {
         val intent = PendingIntent.getActivity(
             this, 0,
-            Intent(this, MainActivity::class.java),
+            MainActivity.openIntent(this),
             PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, AncsApplication.CHANNEL_SERVICE)

@@ -51,7 +51,7 @@ class WorkoutService : LifecycleService() {
 
     private fun notification(type: WorkoutType?): Notification {
         val title = getString(type?.label ?: R.string.workout_other)
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 0, MainActivity.openIntent(this), PendingIntent.FLAG_IMMUTABLE)
         val builder = NotificationCompat.Builder(this, AncsApplication.CHANNEL_WORKOUT)
             .setSmallIcon(R.drawable.ic_fitness)
             .setContentTitle(title)
