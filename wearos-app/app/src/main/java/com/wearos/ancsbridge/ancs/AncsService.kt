@@ -622,6 +622,9 @@ class AncsService : Service() {
         if (isOld && !missedMessages.isMissed(time)) {
             Log.d(TAG, "Skipping notification from before the disconnection uid=${event.notificationUid}")
             diagnostics.record(DiagnosticEvent.NOTIFICATION_BACKLOG_SKIPPED)
+            // iPhone 之後可能整批再送一次，而且沒有標成舊通知，那時只能靠內容認出來，否則上百則都會當成新訊息。
+            // 通話中的不記：之後 iPhone 更新它時還要列出來，那是用手錶掛斷的入口
+            if (event.categoryId != AncsConstants.CATEGORY_ACTIVE_CALL) redeliveryFilter.remember(notification)
             return true
         }
         queued.isMissed = isOld

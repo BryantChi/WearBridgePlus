@@ -13,7 +13,10 @@ import com.wearos.ancsbridge.model.AncsNotification
  * own timestamp (to the second) all match. Only that timestamp makes the match safe, so a
  * notification without one is never treated as a redelivery.
  */
-class RedeliveryFilter(private val capacity: Int = 200) {
+class RedeliveryFilter(
+    // 連線時略過的舊通知也會記在這裡，要放得下整個通知中心：有人遇過一次重送 417 則
+    private val capacity: Int = 1000
+) {
 
     private val seen = LinkedHashSet<String>()
 

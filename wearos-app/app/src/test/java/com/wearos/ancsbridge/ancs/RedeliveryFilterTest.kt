@@ -71,4 +71,20 @@ class RedeliveryFilterTest {
         assertFalse(filter.isRedelivery(notification(uid = 4, message = "a")))
         assertTrue(filter.isRedelivery(notification(uid = 5, message = "c")))
     }
+
+    /** 記得越多，越不能把新的當成看過的。 */
+    @Test
+    fun `a full memory never takes a new notification for a redelivery`() {
+        val filter = RedeliveryFilter()
+        val old = (0 until 1000).map { notification(uid = it.toLong(), message = "舊 $it") }
+        old.forEach(filter::remember)
+        assertTrue("整個通知中心都要記得", old.all(filter::isRedelivery))
+
+        repeat(1000) {
+            assertFalse(filter.isRedelivery(notification(uid = 2000L + it, message = "舊 $it", date = "20261203T145001")))
+            val new = notification(uid = 3000L + it, message = "新 $it")
+            assertFalse(filter.isRedelivery(new))
+            filter.remember(new)
+        }
+    }
 }
