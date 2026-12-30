@@ -318,7 +318,7 @@
 					"@loader_path/Frameworks",
 				);
 				GENERATE_INFOPLIST_FILE = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = com.wearos.AncsBridgeTests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wearbridgeplus.companion.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AncsBridge.app/AncsBridge";
@@ -335,7 +335,7 @@
 					"@loader_path/Frameworks",
 				);
 				GENERATE_INFOPLIST_FILE = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = com.wearos.AncsBridgeTests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wearbridgeplus.companion.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AncsBridge.app/AncsBridge";
@@ -477,7 +477,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.wearos.ancsbridge.companion;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wearbridgeplus.companion;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.9;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -500,7 +500,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.wearos.ancsbridge.companion;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wearbridgeplus.companion;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.9;
 				TARGETED_DEVICE_FAMILY = 1;
