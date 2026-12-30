@@ -252,10 +252,13 @@ extension PeripheralManager: CBPeripheralManagerDelegate {
         bluetoothState = peripheral.state
         logger.info("Peripheral Bluetooth state: \(peripheral.state.rawValue)")
         if peripheral.state != .poweredOn {
-            // 低於 .poweredOff 的狀態，系統會清空所有服務（CBPeripheralManager.h）
+            // 低於 .poweredOff 的狀態，系統會清空所有服務，也會停止廣播（CBPeripheralManager.h）
             let removesServices = peripheral.state.rawValue < CBManagerState.poweredOff.rawValue
             // 不清掉的話，再次開啟時不會重新加入，通話狀態也會送給已經不在的特徵值
-            if removesServices { companion = nil }
+            if removesServices {
+                companion = nil
+                isAdvertising = false
+            }
             MainActor.assumeIsolated { healthLink.bluetoothOff(servicesRemoved: removesServices) }
         }
 

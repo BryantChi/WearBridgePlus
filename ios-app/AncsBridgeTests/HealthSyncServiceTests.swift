@@ -498,7 +498,9 @@ final class HealthSyncServiceTests: XCTestCase {
         var room = Int.max
 
         override var state: CBManagerState { current }
-        override var isAdvertising: Bool { false }
+        /// 系統是不是還在廣播
+        var isOnAir = false
+        override var isAdvertising: Bool { isOnAir }
         override func startAdvertising(_ advertisementData: [String: Any]?) { actions.append("advertise") }
         override func stopAdvertising() { actions.append("stop advertising") }
         override func add(_ service: CBMutableService) { actions.append("add \(name(service))") }
@@ -616,6 +618,76 @@ final class HealthSyncServiceTests: XCTestCase {
         callStateChanged(BLEConstants.callStateEnded)
         XCTAssertEqual(system.updates.map(\.characteristic.uuid), Array(repeating: BLEConstants.callStateCharacteristicUUID, count: 2))
         XCTAssertFalse(system.updates.first?.characteristic === system.updates.last?.characteristic, "要送到重新加入的那一個")
+    }
+
+    // MARK: 廣播狀態
+
+    private var advertisements: Int { system.actions.filter { $0 == "advertise" }.count }
+
+    /// 藍牙已開啟、沒有自動廣播，由使用者在「新增手錶」頁開始
+    private func advertisingManager() -> PeripheralManager {
+        let manager = manager(enabled: false)
+        settings.autoAdvertise = false
+        change(manager, to: .poweredOn)
+        startAdvertising(manager)
+        return manager
+    }
+
+    private func startAdvertising(_ manager: PeripheralManager, line: UInt = #line) {
+        let before = system.actions
+        manager.startAdvertising()
+        XCTAssertEqual(system.actions, before + ["advertise"], "只能送出一次", line: line)
+        manager.peripheralManagerDidStartAdvertising(system, error: nil)
+        XCTAssertTrue(manager.isAdvertising, line: line)
+    }
+
+    /// 一般關閉與會清空服務的狀態，廣播都停了
+    func testAdvertisingIsOffUntilStartedAgainAfterBluetoothStops() {
+        let manager = advertisingManager()
+        for state in clearingStates + [.poweredOff] {
+            let started = advertisements
+            change(manager, to: state)
+            XCTAssertFalse(manager.isAdvertising, "\(state.rawValue)")
+            change(manager, to: .poweredOn)
+            XCTAssertFalse(manager.isAdvertising, "\(state.rawValue)")
+            XCTAssertEqual(advertisements, started, "不能自己開始廣播：\(state.rawValue)")
+            startAdvertising(manager)
+        }
+    }
+
+    func testAutomaticAdvertisingStartsOnceAfterBluetoothStops() {
+        let manager = manager(enabled: false)
+        for (index, state) in (clearingStates + [.poweredOff, .poweredOff]).enumerated() {
+            change(manager, to: .poweredOn)
+            XCTAssertEqual(advertisements, index + 1)
+            manager.peripheralManagerDidStartAdvertising(system, error: nil)
+            XCTAssertTrue(manager.isAdvertising)
+            change(manager, to: state)
+            XCTAssertFalse(manager.isAdvertising, "\(state.rawValue)")
+        }
+    }
+
+    func testRestoredAdvertisingIsKept() {
+        for isAutomatic in [false, true] {
+            let manager = manager(enabled: false)
+            settings.autoAdvertise = isAutomatic
+            system.isOnAir = true
+            restore(manager, [CompanionService().service])
+            XCTAssertTrue(manager.isAdvertising)
+            XCTAssertEqual(system.actions, [], "已經在廣播，不用再開始")
+        }
+    }
+
+    func testRestoredAdvertisingIsOffWhenBluetoothIsResetFirst() {
+        let manager = manager(enabled: false)
+        settings.autoAdvertise = false
+        system.isOnAir = true
+        manager.peripheralManager(system, willRestoreState: [CBPeripheralManagerRestoredStateServicesKey: [CompanionService().service]])
+        XCTAssertTrue(manager.isAdvertising)
+        system.isOnAir = false
+        change(manager, to: .resetting)
+        change(manager, to: .poweredOn)
+        XCTAssertFalse(manager.isAdvertising)
     }
 
     private func restore(_ manager: PeripheralManager, _ services: [CBMutableService]) {
