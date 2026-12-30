@@ -120,6 +120,7 @@ class ReadOnlyFolderTest {
         assertFalse(database.clear())
         assertTrue(file.exists())
         assertUnchanged()
+        assertEquals("nothing was deleted", DatabaseCondition.NOT_WRITABLE, database.condition.value)
 
         unblock()
         assertTrue(database.clear())

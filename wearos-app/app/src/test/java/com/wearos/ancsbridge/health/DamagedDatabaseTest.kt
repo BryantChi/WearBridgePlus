@@ -234,6 +234,7 @@ class DamagedDatabaseTest(private val damage: Damage) {
         assertTrue(database.clear())
         assertEquals(emptyList<String>(), files.filesWithOldData())
         assertEquals("the screen must read again", true, database.changes.value > 0)
+        assertEquals("known without another write", DatabaseCondition.OK, database.condition.value)
         worksAgain(emptyList())
     }
 
@@ -242,9 +243,11 @@ class DamagedDatabaseTest(private val damage: Damage) {
         filledAndDamaged()
         files.folder.setWritable(false)
         assertFalse(database.clear())
+        assertNotEquals("still not usable", DatabaseCondition.OK, database.condition.value)
         files.folder.setWritable(true)
         assertTrue(database.clear())
         assertEquals(emptyList<String>(), files.filesWithOldData())
+        assertEquals(DatabaseCondition.OK, database.condition.value)
     }
 
     companion object {

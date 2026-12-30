@@ -51,7 +51,7 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
 
     private val _condition = MutableStateFlow(DatabaseCondition.OK)
 
-    /** 由最近的讀寫得知。 */
+    /** 由最近的讀寫或清除得知。 */
     val condition: StateFlow<DatabaseCondition> = _condition.asStateFlow()
 
     // 分開記，因為讀取成功不能證明存得進去：磁碟已滿時，讀取仍然會成功
@@ -293,14 +293,20 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
     @Synchronized
     fun clear(): Boolean {
         val files = (1..MAX_DAMAGED).map(::damagedFile).toMutableList()
-        if (!write { db -> TABLES.forEach { db.delete(it, null, null) } }) {
+        val isEmptied = write { db -> TABLES.forEach { db.delete(it, null, null) } }
+        if (!isEmptied) {
             close()
             files += context.getDatabasePath(NAME)
             _changes.update { it + 1 }
         }
         files.forEach(SQLiteDatabase::deleteDatabase)
         val cleared = files.none { file -> FILE_SUFFIXES.any { File(file.path + it).exists() } }
-        if (!cleared) Log.e(TAG, "Health data could not be deleted")
+        if (!cleared) {
+            Log.e(TAG, "Health data could not be deleted")
+        } else if (!isEmptied) {
+            // 有問題的檔案已經不在，下一次寫入會建立新的。不重設的話，會一直說存不進去，直到下一次寫入
+            report(readFailed = false, writeFailed = false)
+        }
         return cleared
     }
 

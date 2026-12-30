@@ -56,6 +56,8 @@ import com.wearos.ancsbridge.health.DailyTotal
 import com.wearos.ancsbridge.health.DatabaseCondition
 import com.wearos.ancsbridge.health.HeartRateSample
 import com.wearos.ancsbridge.health.Recording
+import com.wearos.ancsbridge.health.Workout
+import com.wearos.ancsbridge.health.WorkoutType
 import com.wearos.ancsbridge.health.sync.AnsweringLink
 import com.wearos.ancsbridge.health.sync.Hello
 import com.wearos.ancsbridge.health.sync.HelloOk
@@ -92,6 +94,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.io.RandomAccessFile
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -692,6 +695,62 @@ class HealthSyncRouteTest {
         back()
         compose.waitUntil(10_000) { compose.pageTexts().none { "損毀" in it } }
     }
+
+    private fun noWarning() = compose.waitUntil(10_000) {
+        shadowOf(Looper.getMainLooper()).idle()
+        compose.pageTexts().none { it == notWritable }
+    }
+
+    /** 執行中才損毀。清除時改成刪掉整個檔案，之後就能正常儲存，不能還說存不進去。 */
+    @Test
+    fun `clearing a database damaged while the app runs leaves no warning`() {
+        store(*LongArray(500) { it * 60_000L })
+        app.healthDatabase.close()
+        RandomAccessFile(app.getDatabasePath("health.db"), "rw").use { it.write(ByteArray(100) { 0x55 }) }
+        open("settings/privacy")
+        press("清除所有資料")
+        press("再按一次確認清除")
+        waitFor("已清除")
+        go(HEALTH_ROUTE)
+        waitFor("運動紀錄")
+        noWarning()
+    }
+
+    /** 停在健康頁，提醒要自己消失。空間已滿是用頁數上限製造的，觸發器讓清空資料表也需要新的頁。 */
+    @Test
+    fun `the warning on the open page goes away once everything is cleared`() {
+        runBlocking(app.healthDispatcher) {
+            assertTrue(app.healthDatabase.saveWorkout(Workout("a", WorkoutType.YOGA, 1_000, updatedAt = 1_500, zone = "Asia/Taipei")))
+            val db = app.healthDatabase.writableDatabase
+            db.execSQL("CREATE TABLE extra (data)")
+            db.execSQL("CREATE TRIGGER t BEFORE DELETE ON workout BEGIN INSERT INTO extra VALUES (zeroblob(100000)); END")
+            db.rawQuery("PRAGMA max_page_count = 1", null).use { it.moveToFirst() }
+        }
+        open(HEALTH_ROUTE)
+        store(*LongArray(5_000) { it * 60_000L })
+        waitFor(notWritable)
+
+        app.clearAllData()
+        waitUntil("clearing ended") { !app.isClearing.value }
+        assertEquals(SyncStatus.Off, app.healthSync.status.value)
+        noWarning()
+    }
+
+    /** 沒有刪掉時，問題還在，提醒也要留著。 */
+    @Test
+    fun `the warning stays when nothing could be deleted`() {
+        store(System.currentTimeMillis())
+        app.healthDatabase.writableDatabase.rawQuery("PRAGMA journal_mode = DELETE", null).use { it.moveToFirst() }
+        val folder = app.getDatabasePath("health.db").parentFile!!
+        assertTrue(folder.setWritable(false))
+        open(HEALTH_ROUTE)
+        app.clearAllData()
+        waitUntil("clearing ended") { !app.isClearing.value }
+        assertEquals(SyncStatus.NotCleared, app.healthSync.status.value)
+        waitFor(notWritable)
+    }
+
+    private val notWritable = "目前無法儲存新的健康資料。請確認手錶還有儲存空間。"
 
     private fun store(vararg times: Long) = runBlocking(app.healthDispatcher) {
         app.healthDatabase.addBackgroundHeartRates(times.map { HeartRateSample(it, 70.0) }, "Asia/Taipei")

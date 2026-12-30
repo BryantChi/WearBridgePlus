@@ -288,6 +288,7 @@ class FullDiskTest {
         db.execSQL("CREATE TRIGGER t BEFORE DELETE ON workout BEGIN INSERT INTO extra VALUES (zeroblob(100000)); END")
         limitPages(1)
         assertTrue(database.clear())
+        assertEquals("the new file has room", DatabaseCondition.OK, database.condition.value)
         assertEquals(emptyList<Workout>(), database.finishedWorkouts())
         assertNull(database.unfinishedWorkout())
         assertTrue("usable again", database.saveWorkout(running))
