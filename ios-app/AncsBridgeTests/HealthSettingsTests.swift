@@ -238,4 +238,33 @@ final class HealthSettingsTests: XCTestCase {
             }
         }
     }
+
+    /// 列在這裡的手錶會被當成保證，所以只能有這個版本實際測過的，見 `docs/TEST_RESULTS.md` 的〈實機測試〉
+    func testOnlyTestedWatchesAreListed() throws {
+        let app = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "AncsBridge")
+        let source = try String(contentsOf: app.appending(path: "Views/StatusView.swift"), encoding: .utf8)
+        let catalog = try String(contentsOf: app.appending(path: "Localizable.xcstrings"), encoding: .utf8)
+        XCTAssertTrue(source.contains("Xiaomi Watch 5"))
+        for untested in ["Pixel Watch", "Galaxy Watch", "OnePlus", "TicWatch", "Fossil", "Montblanc"] {
+            XCTAssertFalse(source.contains(untested), untested)
+            XCTAssertFalse(catalog.contains(untested), untested)
+        }
+        for old in ["Supported Devices", "Not verified", "Tested (original WearBridge)", "Results come from the original WearBridge project"] {
+            XCTAssertFalse(source.contains(old), old)
+            XCTAssertFalse(catalog.contains(old), old)
+        }
+
+        let path = try XCTUnwrap(Bundle.main.path(forResource: "zh-Hant", ofType: "lproj"))
+        let chinese = try XCTUnwrap(Bundle(path: path))
+        for (text, english, translated) in [
+            ("Tested Watches", ["Tested"], ["已實測"]),
+            ("Needs Wear OS 4 or later. Other watches use the same standard methods but have not been tested. Some features, including health sync, have not been tested yet.",
+             ["Wear OS 4", "Other watches", "health sync, have not been tested"], ["Wear OS 4", "其他手錶", "沒有實測", "健康同步"])] {
+            XCTAssertTrue(source.contains(text), text)
+            for part in english { XCTAssertTrue(text.contains(part), part) }
+            let value = chinese.localizedString(forKey: text, value: "missing", table: nil)
+            for part in translated { XCTAssertTrue(value.contains(part), "\(part)：\(value)") }
+            XCTAssertFalse(value.contains("支援"), value)
+        }
+    }
 }

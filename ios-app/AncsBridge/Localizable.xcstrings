@@ -571,12 +571,12 @@
         }
       }
     },
-    "Needs Wear OS 4 or later. Results come from the original WearBridge project; this version has not been tested on any watch yet.": {
+    "Needs Wear OS 4 or later. Other watches use the same standard methods but have not been tested. Some features, including health sync, have not been tested yet.": {
       "localizations": {
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "需要 Wear OS 4 以上。實測結果來自原版 WearBridge，這個版本尚未在任何手錶上實測。"
+            "value": "需要 Wear OS 4 以上。其他手錶使用相同的標準做法，但沒有實測。部分功能也還沒有實測，包括健康同步。"
           }
         }
       }
@@ -677,16 +677,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "尚未同步"
-          }
-        }
-      }
-    },
-    "Not verified": {
-      "localizations": {
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "尚未驗證"
           }
         }
       }
@@ -1021,16 +1011,6 @@
         }
       }
     },
-    "Supported Devices": {
-      "localizations": {
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "裝置"
-          }
-        }
-      }
-    },
     "Sync Now": {
       "localizations": {
         "zh-Hant": {
@@ -1141,12 +1121,12 @@
         }
       }
     },
-    "Tested (original WearBridge)": {
+    "Tested Watches": {
       "localizations": {
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "原版已實測"
+            "value": "已實測的手錶"
           }
         }
       }

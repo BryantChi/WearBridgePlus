@@ -439,40 +439,22 @@ struct FeatureDetailSheet: View {
                     }
                     .padding(.horizontal)
 
-                    // Supported Devices
+                    // 只列這個版本實際測過的手錶，以 docs/TEST_RESULTS.md 的〈實機測試〉為準
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Supported Devices")
+                        Text("Tested Watches")
                             .font(.headline)
                             .padding(.horizontal)
 
-                        VStack(spacing: 0) {
-                            deviceRow("Xiaomi Watch 5", verified: false)
-                            Divider().padding(.leading, 16)
-                            deviceRow("Google Pixel Watch 2", verified: true)
-                            Divider().padding(.leading, 16)
-                            deviceRow("Google Pixel Watch 3", verified: false)
-                            Divider().padding(.leading, 16)
-                            deviceRow("Samsung Galaxy Watch 4 / 4 Classic", verified: false)
-                            Divider().padding(.leading, 16)
-                            deviceRow("Samsung Galaxy Watch 5 / 5 Pro", verified: true)
-                            Divider().padding(.leading, 16)
-                            deviceRow("Samsung Galaxy Watch 6 / 6 Classic", verified: false)
-                            Divider().padding(.leading, 16)
-                            deviceRow("Samsung Galaxy Watch 7 / Ultra", verified: false)
-                            Divider().padding(.leading, 16)
-                            deviceRow("OnePlus Watch 2", verified: false)
-                            Divider().padding(.leading, 16)
-                            deviceRow("TicWatch Pro 3 / 5", verified: false)
-                            Divider().padding(.leading, 16)
-                            deviceRow("Fossil Gen 6", verified: false)
-                            Divider().padding(.leading, 16)
-                            deviceRow("Montblanc Summit 3", verified: false)
-                        }
-                        .background(Color(.secondarySystemGroupedBackground))
-                        .cornerRadius(12)
-                        .padding(.horizontal)
+                        Text(verbatim: "Xiaomi Watch 5")
+                            .font(.body)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .background(Color(.secondarySystemGroupedBackground))
+                            .cornerRadius(12)
+                            .padding(.horizontal)
 
-                        Text("Needs Wear OS 4 or later. Results come from the original WearBridge project; this version has not been tested on any watch yet.")
+                        Text("Needs Wear OS 4 or later. Other watches use the same standard methods but have not been tested. Some features, including health sync, have not been tested yet.")
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .padding(.horizontal, 20)
@@ -511,24 +493,5 @@ struct FeatureDetailSheet: View {
                     .foregroundColor(.secondary)
             }
         }
-    }
-
-    private func deviceRow(_ name: String, verified: Bool) -> some View {
-        HStack {
-            Text(name)
-                .font(.body)
-            Spacer()
-            if verified {
-                Text("Tested (original WearBridge)")
-                    .font(.caption)
-                    .foregroundColor(.green)
-            } else {
-                Text("Not verified")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
     }
 }
