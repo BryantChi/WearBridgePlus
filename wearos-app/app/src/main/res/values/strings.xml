@@ -173,6 +173,7 @@
     <string name="diag_read_failed">Could not be read</string>
     <string name="diag_calls">Calls</string>
     <string name="diag_action_failed">Actions not sent</string>
+    <string name="diag_health_refused">Health data not understood</string>
     <string name="diag_log">Connection log</string>
     <string name="diag_not_running">The service is not running.</string>
     <string name="diag_log_empty">Nothing recorded yet.</string>

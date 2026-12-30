@@ -378,6 +378,17 @@ class ScreensTest {
         assertEquals(StartReason.entries.toSet(), START_REASONS.keys)
     }
 
+    /** 只計次的事件沒有列出來的話，記了也沒有人看得到。 */
+    @Test
+    fun `every counted event is shown with its number`() {
+        val counted = DiagnosticEvent.entries.filter { it.id == null }
+        val counts = counted.withIndex().associate { (index, event) -> event to 100 + index }
+        val state = DiagnosticsState(counts = counts, startedAt = Moment(0, 0, 0))
+        show { DiagnosticsScreen(emptyList(), state, batteryNow = null, now = Moment(0, 0, 0)) }
+        counts.values.forEach { scrollTo(it.toString()) }
+        scrollTo("健康資料讀不懂")
+    }
+
     @Test
     fun `settings menu lists every page`() {
         show { SettingsMenu {} }

@@ -41,7 +41,9 @@ enum class DiagnosticEvent(val id: Int? = null) {
     NOTIFICATION_BACKLOG_SKIPPED,
     NOTIFICATION_READ_FAILED,
     INCOMING_CALL,
-    ACTION_FAILED
+    ACTION_FAILED,
+    /** iPhone 讀不懂手錶送出的健康資料。 */
+    HEALTH_MESSAGE_REFUSED
 }
 
 data class DiagnosticsState(

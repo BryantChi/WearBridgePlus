@@ -485,7 +485,8 @@ private val COUNTERS = listOf(
     R.string.diag_backlog to DiagnosticEvent.NOTIFICATION_BACKLOG_SKIPPED,
     R.string.diag_read_failed to DiagnosticEvent.NOTIFICATION_READ_FAILED,
     R.string.diag_calls to DiagnosticEvent.INCOMING_CALL,
-    R.string.diag_action_failed to DiagnosticEvent.ACTION_FAILED
+    R.string.diag_action_failed to DiagnosticEvent.ACTION_FAILED,
+    R.string.diag_health_refused to DiagnosticEvent.HEALTH_MESSAGE_REFUSED
 )
 
 internal val START_REASONS = mapOf(

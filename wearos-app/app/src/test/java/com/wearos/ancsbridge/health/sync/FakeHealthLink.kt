@@ -1,6 +1,7 @@
 package com.wearos.ancsbridge.health.sync
 
 import android.content.Context
+import com.wearos.ancsbridge.diagnostics.Diagnostics
 import com.wearos.ancsbridge.health.HealthDatabase
 import com.wearos.ancsbridge.health.HeartRateSample
 import com.wearos.ancsbridge.health.SyncState
@@ -150,11 +151,13 @@ internal class FakeWatch(private val test: TestScope, context: Context, val data
     val link = MutableStateFlow<HealthLink?>(null)
     val settings = SyncSettings(context)
     var refresh: suspend () -> Unit = {}
+    val diagnostics = Diagnostics()
     var sessions = 0L
     var onClock: () -> Unit = {}
 
     val sync = HealthSync(
-        link, database, settings, WatchInfo("Xiaomi", "Watch 5", "1.0.13"), { refresh() }, test.backgroundScope, io,
+        link, database, settings, WatchInfo("Xiaomi", "Watch 5", "1.0.13"), { refresh() }, { diagnostics.record(it) },
+        test.backgroundScope, io,
         clock = {
             onClock()
             NOW + test.testScheduler.currentTime

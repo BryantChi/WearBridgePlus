@@ -2,6 +2,7 @@ package com.wearos.ancsbridge.health.sync
 
 import android.os.SystemClock
 import android.util.Log
+import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
 import com.wearos.ancsbridge.health.HealthDatabase
 import com.wearos.ancsbridge.health.HealthUnavailableException
 import com.wearos.ancsbridge.health.HeartRateSample
@@ -64,6 +65,7 @@ enum class StopReason {
  *
  * @param link 可用的通道，沒有時是 null
  * @param refresh 請系統送出累積的資料
+ * @param record 診斷頁的次數
  * @param scope 必須在主執行緒執行，而且活得比畫面久
  * @param io 必須一次只跑一件，並與寫入心率的共用同一個，讀到的筆數才不會中途改變
  * @param uptime 不受使用者調整時間影響的計時，單位毫秒
@@ -77,6 +79,7 @@ class HealthSync(
     private val settings: SyncSettings,
     private val watch: WatchInfo,
     private val refresh: suspend () -> Unit,
+    private val record: (DiagnosticEvent) -> Unit,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -258,7 +261,10 @@ class HealthSync(
             // 背景工作正常結束時，協程接續前會檢查取消；以例外結束時不會，所以剛被關閉也會走到這裡
             currentCoroutineContext().ensureActive()
             // 先存再改狀態，畫面看到新狀態時才讀得到
-            if (outcome is SyncStatus.Stopped) settings.lastStop = outcome.reason
+            if (outcome is SyncStatus.Stopped) {
+                settings.lastStop = outcome.reason
+                if (outcome.reason == StopReason.BAD_MESSAGE) record(DiagnosticEvent.HEALTH_MESSAGE_REFUSED)
+            }
             _status.value = outcome
             val result = if (outcome is SyncStatus.Stopped) "stopped: ${outcome.reason}," else "completed:"
             Log.i(TAG, "Health sync $result $stored stored, $rejected rejected, ${uptime() - startedAt} ms")

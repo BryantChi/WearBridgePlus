@@ -2,6 +2,7 @@ package com.wearos.ancsbridge.health.sync
 
 import android.app.Application
 import android.database.sqlite.SQLiteDatabase
+import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
 import com.wearos.ancsbridge.health.HealthDatabase
 import com.wearos.ancsbridge.health.HealthUnavailableException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -167,6 +168,26 @@ class HealthSyncStatusTest {
         assertEquals("the first batch has arrived", 61, database.pendingHeartRateCount())
         assertEquals(StopReason.HEALTH_UNAVAILABLE, watch.settings.lastStop)
         return null
+    }
+
+    /** 代表兩端的程式對不起來，使用者無法自己解決，所以要留下次數；其他原因畫面上已經說明了。 */
+    @Test
+    fun `only a message the iPhone cannot read is counted`() = runTest {
+        val watch = connectedWatch()
+        val before = watch.diagnostics.state.value
+        listOf(SyncResult.WATCH_NOT_APPROVED, SyncResult.HEALTH_UNAVAILABLE, SyncResult.CLOCK_SKEW, SyncResult.TEMPORARY).forEach {
+            stoppedBy(watch, it)
+            assertEquals(it.name, (watch.status as SyncStatus.Stopped).reason.name)
+        }
+        assertEquals("no other reason", before, watch.diagnostics.state.value)
+
+        repeat(2) {
+            stoppedBy(watch, SyncResult.BAD_MESSAGE)
+            assertEquals(SyncStatus.Stopped(StopReason.BAD_MESSAGE), watch.status)
+        }
+        val after = watch.diagnostics.state.value
+        assertEquals(mapOf(DiagnosticEvent.HEALTH_MESSAGE_REFUSED to 2), after.counts)
+        assertEquals("the connection log has no room for this", before.log, after.log)
     }
 
     @Test

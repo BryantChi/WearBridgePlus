@@ -278,7 +278,7 @@ class HealthSyncClearTest {
             val link = FakeHealthLink(TestScope())
             link.answer = { null }
             val sync = HealthSync(
-                MutableStateFlow(link), database, settings, WatchInfo("", "", ""), refresh = {}, scope,
+                MutableStateFlow(link), database, settings, WatchInfo("", "", ""), refresh = {}, record = {}, scope,
                 Dispatchers.IO.limitedParallelism(1), newSession = { 7 }
             )
             sync.start()

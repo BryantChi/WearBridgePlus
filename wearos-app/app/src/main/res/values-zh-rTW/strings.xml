@@ -172,6 +172,7 @@
     <string name="diag_read_failed">讀取失敗</string>
     <string name="diag_calls">來電</string>
     <string name="diag_action_failed">操作未送出</string>
+    <string name="diag_health_refused">健康資料讀不懂</string>
     <string name="diag_log">連線紀錄</string>
     <string name="diag_not_running">服務沒有在執行。</string>
     <string name="diag_log_empty">還沒有紀錄。</string>

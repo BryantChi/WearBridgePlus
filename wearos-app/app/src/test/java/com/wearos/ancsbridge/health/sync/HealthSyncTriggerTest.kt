@@ -480,8 +480,8 @@ class HealthSyncTriggerTest {
         link.onSend = { isMain += Looper.getMainLooper().isCurrentThread }
         link.answer = { message -> null.also { link.reply(if (message is Hello) writable(message) else stored(message)) } }
         val sync = HealthSync(
-            MutableStateFlow(link), database, settings, WatchInfo("", "", ""), refresh = {}, scope, executor.asCoroutineDispatcher(),
-            newSession = { 7 }
+            MutableStateFlow(link), database, settings, WatchInfo("", "", ""), refresh = {}, record = {}, scope,
+            executor.asCoroutineDispatcher(), newSession = { 7 }
         )
         try {
             sync.start()
