@@ -2,9 +2,17 @@ package com.wearos.ancsbridge.health.sync
 
 import android.content.Context
 import android.os.Looper
+import androidx.health.services.client.data.DataType
+import androidx.health.services.client.data.SampleDataPoint
 import com.wearos.ancsbridge.health.HeartRateSample
 import com.wearos.ancsbridge.health.Recording
+import com.wearos.ancsbridge.health.StartResult
+import com.wearos.ancsbridge.health.Workout
+import com.wearos.ancsbridge.health.WorkoutPhase
+import com.wearos.ancsbridge.health.WorkoutType
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -22,6 +30,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
+import java.time.Duration
 
 /** 「清除所有資料」和同步一起運作時，使用者要求刪除的資料不能再送出去，沒有刪掉也不能說已經清除。心率都是假的。 */
 @RunWith(RobolectricTestRunner::class)
@@ -84,7 +93,7 @@ class AppClearTest {
         assertFalse("cannot be turned on", app.healthSync.enable())
         link.push(SyncNow())
         app.healthSync.syncNow()
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMinutes(5))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(5))
         assertEquals("nothing more is sent", 2, link.received.size)
         assertTrue("still waiting for the system", app.isClearing.value)
         assertEquals("not deleted yet", 3, pending())
@@ -143,6 +152,33 @@ class AppClearTest {
         assertNull(settings.watchId)
         assertTrue(app.healthSync.enable())
     }
+
+    /** 清除時手錶可能正在記錄運動，而且還有資料在路上。存下來的話，使用者要求刪除的運動會自己又出現。 */
+    @Test
+    fun `a running workout is stopped and what arrives later is not stored`() {
+        app.health.sendsAfterDetach = true
+        var started: StartResult? = null
+        MainScope().launch { started = app.workouts.start(WorkoutType.OUTDOOR_RUN, emptySet()) }
+        waitUntil("started") { started == StartResult.STARTED }
+        val id = app.workouts.live.value!!.workout.id
+        app.health.send(WorkoutPhase.ACTIVE, 1_000, beat(1))
+        assertEquals("stored before clearing", 1, beatsOf(id))
+
+        clear()
+        app.health.send(WorkoutPhase.ACTIVE, 2_000, beat(2))
+        app.health.send(WorkoutPhase.ENDED, 3_000, beat(3))
+        idle()
+        assertEquals("nothing is stored again", 0, beatsOf(id))
+        assertEquals(emptyList<Workout>(), runBlocking(app.healthDispatcher) { app.healthDatabase.finishedWorkouts() })
+        assertNull(runBlocking(app.healthDispatcher) { app.healthDatabase.unfinishedWorkout() })
+        assertTrue("the watch stops measuring", "end" in app.health.calls)
+        assertNull(app.workouts.live.value)
+    }
+
+    private fun beat(second: Long) = SampleDataPoint(DataType.HEART_RATE_BPM, 70.0, Duration.ofSeconds(second))
+
+    /** 資料庫的工作依序執行，輪到這一件時，前面的寫入已經完成。 */
+    private fun beatsOf(workout: String) = runBlocking(app.healthDispatcher) { app.healthDatabase.heartRates(workout).size }
 
     /** 正在清除時再要求一次，不能讓先結束的那一次把「清除中」拿掉。 */
     @Test

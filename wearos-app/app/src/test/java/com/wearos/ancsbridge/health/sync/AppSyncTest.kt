@@ -42,9 +42,12 @@ internal class SyncApp : AncsApplication() {
     var refreshes = 0
     var onUnregister: suspend () -> Unit = {}
 
-    override fun createHealthProvider(): HealthProvider = object : HealthProvider by FakeHealthProvider() {
+    val health = FakeHealthProvider()
+
+    override fun createHealthProvider(): HealthProvider = object : HealthProvider by health {
         override suspend fun capabilities() = HealthCapabilities(
-            daily = setOf(DailyMetric.STEPS), sleep = false, backgroundHeartRate = true, heartRate = true, workouts = emptyMap()
+            daily = setOf(DailyMetric.STEPS), sleep = false, backgroundHeartRate = true, heartRate = true,
+            workouts = health.capabilities().workouts
         )
 
         override suspend fun refreshPassive() {

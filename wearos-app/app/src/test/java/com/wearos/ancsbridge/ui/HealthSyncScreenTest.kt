@@ -57,6 +57,7 @@ import com.wearos.ancsbridge.health.DatabaseCondition
 import com.wearos.ancsbridge.health.HeartRateSample
 import com.wearos.ancsbridge.health.Recording
 import com.wearos.ancsbridge.health.sync.AnsweringLink
+import com.wearos.ancsbridge.health.sync.Hello
 import com.wearos.ancsbridge.health.sync.HelloOk
 import com.wearos.ancsbridge.health.sync.NothingConnected
 import com.wearos.ancsbridge.health.sync.StopReason
@@ -718,6 +719,25 @@ class HealthSyncRouteTest {
         waitFor("0 筆")
         assertEquals(3, link.samples.size)
         assertFalse("尚未同步" in texts())
+    }
+
+    /** 開啟時已經自動同步過，所以要等它結束、沒有東西可傳時再按，才知道是不是按鈕的作用。 */
+    @Test
+    fun `the button starts a sync of its own`() {
+        val link = AnsweringLink()
+        sharedLink.value = link
+        store(System.currentTimeMillis())
+        app.healthSync.enable()
+        open("health/sync")
+        waitFor("已是最新")
+        waitFor("0 筆")
+        assertEquals(SyncStatus.Completed(rejected = 0), app.healthSync.status.value)
+        assertEquals("the sync from turning it on", 1, link.received.count { it is Hello })
+
+        press("立即同步")
+        waitUntil("the iPhone is asked again") { link.received.count { it is Hello } == 2 }
+        waitUntil("completed again") { app.healthSync.status.value is SyncStatus.Completed }
+        assertEquals("nothing is sent twice", 1, link.samples.size)
     }
 
     /** 背景心率要由使用者自己打開，這一頁只帶他過去。 */

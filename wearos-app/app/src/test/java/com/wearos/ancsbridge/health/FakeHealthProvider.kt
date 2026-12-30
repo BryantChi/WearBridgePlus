@@ -13,6 +13,9 @@ internal class FakeHealthProvider : HealthProvider {
     var failEnd = false
     var requested: Set<DataType<*, *>>? = null
     val calls = mutableListOf<String>()
+
+    /** 停止接收之後，系統仍把已經在路上的資料送來。 */
+    var sendsAfterDetach = false
     private var listener: ((ExerciseSnapshot) -> Unit)? = null
     val isListening get() = listener != null
 
@@ -40,7 +43,7 @@ internal class FakeHealthProvider : HealthProvider {
         listener = onUpdate
     }
 
-    override suspend fun detachExercise() { listener = null }
+    override suspend fun detachExercise() { if (!sendsAfterDetach) listener = null }
     override suspend fun pauseExercise() { calls += "pause" }
     override suspend fun resumeExercise() { calls += "resume" }
     override suspend fun endExercise() {
