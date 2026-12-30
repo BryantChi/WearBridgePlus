@@ -494,6 +494,8 @@ final class HealthSyncServiceTests: XCTestCase {
         var current = CBManagerState.poweredOn
         private(set) var actions: [String] = []
         private(set) var updates: [(characteristic: CBMutableCharacteristic, centrals: [CBCentral]?)] = []
+        /// 佇列還放得下幾則
+        var room = Int.max
 
         override var state: CBManagerState { current }
         override var isAdvertising: Bool { false }
@@ -503,6 +505,8 @@ final class HealthSyncServiceTests: XCTestCase {
         override func remove(_ service: CBMutableService) { actions.append("remove \(name(service))") }
         override func removeAllServices() { actions.append("remove all") }
         override func updateValue(_ value: Data, for characteristic: CBMutableCharacteristic, onSubscribedCentrals centrals: [CBCentral]?) -> Bool {
+            guard room > 0 else { return false }
+            room -= 1
             updates.append((characteristic, centrals))
             return true
         }
@@ -633,6 +637,20 @@ final class HealthSyncServiceTests: XCTestCase {
     func testHealthServiceIsAddedLastWhenTheCompanionServiceCannotBeReused() {
         restore(manager(enabled: true), [HealthSyncService().service])
         XCTAssertEqual(system.actions, ["remove all", "add companion", "add health", "advertise"])
+    }
+
+    func testNoticeFromTheSystemSendsWhatIsWaitingOnce() {
+        let manager = manager(enabled: true)
+        change(manager, to: .poweredOn)
+        XCTAssertTrue(manager.healthLink.subscribed(watch, to: reply))
+        system.room = 0
+        manager.healthLink.session.syncNow()
+        system.room = .max
+        XCTAssertTrue(system.updates.isEmpty)
+        manager.peripheralManagerIsReady(toUpdateSubscribers: system)
+        XCTAssertEqual(system.updates.map(\.characteristic.uuid), [BLEConstants.healthReplyUUID])
+        manager.peripheralManagerIsReady(toUpdateSubscribers: system)
+        XCTAssertEqual(system.updates.count, 1)
     }
 
     func testViewsUseTheSameSettingsAndSession() {
