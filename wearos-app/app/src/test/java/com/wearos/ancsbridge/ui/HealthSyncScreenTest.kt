@@ -757,6 +757,22 @@ class HealthSyncRouteTest {
         }
     }
 
+    /** 真的打不開資料庫。這時顯示 0 筆的話，使用者會以為都傳完了。 */
+    @Test
+    fun `a database that cannot be opened is not shown as nothing to send`() {
+        runBlocking(app.healthDispatcher) { // App 啟動時已經建立了檔案
+            app.healthDatabase.close()
+            app.deleteDatabase("health.db")
+            assertTrue(app.getDatabasePath("health.db").mkdirs())
+        }
+        app.healthSync.enable()
+        open("health/sync")
+        waitFor("目前讀不到")
+        assertFalse("0 筆" in texts())
+        press("同步背景心率")
+        waitFor("目前讀不到還有幾筆沒有傳。關閉後只保留 30 天，超過就會刪除，無法補回。")
+    }
+
     @Test
     fun `turning it off keeps what is stored`() {
         store(System.currentTimeMillis())
