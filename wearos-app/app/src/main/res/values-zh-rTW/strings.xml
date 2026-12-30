@@ -143,7 +143,7 @@
     <string name="clear_data">清除所有資料</string>
     <string name="clear_data_confirm">再按一次確認清除</string>
     <string name="clear_data_done">已清除</string>
-    <string name="clear_data_desc">會中斷連線，並刪除設定、App 清單、最近的通知、健康與運動紀錄、連線紀錄，以及記住的 iPhone。</string>
+    <string name="clear_data_desc">會中斷連線，並刪除設定、App 清單、最近的通知、健康與運動紀錄、連線紀錄，以及記住的 iPhone。已經寫入 Apple 健康的不會刪除。</string>
     <string name="unpair">到藍牙設定解除配對</string>
     <string name="manage_permissions">管理權限</string>
     <string name="settings_not_available">這支手錶沒有這個頁面，請從手錶的「設定」操作。</string>
@@ -215,13 +215,13 @@
     <string name="unit_vo2">%1$s ml/kg/min</string>
     <string name="workout_vo2_max">最大攝氧量（估算）</string>
     <string name="recording_title">記錄項目</string>
-    <string name="recording_note">由手錶自行量測，不是小米 App 的紀錄。只存在手錶上。</string>
+    <string name="recording_note">由手錶自行量測，不是小米 App 的紀錄。只存在手錶上；開啟「同步到 iPhone」時，背景心率也會寫入 Apple 健康。</string>
     <string name="recording_activity">每日活動</string>
     <string name="recording_activity_desc">步數、距離、熱量、樓層</string>
     <string name="recording_sleep">睡眠時間</string>
     <string name="recording_sleep_desc">何時睡著、何時醒來</string>
     <string name="recording_heart_rate">背景心率</string>
-    <string name="recording_heart_rate_desc">每分鐘最多一筆，保留 30 天</string>
+    <string name="recording_heart_rate_desc">每分鐘最多一筆，保留 30 天；等待同步的最多 90 天</string>
     <string name="recording_unsupported">這支手錶沒有提供這一項，或服務沒有回應。</string>
     <string name="sleep_title">睡眠</string>
     <string name="sleep_empty">還沒有睡眠紀錄。睡醒後才會出現。</string>
@@ -399,7 +399,7 @@
 
     <!-- 關於 -->
     <string name="about_version">版本 %1$s</string>
-    <string name="about_privacy">所有資料只留在手錶和 iPhone。這個 App 只有檢查和下載更新時會使用網路。</string>
+    <string name="about_privacy">資料只在手錶和 iPhone 之間傳送，不經過我們的伺服器。這個 App 只有檢查和下載更新時會使用網路。</string>
     <string name="about_license">以 k97 的 WearBridge 為基礎（MIT 授權）</string>
 
     <!-- 會原文傳給來電者 -->

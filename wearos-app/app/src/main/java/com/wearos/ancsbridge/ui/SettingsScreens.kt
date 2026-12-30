@@ -634,7 +634,8 @@ internal fun ScalingLazyListScope.switch(
         checked = checked,
         onCheckedChange = onChange,
         modifier = Modifier.fillMaxWidth(),
-        secondaryLabel = description?.let { { Text(stringResource(it)) } },
+        // 預設最多 2 行，保留天數這類說明會被截掉
+        secondaryLabel = description?.let { { Text(stringResource(it), maxLines = Int.MAX_VALUE) } },
         label = { Text(stringResource(label)) }
     )
 }

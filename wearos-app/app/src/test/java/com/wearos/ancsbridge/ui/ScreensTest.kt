@@ -401,6 +401,8 @@ class ScreensTest {
         var cleared = 0
         show { PrivacyScreen(onClearData = { cleared++ }, onUnpair = {}, onPermissions = {}) }
         save("privacy")
+        // 清除手錶的資料，不會動到 iPhone 的「健康」App
+        scrollTo("會中斷連線，並刪除設定、App 清單、最近的通知、健康與運動紀錄、連線紀錄，以及記住的 iPhone。已經寫入 Apple 健康的不會刪除。")
         scrollTo("清除所有資料")
         compose.onNodeWithText("清除所有資料").performClick()
         assertEquals("one tap must not erase anything", 0, cleared)
@@ -413,7 +415,7 @@ class ScreensTest {
     fun `about states the privacy promise and the original author`() {
         show { AboutScreen("1.0") }
         save("about")
-        compose.onNodeWithText("所有資料只留在手錶和 iPhone。這個 App 只有檢查和下載更新時會使用網路。").assertIsDisplayed()
+        compose.onNodeWithText("資料只在手錶和 iPhone 之間傳送，不經過我們的伺服器。這個 App 只有檢查和下載更新時會使用網路。").assertIsDisplayed()
         scrollTo("以 k97 的 WearBridge 為基礎（MIT 授權）")
         scrollTo("版本 1.0")
     }

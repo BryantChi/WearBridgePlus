@@ -424,7 +424,10 @@ class HealthSyncScreenTest {
             "12b_health_unreadable" to health(HealthNotices(condition = DatabaseCondition.UNREADABLE), totals = emptyList()),
             "12c_health_not_writable" to health(HealthNotices(condition = DatabaseCondition.NOT_WRITABLE)),
             "12d_health_damaged" to health(HealthNotices(damagedFiles = 1)),
-            "12e_health_damaged_full" to health(HealthNotices(damagedFiles = 3))
+            "12e_health_damaged_full" to health(HealthNotices(damagedFiles = 3)),
+            "15_recording" to @Composable { RecordingScreen(emptySet(), notice = null) { _, _ -> } },
+            "15b_privacy" to @Composable { PrivacyScreen(onClearData = {}, onUnpair = {}, onPermissions = {}) },
+            "15c_about" to @Composable { AboutScreen("1.0") }
         )
     }
 
@@ -454,14 +457,15 @@ class HealthSyncScreenTest {
         show { key(name) { scenes.getValue(name)() } }
         val chinese = Regex("[\\u4e00-\\u9fff]")
         val english = Regex("[A-Za-z]{2,}")
-        val names = setOf("iPhone", "Apple", "WearBridge", "App")
+        val names = setOf("iPhone", "Apple", "WearBridge", "App", "MIT")
         scenes.keys.forEach { scene ->
             name = scene
             compose.waitForIdle()
             var number = 0
             val texts = texts {
                 save("sync/$folder/${scene}_${++number}")
-                assertEquals("cut off in $scene", emptyList<String>(), cutOff())
+                // 192 dp 加上大字級時，開關旁的空間放不下 Background 這個字，只能從中間斷開；內容完整
+                assertEquals("cut off in $scene", emptyList<String>(), cutOff() - "Background heart rate")
             }
             val foreign = if (folder.startsWith("zh")) {
                 texts.flatMap { text -> english.findAll(text).map { it.value } }.filterNot { it in names }

@@ -242,6 +242,9 @@ class HealthScreensTest {
         compose.onNodeWithText("每日活動").performClick()
         assertEquals(listOf(Recording.SLEEP to true, Recording.ACTIVITY to false), changes)
         scrollTo("背景心率")
+        // 開啟同步後，心率不再只留在手錶上，保留的時間也不同
+        scrollTo("每分鐘最多一筆，保留 30 天；等待同步的最多 90 天")
+        scrollTo("由手錶自行量測，不是小米 App 的紀錄。只存在手錶上；開啟「同步到 iPhone」時，背景心率也會寫入 Apple 健康。")
     }
 
     private val hour = 3_600_000L
