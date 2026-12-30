@@ -288,6 +288,94 @@ final class HealthSyncServiceTests: XCTestCase {
         XCTAssertEqual(server.sessions, [8])
     }
 
+    // 佇列滿了之後手錶斷線，Apple 沒有說明系統還會不會通知「可以送了」。以下都是沒有補通知的情況
+
+    /// 第一則就送不出去，之後佇列有空間了，但系統沒有通知
+    private func fillQueueWithoutNotice() async {
+        connect()
+        server.room = 0
+        await write(hello(7))
+        XCTAssertEqual(server.attempts, 1)
+        server.room = .max
+    }
+
+    func testReconnectedWatchIsAnsweredWithoutANotice() async {
+        await fillQueueWithoutNotice()
+        XCTAssertTrue(link.unsubscribed(watch, from: reply))
+        XCTAssertTrue(link.subscribed(watch, to: reply))
+        await write(hello(8))
+        await write(batch(1, session: 8))
+        XCTAssertEqual(server.sessions, [8])
+        XCTAssertEqual(server.commits, [1])
+        link.readyToSend()
+        XCTAssertEqual(server.sent.count, 2, "通知晚到也不能重複送出")
+    }
+
+    /// 重新連線時，不確定系統會不會再呼叫訂閱或取消訂閱
+    func testNewSessionIsAnsweredWithoutAnySubscriptionCallback() async {
+        await fillQueueWithoutNotice()
+        await write(hello(8))
+        XCTAssertEqual(server.sessions, [8])
+        link.readyToSend()
+        XCTAssertEqual(server.sent.count, 1)
+    }
+
+    func testSubscribingAgainSendsWhatIsWaiting() async {
+        await fillQueueWithoutNotice()
+        XCTAssertTrue(link.subscribed(watch, to: reply))
+        XCTAssertEqual(server.sessions, [7])
+        link.readyToSend()
+        XCTAssertEqual(server.sent.count, 1)
+    }
+
+    /// 依序是：watch 的 HELLO_OK、other 的 HELLO_OK 與 COMMIT、watch 的 COMMIT
+    private func fillQueueWithTwoWatches() async {
+        connect()
+        server.room = 0
+        await write(hello(3))
+        await write(hello(8), from: other)
+        await write(batch(1, session: 8), from: other)
+        await write(batch(2, session: 3))
+        XCTAssertEqual(server.attempts, 2, "只有兩個新的 HELLO 會試")
+    }
+
+    private func assertOnlyTheOtherWatchWasAnswered(line: UInt = #line) {
+        XCTAssertEqual(server.sent.map(\.centrals), [[other.identifier], [other.identifier]], line: line)
+        XCTAssertEqual(server.sessions, [8], line: line)
+        guard case .message(.commit(let commit)) = server.sent.last?.message else { return XCTFail("順序不對", line: line) }
+        XCTAssertEqual(commit.sequence, 1, line: line)
+    }
+
+    func testLeavingWatchLetsTheOtherOneContinue() async {
+        await fillQueueWithTwoWatches()
+        server.room = .max
+        XCTAssertTrue(link.unsubscribed(watch, from: reply))
+        assertOnlyTheOtherWatchWasAnswered()
+        link.readyToSend()
+        assertOnlyTheOtherWatchWasAnswered()
+    }
+
+    func testRetryKeepsTheQueueWhenItIsStillFull() async {
+        await fillQueueWithTwoWatches()
+        XCTAssertTrue(link.unsubscribed(watch, from: reply))
+        XCTAssertEqual(server.attempts, 3, "只再試一次")
+        XCTAssertTrue(server.sent.isEmpty)
+        server.room = .max
+        link.readyToSend()
+        assertOnlyTheOtherWatchWasAnswered()
+    }
+
+    func testNewSessionDoesNotJumpTheQueue() async {
+        await fillQueueWithTwoWatches()
+        server.room = 2
+        await write(hello(4))
+        assertOnlyTheOtherWatchWasAnswered()
+        server.room = .max
+        link.readyToSend()
+        XCTAssertEqual(server.sessions, [8, 4])
+        XCTAssertEqual(server.sent.count, 3)
+    }
+
     func testSyncNowReachesTheSubscribedWatches() {
         connect()
         XCTAssertTrue(link.unsubscribed(other, from: reply))

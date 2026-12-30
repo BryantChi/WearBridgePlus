@@ -102,7 +102,8 @@ final class HealthSyncLink {
     init(settings: SettingsStore, session: SyncSession? = nil) {
         self.session = session ?? SyncSession(settings: settings)
         self.session.send = { [weak self] in self?.send($0, to: $1) ?? false }
-        self.session.discardReplies = { [weak self] device in self?.outbox.removeAll { $0.device == device } }
+        // 只在新的 HELLO 時呼叫。重新連線不一定有訂閱的回呼，所以這裡也要再試
+        self.session.discardReplies = { [weak self] device in self?.dropReplies(to: device) }
         // 訂閱的當下就會收到目前的值。@Published 在改變之前通知，所以要用傳進來的值
         settingsChange = settings.$writeToHealth.sink { [weak self] isEnabled in
             MainActor.assumeIsolated { self?.setEnabled(isEnabled) }
@@ -180,6 +181,7 @@ final class HealthSyncLink {
     func subscribed(_ central: any SyncCentral, to characteristic: CBCharacteristic) -> Bool {
         guard published != nil, characteristic.uuid == BLEConstants.healthReplyUUID else { return false }
         add(central)
+        readyToSend()
         Self.logger.info("Watch subscribed, limit \(central.maximumUpdateValueLength) bytes")
         return true
     }
@@ -192,8 +194,8 @@ final class HealthSyncLink {
     func unsubscribed(_ central: any SyncCentral, from characteristic: CBCharacteristic) -> Bool {
         guard published != nil, characteristic.uuid == BLEConstants.healthReplyUUID else { return false }
         centrals[central.identifier] = nil
-        outbox.removeAll { $0.device == central.identifier }
         session.unsubscribed(central.identifier)
+        dropReplies(to: central.identifier)
         Self.logger.info("Watch unsubscribed")
         return true
     }
@@ -229,6 +231,16 @@ final class HealthSyncLink {
         return true
     }
 
+    /// 丟掉一個裝置的舊回覆，其他裝置的照原順序再試一次
+    private func dropReplies(to device: UUID) {
+        outbox.removeAll { $0.device == device }
+        readyToSend()
+    }
+
+    /// 系統通知可以送了，或連線有變動時呼叫。
+    ///
+    /// 佇列滿了之後手錶斷線，Apple 沒有說明還會不會通知，只等通知可能永遠不再送出。
+    /// 還是滿的話，再試一次只會得到 false，內容留在原位；系統也會因此在有空間時再通知。
     func readyToSend() {
         isQueueFull = false
         flush()
