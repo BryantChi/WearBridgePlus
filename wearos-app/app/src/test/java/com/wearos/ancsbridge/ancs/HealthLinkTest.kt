@@ -60,6 +60,7 @@ class HealthLinkTest {
     private val message = byteArrayOf(1, 2, 3)
 
     init {
+        app.onTerminate() // 回覆只能收集一次，App 自己的同步會先收走
         shadowOf(app).grantPermissions(
             Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE
         )

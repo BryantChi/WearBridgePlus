@@ -291,6 +291,34 @@ class HealthSyncTriggerTest {
         assertEquals(3, old.written.size)
     }
 
+    /** 斷線的那一瞬間，App 可能還拿著已經作廢的通道：送不出去，也還不知道已經斷線。 */
+    @Test
+    fun `a link that is already dead loses nothing and is not tried again and again`() = runTest {
+        val watch = enabledWatch()
+        val times = watch.store(50).map { it.time }
+        var attempts = 0
+        val dead = connected(watch).apply {
+            waitForTurn = { false }
+            onSend = { attempts++ }
+        }
+        wait(10 * MINUTE)
+        assertEquals("automatic", 1, attempts)
+        assertEquals(SyncStatus.Stopped(StopReason.TEMPORARY), watch.status)
+        watch.sync.syncNow()
+        wait(4 * MINUTE)
+        assertEquals("asked by the user", 2, attempts)
+        assertEquals(SyncStatus.Stopped(StopReason.TEMPORARY), watch.status)
+        assertEquals(times, watch.times(SyncState.PENDING))
+        assertNull(watch.settings.lastSuccess)
+
+        val new = connected(watch)
+        wait(61_000)
+        assertEquals("each one once", times, new.batches.flatMap { batch -> batch.samples.map { it.time } })
+        assertEquals(times, watch.times(SyncState.CONFIRMED))
+        assertEquals(SyncStatus.Completed(rejected = 0), watch.status)
+        assertEquals(0, dead.written.size)
+    }
+
     @Test
     fun `another link within the 60 seconds starts them again`() = runTest {
         val watch = enabledWatch()

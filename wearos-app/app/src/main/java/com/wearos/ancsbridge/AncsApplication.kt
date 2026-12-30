@@ -8,6 +8,7 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.os.Build
 import com.wearos.ancsbridge.ancs.AncsService
 import com.wearos.ancsbridge.ancs.MessageGroup
 import com.wearos.ancsbridge.ble.AncsAdvertiser
@@ -21,6 +22,9 @@ import com.wearos.ancsbridge.health.HealthProvider
 import com.wearos.ancsbridge.health.HealthServicesProvider
 import com.wearos.ancsbridge.health.Recording
 import com.wearos.ancsbridge.health.WorkoutController
+import com.wearos.ancsbridge.health.sync.HealthSync
+import com.wearos.ancsbridge.health.sync.SyncSettings
+import com.wearos.ancsbridge.health.sync.WatchInfo
 import com.wearos.ancsbridge.notification.NotificationHistory
 import com.wearos.ancsbridge.notification.NotificationSettings
 import com.wearos.ancsbridge.notification.NotificationSettingsStore
@@ -34,9 +38,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.random.Random
 
 /** 整個 App 共用的狀態放在這裡，服務與畫面看到的才會是同一份。 */
 open class AncsApplication : Application() {
@@ -75,6 +81,23 @@ open class AncsApplication : Application() {
     }
     val workouts by lazy { WorkoutController(healthProvider, healthDatabase, scope, healthDispatcher) }
 
+    val healthSync by lazy {
+        HealthSync(
+            link = AncsService.sharedHealthLink,
+            database = healthDatabase,
+            settings = SyncSettings(this),
+            watch = WatchInfo(
+                Build.MANUFACTURER, Build.MODEL, packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+            ),
+            // 沒有在記錄心率時不會有累積的資料，不必叫醒健康服務
+            refresh = { if (Recording.HEART_RATE in backgroundRecording.enabled.value) healthProvider.refreshPassive() },
+            record = { diagnostics.record(it) },
+            scope = scope,
+            io = healthDispatcher,
+            newSession = { Random.nextLong(1L shl 32) }
+        )
+    }
+
     val updater by lazy {
         Updater(
             this,
@@ -95,7 +118,17 @@ open class AncsApplication : Application() {
         // 開機時 BootReceiver 也會讓這裡執行一次
         scope.launch { backgroundRecording.restore() }
         scope.launch { workouts.recover() }
+        healthSync.start()
         UpdateJob.sync(this, updater.mode.value)
+    }
+
+    /**
+     * 只給測試收尾用。手錶上系統不會呼叫，行程會直接結束，所以正式的行為不能依賴它。
+     * 測試時很多個 App 先後在同一個行程，舊的不停止就會搶走後面測試的健康通道。
+     */
+    override fun onTerminate() {
+        super.onTerminate()
+        scope.cancel()
     }
 
     /** 離開更新頁之後，檢查與下載仍然要繼續，所以不跟著畫面結束。 */
@@ -108,8 +141,12 @@ open class AncsApplication : Application() {
         UpdateJob.sync(this, mode)
     }
 
-    fun onHealthThread(block: () -> Unit) {
-        scope.launch(healthDispatcher) { block() }
+    /** @param then 做完 [block] 之後才在主執行緒執行 */
+    fun onHealthThread(then: () -> Unit = {}, block: () -> Unit) {
+        scope.launch(healthDispatcher) {
+            block()
+            withContext(Dispatchers.Main) { then() }
+        }
     }
 
     fun stopRecording(item: Recording) {

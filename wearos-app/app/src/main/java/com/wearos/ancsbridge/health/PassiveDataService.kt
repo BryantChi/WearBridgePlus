@@ -22,7 +22,8 @@ class PassiveDataService : PassiveListenerService() {
         val totals = if (isOn(Recording.ACTIVITY)) dailyTotals(dataPoints, boot, zone) else emptyList()
         val beats = if (isOn(Recording.HEART_RATE)) heartRateSamples(dataPoints, boot) else emptyList()
         if (totals.isEmpty() && beats.isEmpty()) return
-        app.onHealthThread {
+        // 存好之後才通知，否則同步會以為沒有新的資料
+        app.onHealthThread(then = { if (beats.isNotEmpty()) app.healthSync.onNewData() }) {
             if (totals.isNotEmpty()) app.healthDatabase.saveDaily(totals)
             if (beats.isNotEmpty()) store(beats, zone.id)
         }
