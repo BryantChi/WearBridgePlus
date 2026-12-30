@@ -34,6 +34,7 @@ import com.wearos.ancsbridge.ble.LinkWatcher
 import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
+import com.wearos.ancsbridge.diagnostics.Moment
 import com.wearos.ancsbridge.diagnostics.lastExit
 import com.wearos.ancsbridge.diagnostics.readStartMarks
 import com.wearos.ancsbridge.diagnostics.startReason
@@ -143,6 +144,8 @@ class AncsService : Service() {
     private val unfinishedEvents = mutableListOf<QueuedEvent>()
 
     private class QueuedEvent(val event: AncsEvent, val session: AncsSession) {
+        /** 收到事件的時間。前面排隊的多，或 iPhone 停住不回答時，讀到內容可能是好幾分鐘後。 */
+        val receivedAt = Moment.now()
         var isRemoved = false
         var failedReads = 0
 

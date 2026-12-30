@@ -493,7 +493,7 @@ class FakeIPhone(private val app: Application) {
     }
 
     private fun event(uid: Int, event: Int, category: Int, flags: Int) =
-        byteArrayOf(event.toByte(), flags.toByte(), category.toByte(), 1, uid.toByte(), 0, 0, 0)
+        byteArrayOf(event.toByte(), flags.toByte(), category.toByte(), 1, uid.toByte(), (uid shr 8).toByte(), 0, 0)
 
     /** 剛連上時，通知中心的所有通知一口氣送到，手錶來不及一則一則處理。 */
     fun notifyAllAtOnce(uids: IntRange, flags: Int) {
@@ -515,7 +515,7 @@ class FakeIPhone(private val app: Application) {
         time: Long? = null
     ) = change(
         data,
-        byteArrayOf(AncsConstants.COMMAND_GET_NOTIFICATION_ATTRIBUTES.toByte(), uid.toByte(), 0, 0, 0) +
+        byteArrayOf(AncsConstants.COMMAND_GET_NOTIFICATION_ATTRIBUTES.toByte(), uid.toByte(), (uid shr 8).toByte(), 0, 0) +
             attribute(AncsConstants.ATTR_APP_IDENTIFIER, app) + attribute(AncsConstants.ATTR_TITLE, title) +
             attribute(AncsConstants.ATTR_SUBTITLE, subtitle) + attribute(AncsConstants.ATTR_MESSAGE, message) +
             attribute(AncsConstants.ATTR_DATE, time?.let { SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US).format(it) }.orEmpty()) +
@@ -543,7 +543,8 @@ class FakeIPhone(private val app: Application) {
     /** 手錶最近一次要求讀取的通知編號。 */
     val lastReadUid: Int?
         get() = link.latestWrittenBytes
-            ?.takeIf { it.first().toInt() == AncsConstants.COMMAND_GET_NOTIFICATION_ATTRIBUTES }?.get(1)?.toInt()
+            ?.takeIf { it.first().toInt() == AncsConstants.COMMAND_GET_NOTIFICATION_ATTRIBUTES }
+            ?.let { (it[1].toInt() and 0xFF) or ((it[2].toInt() and 0xFF) shl 8) }
 
     val lastCommand: Int? get() = link.latestWrittenBytes?.firstOrNull()?.toInt()
 
