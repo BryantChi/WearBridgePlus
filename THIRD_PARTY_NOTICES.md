@@ -4,7 +4,7 @@
 
 本專案修改自 [k97/WearBridge](https://github.com/k97/WearBridge)，MIT 授權，Copyright (c) 2026 Karthik Rajendran。原始授權全文保留在 [LICENSE](LICENSE)，散布本專案（包含 APK）時必須一併附上。
 
-App 圖示與 `master-docs/` 的研究筆記也來自上游。
+目前 App 使用的圖示由本專案自行製作。仍留在專案裡的上游舊圖示（`ios-app/AncsBridge/Assets.xcassets/AppIcon.icon/` 與 `master-docs/`），以及 `master-docs/` 的研究筆記，都來自上游。
 
 ## 打包進 APK 的套件
 
