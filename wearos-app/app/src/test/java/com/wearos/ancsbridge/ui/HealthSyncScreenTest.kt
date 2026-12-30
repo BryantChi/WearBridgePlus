@@ -1,0 +1,496 @@
+package com.wearos.ancsbridge.ui
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.provider.Settings
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.wear.compose.material3.AppScaffold
+import com.wearos.ancsbridge.health.DatabaseCondition
+import com.wearos.ancsbridge.health.sync.StopReason
+import com.wearos.ancsbridge.health.sync.SyncStatus
+import com.wearos.ancsbridge.ui.theme.AncsBridgeTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+private const val ENGLISH_WATCH = "en-rUS-w240dp-h240dp-small-notlong-round-watch-xhdpi-keyshidden-nonav"
+private const val SMALL_WATCH = "zh-rTW-w192dp-h192dp-small-notlong-round-watch-xhdpi-keyshidden-nonav"
+private const val SMALL_ENGLISH_WATCH = "en-rUS-w192dp-h192dp-small-notlong-round-watch-xhdpi-keyshidden-nonav"
+
+/** 所有筆數與時間都是假的。 */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = WATCH, application = android.app.Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class HealthSyncScreenTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val taps = mutableListOf<String>()
+    private var page by mutableStateOf(on(SyncStatus.Waiting))
+
+    @Before
+    fun use24Hours() {
+        Settings.System.putString(compose.activity.contentResolver, Settings.System.TIME_12_24, "24")
+    }
+
+    private fun time(month: Int, day: Int, hour: Int = 11, minute: Int = 28, year: Int = 2026) =
+        LocalDateTime.of(year, month, day, hour, minute).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    private fun on(status: SyncStatus) = SyncPage(status, now = time(12, 30, 11, 30))
+
+    private fun show(content: @Composable () -> Unit) = compose.setContent {
+        AncsBridgeTheme { Box(Modifier.background(Color.Black)) { AppScaffold { content() } } }
+    }
+
+    private fun show(first: SyncPage) {
+        page = first
+        show {
+            HealthSyncScreen(page, { taps += "on" }, { taps += "off" }, { taps += "sync" }, { taps += "recording" })
+        }
+    }
+
+    private fun scrollTo(text: String) {
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text))
+        compose.onNodeWithText(text).assertIsDisplayed()
+    }
+
+    private fun press(text: String) {
+        scrollTo(text)
+        compose.onNodeWithText(text).performClick()
+        compose.waitForIdle()
+    }
+
+    /** 由上到下每一段文字。看不到的項目不在畫面裡，所以要一邊捲一邊收集。 */
+    private fun texts(onStep: () -> Unit = {}): List<String> {
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(0)
+        val seen = LinkedHashSet<String>()
+        do {
+            compose.waitForIdle()
+            val before = visible()
+            seen += before.map { it.first }
+            onStep()
+            val step = 0.55f * compose.activity.resources.displayMetrics.heightPixels
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, step) }
+            compose.waitForIdle()
+        } while (visible() != before)
+        return seen.toList()
+    }
+
+    /** 文字與位置。最後一段比螢幕還高時，捲動前後看得到的文字相同，要靠位置才知道有沒有到底。 */
+    private fun visible() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes()
+        .sortedBy { it.boundsInRoot.top }
+        .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text to node.boundsInRoot.top } }
+
+    private fun gone(text: String) = assertFalse("$text in ${texts()}", texts().any { text in it })
+
+    private val switch get() = compose.onNodeWithText("同步背景心率")
+
+    // 開啟與關閉
+
+    @Test
+    fun `when off there is only the switch and what it does`() {
+        show(on(SyncStatus.Off).copy(pending = 36, lastSuccess = time(12, 1), expired = 4, isRecording = false))
+        switch.assertIsOff().assertIsEnabled()
+        assertEquals(
+            listOf("同步到 iPhone", "同步背景心率", "寫入 Apple 健康", "把手錶量到的背景心率，用藍牙傳到 iPhone，寫入 Apple 健康。"), texts()
+        )
+    }
+
+    /** 使用者要先知道會送出哪些資料，才能決定要不要開啟。 */
+    @Test
+    fun `turning on first shows what will be sent and does nothing before the answer`() {
+        show(on(SyncStatus.Off).copy(pending = 1_240, oldest = time(12, 2)))
+        press("同步背景心率")
+        assertEquals(
+            listOf(
+                "開啟同步？", "之後量到的背景心率，會寫入 iPhone 的 Apple 健康。",
+                "手錶上現有的 1,240 筆也會一併傳送，最早是 12月2日。", "之後要刪除，請到 iPhone 的「健康」App。", "開啟", "取消"
+            ),
+            texts()
+        )
+        assertEquals(emptyList<String>(), taps)
+
+        press("取消")
+        assertEquals("cancelled", emptyList<String>(), taps)
+        switch.assertIsOff()
+
+        press("同步背景心率")
+        press("開啟")
+        assertEquals(listOf("on"), taps)
+        scrollTo("同步到 iPhone")
+    }
+
+    @Test
+    fun `leaving the question counts as no`() {
+        var isOpen by mutableStateOf(true)
+        show { if (isOpen) HealthSyncScreen(on(SyncStatus.Off), { taps += "on" }, {}, {}, {}) }
+        press("同步背景心率")
+        scrollTo("開啟同步？")
+        isOpen = false
+        compose.waitForIdle()
+        isOpen = true
+        compose.waitForIdle()
+        switch.assertIsOff()
+        assertEquals(emptyList<String>(), taps)
+    }
+
+    @Test
+    fun `before turning on it says when there is nothing or it cannot tell`() {
+        show(on(SyncStatus.Off).copy(pending = 0))
+        press("同步背景心率")
+        scrollTo("手錶上目前沒有要傳的紀錄。")
+        listOf(on(SyncStatus.Off).copy(pending = null), on(SyncStatus.Off).copy(pending = 3, oldest = null)).forEach {
+            page = it
+            compose.waitForIdle()
+            scrollTo("目前讀不到手錶上的紀錄。讀得到之後，現有的也會一併傳送。")
+            gone("手錶上目前沒有要傳的紀錄")
+        }
+    }
+
+    /** 手錶時間調錯過的話，最早的一筆可能差了一年，只寫月與日會讓人以為是最近的。 */
+    @Test
+    fun `the oldest reading of another year says so`() {
+        show(on(SyncStatus.Off).copy(pending = 5, oldest = time(12, 2, year = 2025)))
+        press("同步背景心率")
+        scrollTo("手錶上現有的 5 筆也會一併傳送，最早是 2025年12月2日。")
+    }
+
+    @Test
+    fun `turning off asks only when something would be lost`() {
+        show(on(SyncStatus.Waiting).copy(pending = 0))
+        switch.assertIsOn()
+        press("同步背景心率")
+        assertEquals("nothing to lose", listOf("off"), taps)
+
+        taps.clear()
+        page = on(SyncStatus.Waiting).copy(pending = 36)
+        press("同步背景心率")
+        assertEquals(listOf("關閉同步？", "還有 36 筆沒有傳。關閉後只保留 30 天，超過就會刪除，無法補回。", "關閉", "取消"), texts())
+        press("取消")
+        assertEquals(emptyList<String>(), taps)
+        switch.assertIsOn()
+
+        page = on(SyncStatus.Waiting).copy(pending = null)
+        press("同步背景心率")
+        scrollTo("目前讀不到還有幾筆沒有傳。關閉後只保留 30 天，超過就會刪除，無法補回。")
+        press("關閉")
+        assertEquals(listOf("off"), taps)
+    }
+
+    /** 按了沒有反應的開關，會讓人以為壞了。 */
+    @Test
+    fun `while clearing or not cleared the switch cannot be used`() {
+        show(on(SyncStatus.Off).copy(isClearing = true, lastStop = StopReason.DATABASE))
+        switch.assertIsOff().assertIsNotEnabled()
+        assertEquals("正在清除資料，完成前不能開啟同步。", texts().last())
+
+        page = on(SyncStatus.NotCleared)
+        compose.waitForIdle()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        switch.assertIsOff().assertIsNotEnabled()
+        assertEquals("上次沒有清除完成。請先到「設定 → 隱私與資料」再清除一次。", texts().last())
+    }
+
+    @Test
+    fun `a question that is open disappears when clearing starts`() {
+        show(on(SyncStatus.Off))
+        press("同步背景心率")
+        page = on(SyncStatus.Off).copy(isClearing = true)
+        compose.waitForIdle()
+        gone("開啟同步？")
+        page = on(SyncStatus.Off)
+        compose.waitForIdle()
+        gone("開啟同步？")
+    }
+
+    // 狀態
+
+    @Test
+    fun `not connected and no app are different things`() {
+        show(on(SyncStatus.NotConnected).copy(pending = 36))
+        scrollTo("還沒連上 iPhone")
+        scrollTo("連上後會自動同步。")
+        scrollTo("36 筆")
+        scrollTo("立即同步")
+        compose.onNodeWithText("立即同步").assertIsNotEnabled()
+
+        page = page.copy(isIPhoneConnected = true)
+        scrollTo("找不到 iPhone App")
+        scrollTo("請在 iPhone 開啟 WearBridge，並打開「寫入 Apple 健康」。下次連線後開始同步。")
+        gone("還沒連上 iPhone")
+    }
+
+    @Test
+    fun `while syncing the number is shown once and the button waits`() {
+        show(on(SyncStatus.Syncing(820)).copy(pending = 820))
+        scrollTo("正在同步，還有 820 筆")
+        scrollTo("尚未同步")
+        gone("還沒傳")
+        scrollTo("立即同步")
+        compose.onNodeWithText("立即同步").assertIsNotEnabled()
+
+        page = on(SyncStatus.Syncing(null)).copy(pending = 820)
+        scrollTo("正在同步…")
+        scrollTo("還沒傳")
+        scrollTo("820 筆")
+    }
+
+    @Test
+    fun `everything sent`() {
+        show(on(SyncStatus.Completed(0)).copy(lastSuccess = time(12, 30)))
+        assertEquals(
+            listOf(
+                "同步到 iPhone", "同步背景心率", "寫入 Apple 健康", "已是最新", "還沒傳", "0 筆", "上次成功", "12月30日 11:28",
+                "立即同步", "只傳背景心率，不傳睡眠、步數與運動。"
+            ).toSet(),
+            texts().toSet()
+        )
+        press("立即同步")
+        assertEquals(listOf("sync"), taps)
+
+        page = page.copy(status = SyncStatus.Completed(7))
+        scrollTo("Apple 健康沒有收下其中 7 筆，這些不會再傳。")
+    }
+
+    /** 傳完之後又量到新的心率時，狀態不會變。上面寫「已是最新」、下面寫「還沒傳 3 筆」就互相矛盾了。 */
+    @Test
+    fun `it is only up to date while nothing is waiting and the database works`() {
+        val done = on(SyncStatus.Completed(0))
+        show(done)
+        scrollTo("已是最新")
+        listOf(
+            done.copy(pending = 3), done.copy(pending = null),
+            done.copy(condition = DatabaseCondition.NOT_WRITABLE), done.copy(condition = DatabaseCondition.UNREADABLE)
+        ).forEach {
+            page = it
+            compose.waitForIdle()
+            gone("已是最新")
+            scrollTo("已連線")
+            scrollTo("有新資料時會自動同步。")
+        }
+    }
+
+    /** 顯示 0 筆的話，使用者會以為全部傳完了而關閉同步，或移除 App。 */
+    @Test
+    fun `an unreadable number is never shown as zero`() {
+        show(on(SyncStatus.Waiting).copy(pending = null))
+        scrollTo("目前讀不到")
+        gone("0 筆")
+        assertFalse("0" in texts())
+    }
+
+    // 停止原因
+
+    @Test
+    fun `every reason has its own text`() = everyReason(chinese = true)
+
+    @Test
+    @Config(qualifiers = ENGLISH_WATCH)
+    fun `every reason has its own text in English`() = everyReason(chinese = false)
+
+    private fun everyReason(chinese: Boolean) {
+        show(on(SyncStatus.NotConnected))
+        val others = texts().toSet()
+        val direct = StopReason.entries.associateWith { reason ->
+            page = on(SyncStatus.Stopped(reason)).copy(lastStop = reason)
+            texts().filterNot { it in others }
+        }
+        direct.forEach { (reason, text) ->
+            // 這支 iPhone 不能用 Apple 健康時，沒有下一步可以做
+            assertEquals("$reason $text", if (reason == StopReason.HEALTH_UNAVAILABLE) 1 else 2, text.size)
+        }
+        assertEquals("all different", direct.values.sumOf { it.size }, direct.values.flatten().toSet().size)
+
+        // 之後斷線了，原因與下一步仍然看得到
+        direct.forEach { (reason, text) ->
+            page = on(SyncStatus.NotConnected).copy(lastStop = reason)
+            val end = if (chinese) "。" else "."
+            val last = texts().single { it.startsWith(if (chinese) "上次沒有完成：" else "Last time it did not finish: ") }
+            assertTrue(last, text.first() + end in last && last.endsWith(text.last() + if (text.size == 1) end else ""))
+        }
+    }
+
+    @Test
+    fun `the last reason is shown below the status and not twice`() {
+        show(on(SyncStatus.NotConnected).copy(lastStop = StopReason.PERMISSION_DENIED))
+        scrollTo("還沒連上 iPhone")
+        scrollTo("上次沒有完成：iPhone 沒有允許寫入心率。請到 iPhone「設定 → 隱私權與安全性 → 健康 → WearBridge」開啟。")
+        listOf(SyncStatus.Waiting, SyncStatus.Syncing(null), SyncStatus.Syncing(3)).forEach {
+            page = page.copy(status = it)
+            assertTrue("$it", texts().any { text -> text.startsWith("上次沒有完成：") })
+        }
+        page = page.copy(status = SyncStatus.Stopped(StopReason.PERMISSION_DENIED))
+        gone("上次沒有完成")
+    }
+
+    // 補充說明
+
+    /** 開了同步卻一直沒有資料，使用者會以為是同步壞了。只說明並帶過去，不替使用者打開。 */
+    @Test
+    fun `without background heart rate it says so right below the status`() {
+        show(on(SyncStatus.Completed(0)).copy(isRecording = false))
+        val texts = texts()
+        val start = texts.indexOf("已是最新")
+        assertEquals(listOf("已是最新", "背景心率沒有開啟，不會有新的資料。", "前往記錄項目", "還沒傳"), texts.subList(start, start + 4))
+        press("前往記錄項目")
+        assertEquals(listOf("recording"), taps)
+
+        page = on(SyncStatus.Completed(0))
+        gone("背景心率沒有開啟")
+    }
+
+    @Test
+    fun `readings deleted before they were sent are not hidden`() {
+        show(on(SyncStatus.Waiting).copy(expired = 1_024))
+        scrollTo("有 1,024 筆太久沒有同步，已經刪除。")
+        page = on(SyncStatus.Waiting)
+        gone("已經刪除")
+    }
+
+    // 每一種畫面都存成圖片，供人工檢查。同時確認兩種語言沒有混在一起、按鈕都捲得到
+
+    private fun scenes(): Map<String, @Composable () -> Unit> {
+        val seen = time(12, 30)
+        val pages = mapOf(
+            "02_off" to on(SyncStatus.Off),
+            "04_syncing" to on(SyncStatus.Syncing(820)).copy(pending = 820),
+            "04b_preparing" to on(SyncStatus.Syncing(null)).copy(pending = 820, lastSuccess = seen),
+            "05_completed" to on(SyncStatus.Completed(0)).copy(lastSuccess = seen),
+            "05b_rejected" to on(SyncStatus.Completed(12)).copy(lastSuccess = seen),
+            "05c_waiting" to on(SyncStatus.Waiting).copy(pending = 3, lastSuccess = seen, expired = 1_024),
+            "05d_unreadable" to on(SyncStatus.Waiting).copy(pending = null, lastSuccess = seen),
+            "06_not_connected" to on(SyncStatus.NotConnected).copy(pending = 36),
+            "08_app_not_found" to on(SyncStatus.NotConnected).copy(pending = 36, isIPhoneConnected = true),
+            "09_last_stop" to on(SyncStatus.NotConnected).copy(pending = 36, lastStop = StopReason.PERMISSION_DENIED),
+            "10_not_recording" to on(SyncStatus.Completed(0)).copy(lastSuccess = seen, isRecording = false),
+            "14_not_cleared" to on(SyncStatus.NotCleared),
+            "14b_clearing" to on(SyncStatus.Off).copy(isClearing = true)
+        ) + StopReason.entries.associate {
+            "07_${it.name.lowercase()}" to on(SyncStatus.Stopped(it)).copy(pending = 36, lastSuccess = seen, lastStop = it)
+        }
+        return pages.mapValues { (_, page) -> @Composable { HealthSyncScreen(page, {}, {}, {}, {}) } } + mapOf(
+            "03_turn_on" to @Composable { TurnOnScreen(on(SyncStatus.Off).copy(pending = 1_240, oldest = time(12, 2)), {}, {}) },
+            "03b_turn_on_nothing" to @Composable { TurnOnScreen(on(SyncStatus.Off), {}, {}) },
+            "03c_turn_on_unreadable" to @Composable { TurnOnScreen(on(SyncStatus.Off).copy(pending = null), {}, {}) },
+            "11_turn_off" to @Composable { TurnOffScreen(36, {}, {}) },
+            "11b_turn_off_unreadable" to @Composable { TurnOffScreen(null, {}, {}) }
+        )
+    }
+
+    /** 寫不下而省略，或在單字中間換行的文字。 */
+    private fun cutOff() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+        .fetchSemanticsNodes()
+        .flatMap { node -> buildList { node.config[SemanticsActions.GetTextLayoutResult].action!!(this) } }
+        .filter { layout ->
+            val text = layout.layoutInput.text.text
+            (0 until layout.lineCount).any { line ->
+                val end = layout.getLineEnd(line)
+                layout.isLineEllipsized(line) || end in 1 until text.length && text[end - 1].isLatin() && text[end].isLatin()
+            }
+        }
+        .map { it.layoutInput.text.text }
+
+    private fun Char.isLatin() = this in 'a'..'z' || this in 'A'..'Z'
+
+    private fun gallery(folder: String) {
+        val scenes = scenes()
+        var name by mutableStateOf(scenes.keys.first())
+        show { key(name) { scenes.getValue(name)() } }
+        val chinese = Regex("[\\u4e00-\\u9fff]")
+        val english = Regex("[A-Za-z]{2,}")
+        val names = setOf("iPhone", "Apple", "WearBridge", "App")
+        scenes.keys.forEach { scene ->
+            name = scene
+            compose.waitForIdle()
+            var number = 0
+            val texts = texts {
+                save("sync/$folder/${scene}_${++number}")
+                assertEquals("cut off in $scene", emptyList<String>(), cutOff())
+            }
+            val foreign = if (folder.startsWith("zh")) {
+                texts.flatMap { text -> english.findAll(text).map { it.value } }.filterNot { it in names }
+            } else {
+                texts.filter { chinese.containsMatchIn(it) }
+            }
+            assertEquals(scene, emptyList<String>(), foreign)
+        }
+    }
+
+    private fun save(name: String) {
+        val view = compose.activity.findViewById<View>(android.R.id.content)
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(Canvas(bitmap)) }
+        File("build/reports/screens/$name.png").apply { parentFile!!.mkdirs() }
+            .outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
+    fun `pictures in Chinese`() = gallery("zh_240")
+
+    @Test
+    @Config(qualifiers = ENGLISH_WATCH)
+    fun `pictures in English`() = gallery("en_240")
+
+    @Test
+    @Config(qualifiers = SMALL_WATCH)
+    fun `pictures on a small watch`() = gallery("zh_192")
+
+    @Test
+    @Config(qualifiers = SMALL_ENGLISH_WATCH)
+    fun `pictures in English on a small watch`() = gallery("en_192")
+
+    @Test
+    @Config(qualifiers = WATCH, fontScale = 1.3f)
+    fun `pictures with large text`() = gallery("zh_240_large")
+
+    @Test
+    @Config(qualifiers = ENGLISH_WATCH, fontScale = 1.3f)
+    fun `pictures in English with large text`() = gallery("en_240_large")
+
+    @Test
+    @Config(qualifiers = SMALL_WATCH, fontScale = 1.3f)
+    fun `pictures on a small watch with large text`() = gallery("zh_192_large")
+
+    @Test
+    @Config(qualifiers = SMALL_ENGLISH_WATCH, fontScale = 1.3f)
+    fun `pictures in English on a small watch with large text`() = gallery("en_192_large")
+}
