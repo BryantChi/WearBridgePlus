@@ -109,6 +109,6 @@
 - App 名稱與識別碼（`com.wearos.ancsbridge`）仍與上游相同，因此**不能與原版並存**，簽章不同時要先移除原版。
 - iPhone App 專案內的開發團隊代碼仍是上游作者的，編譯時要換成自己的。
 - 用免費 Apple 帳號安裝的 iPhone App 7 天後到期，需要重新安裝。長期使用需要付費的開發者帳號。**通知功能不需要 iPhone App。**
-- iPhone App 的畫面沒有測試過：本機沒有 iOS 26 模擬器。
+- iPhone App 的畫面沒有自動化測試。
 - 小米 Watch 5 的首次設定仍需要一支 Android 手機。
 - 小米 Watch 5 重開藍牙後換位址的處理，只做在「不裝 App 直接配對」這個方式。改用 iPhone App 配對時還沒有測過，可能連不回來。
