@@ -142,7 +142,11 @@ class HealthSync(
         if (message is SyncNow) sync(isRequested = true) else replies.trySend(message)
     }
 
-    /** @return 是否已開啟。正在清除時不會開啟，否則清除完又會無聲變回關閉 */
+    /**
+     * @return 是否已開啟。以下情況不會開啟，也不會改變任何設定：
+     * - 正在清除，否則清除完又會無聲變回關閉
+     * - 上次沒有清除完成（[SyncStatus.NotCleared]），否則會送出使用者要求刪除的資料。要先再 [clear] 一次成功
+     */
     fun enable(): Boolean {
         if (clearing > 0 || settings.isNotCleared) return false
         settings.enable()
@@ -173,7 +177,15 @@ class HealthSync(
     /**
      * 停止同步，忘記所有設定（包括開關與識別碼），並刪除資料。返回後不會再送出資料，也不會再寫入設定。
      *
-     * @param deleteData 在 [io] 執行。要放在這裡面刪除，返回後才刪的話，中間又開啟同步就會送出使用者剛要求清除的資料
+     * 要用 App 的 scope 呼叫，不要用畫面的：可能要等已經交給藍牙的那一則寫完，這時畫面一關，清除就會跟著取消。
+     *
+     * 刪除失敗、丟出例外或中途被取消，都是沒有完成，資料可能還在（取消時已經刪除成功的話除外）。這會記在設定檔裡，App 重新啟動後仍然有效：
+     * 狀態是 [SyncStatus.NotCleared]，不會送出任何資料，也不能開啟，直到再呼叫一次並且成功為止。
+     * 不會自動再刪一次，否則會連失敗之後新記錄的資料一起刪掉。
+     *
+     * @param deleteData 在 [io] 執行，返回資料是否真的都刪除了。要放在這裡面刪除，返回後才刪的話，
+     * 中間又開啟同步就會送出使用者剛要求清除的資料
+     * @return 資料與設定是否都確定清掉了。false 時要告訴使用者，請他再清除一次。[deleteData] 的例外會照常丟出
      */
     suspend fun clear(deleteData: () -> Boolean): Boolean {
         clearing++
@@ -213,7 +225,10 @@ class HealthSync(
 
     private class Batch(val pending: Int, val zone: String?, val samples: List<HeartRateSample>)
 
-    /** 一次同步：HELLO，然後一次一批，收到 COMMIT 才標記並送下一批。取消後不會再送出，也不會改變狀態。 */
+    /**
+     * 一次同步：HELLO，然後一次一批，收到 COMMIT 才標記並送下一批。
+     * 取消後不會再開始送出，也不會改變狀態；已經交給藍牙的那一則仍會寫完。
+     */
     @Suppress("ThrowsCount") // 任何一步都可能要結束整次同步，用例外才不必一層一層傳回來
     private inner class SyncRun(private val link: HealthLink, private val replies: Channel<SyncMessage>) {
 
