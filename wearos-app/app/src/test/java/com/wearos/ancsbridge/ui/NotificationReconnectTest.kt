@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.wearos.ancsbridge.AncsApplication
@@ -75,7 +76,15 @@ class NotificationReconnectTest {
         ReconnectMode.set(app, ReconnectMode.ADVERTISE)
         service.create()
         markDisconnected(false) // 標記屬於整個行程，不能留給下一項測試
+        forgetPreviousApp()
     }
+
+    /**
+     * AndroidX 只記住整個行程的第一個 Application，之後的 ViewModel 都拿到它。手錶上只有一個，沒有差別；
+     * 測試每項都有新的，不清掉的話，按「配對新裝置」用到的是前一項測試的藍牙，結果會隨執行順序改變。
+     */
+    private fun forgetPreviousApp() =
+        AndroidViewModelFactory::class.java.getDeclaredField("_instance").apply { isAccessible = true }.set(null, null)
 
     private fun markDisconnected(pressed: Boolean) =
         MainActivity::class.java.getDeclaredField("disconnected").apply { isAccessible = true }.setBoolean(null, pressed)
@@ -715,6 +724,7 @@ class NotificationReconnectTest {
     private fun startPairing() {
         press("配對新裝置")
         press("不裝 App 直接配對")
+        assertTrue("畫面用的不是這項測試的 App", app.advertiser.isPairing.value)
     }
 
     private fun goHome(scenario: ActivityScenario<MainActivity>) {
