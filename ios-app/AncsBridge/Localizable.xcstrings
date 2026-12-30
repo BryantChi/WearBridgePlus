@@ -111,6 +111,16 @@
         }
       }
     },
+    "After you tap Allow, syncing starts the next time your watch connects.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按「同意」後，手錶下次連線就會開始同步。"
+          }
+        }
+      }
+    },
     "Allow": {
       "localizations": {
         "zh-Hant": {
@@ -127,6 +137,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "請到「設定」允許使用藍牙"
+          }
+        }
+      }
+    },
+    "Allow it as described above, then tap Sync Now.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先依上面的說明允許，再按「立即同步」。"
           }
         }
       }
@@ -267,6 +287,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "配對過的手錶會自動出現在這裡"
+          }
+        }
+      }
+    },
+    "Can't write heart rate": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不能寫入心率"
           }
         }
       }
@@ -581,6 +611,16 @@
         }
       }
     },
+    "Needs your approval": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等你同意"
+          }
+        }
+      }
+    },
     "Never miss a call, message, or alert while your phone is across the room. WearBridge mirrors your iPhone notifications to your Wear OS watch in real time — directly over Bluetooth, with nothing leaving your devices.": {
       "localizations": {
         "zh-Hant": {
@@ -821,6 +861,16 @@
         }
       }
     },
+    "Ready to sync": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以同步了"
+          }
+        }
+      }
+    },
     "Real-time notification mirroring with 75+ app icon mappings. Messages, emails, calendar alerts, and more.": {
       "localizations": {
         "zh-Hant": {
@@ -1047,6 +1097,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "系統"
+          }
+        }
+      }
+    },
+    "Tap Allow above to start syncing.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在上面按「同意」，就會開始同步。"
+          }
+        }
+      }
+    },
+    "Tap Finish Authorization, then tap Sync Now.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先按「完成授權」，再按「立即同步」。"
+          }
+        }
+      }
+    },
+    "Tap Sync Now to start.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請按「立即同步」開始。"
           }
         }
       }

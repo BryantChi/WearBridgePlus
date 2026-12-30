@@ -478,8 +478,11 @@ final class SyncSessionTests: XCTestCase {
         await receive(hello(1, id: first))
         let shown = try XCTUnwrap(session.unapprovedWatch)
         await receive(hello(2, id: second))
+        XCTAssertEqual(session.status, .needsApproval)
         session.approve(shown)
         XCTAssertEqual(settings.approvedWatches, [watchId, first])
+        XCTAssertEqual(session.status, .needsApproval, "畫面上的這一支還在等")
+        XCTAssertEqual(syncNows, [], "這個裝置現在是另一支手錶")
         XCTAssertEqual(session.unapprovedWatch?.id, second)
     }
 
@@ -499,6 +502,7 @@ final class SyncSessionTests: XCTestCase {
         await receive(hello(pending: 0))
         session.subscribed(other)
         let watch = try await unapproved(from: other)
+        XCTAssertEqual(session.status, .needsApproval, "前一支已經同步完")
         XCTAssertEqual(syncNows, [])
         session.approve(watch)
         XCTAssertEqual(syncNows, [other], "只請剛同意的那一支")
@@ -507,8 +511,13 @@ final class SyncSessionTests: XCTestCase {
         XCTAssertEqual(syncNows, [other], "連按兩下只送一次")
         timers.advance(74)
         XCTAssertEqual(session.status, .waitingForWatch)
+        permission.status = .sharingDenied
         await receive(hello(9, id: watch.id, pending: 5), from: other)
-        XCTAssertEqual(helloResults, [.ok, .watchNotApproved, .ok])
+        XCTAssertEqual(session.status, .cannotWrite)
+        XCTAssertNil(session.unapprovedWatch, "不會又要求同意")
+        permission.status = .sharingAuthorized
+        await receive(hello(10, id: watch.id, pending: 5), from: other)
+        XCTAssertEqual(helloResults, [.ok, .watchNotApproved, .ok, .ok])
         XCTAssertEqual(session.status, .syncing(remaining: 5))
         XCTAssertNil(session.unapprovedWatch)
     }
@@ -544,6 +553,7 @@ final class SyncSessionTests: XCTestCase {
         session.subscribed(other)
         let watch = try await unapproved(from: other)
         session.unsubscribed(other)
+        XCTAssertEqual(session.status, .nextConnection, "現在按「同意」也不會馬上開始")
         session.approve(watch)
         XCTAssertEqual(syncNows, [])
         XCTAssertEqual(session.status, .nextConnection)
@@ -639,6 +649,17 @@ final class SyncSessionTests: XCTestCase {
         XCTAssertEqual(settings.approvedWatches, [watchId, watch.id])
     }
 
+    /// 同意的那一支不在，但另一支連著而且也在等同意
+    func testApprovingADisconnectedWatchKeepsAskingAboutAnother() async throws {
+        let first = try await unapproved(from: phone)
+        session.subscribed(other)
+        let second = try await unapproved(from: other)
+        session.unsubscribed(phone)
+        session.approve(first)
+        XCTAssertEqual(session.unapprovedWatch, second)
+        XCTAssertEqual(session.status, .needsApproval)
+    }
+
     // MARK: - 立即同步與狀態
 
     func testSyncNowWithoutAWatchSendsNothing() async {
@@ -713,10 +734,10 @@ final class SyncSessionTests: XCTestCase {
     func testFailuresAreShownAsIncomplete() async {
         permission.status = .sharingDenied
         await receive(hello(1, pending: 0))
-        XCTAssertEqual(session.status, .incomplete, "沒有寫入權限")
+        XCTAssertEqual(session.status, .cannotWrite, "沒有寫入權限")
         permission.status = .notDetermined
         await receive(hello(2))
-        XCTAssertEqual(session.status, .incomplete)
+        XCTAssertEqual(session.status, .cannotWrite)
         permission.status = .sharingAuthorized
         await receive(hello(3))
         XCTAssertEqual(session.status, .syncing(remaining: 100))
@@ -731,6 +752,55 @@ final class SyncSessionTests: XCTestCase {
         XCTAssertEqual(session.status, .incomplete)
         timers.advance(1000)
         XCTAssertEqual(session.status, .incomplete)
+    }
+
+    /// 除了等使用者同意與不能寫入，其他原因都要看手錶
+    func testOnlyReasonsOnThisPageAreExplained() async {
+        await receive(hello(1, versions: (2, 2)))
+        XCTAssertEqual(session.status, .incomplete)
+        await receive(hello(2, id: UUID()))
+        XCTAssertEqual(session.status, .needsApproval)
+        await receive(broken(hello(3)))
+        XCTAssertEqual(session.status, .incomplete)
+        permission.isAvailable = false
+        await receive(hello(4))
+        XCTAssertEqual(session.status, .incomplete)
+    }
+
+    /// 同步到一半才被關掉權限
+    func testPermissionLostWhileWriting() async {
+        for (index, result) in [SyncResult.permissionDenied, .permissionNotAsked].enumerated() {
+            await receive(hello(UInt32(index + 1)))
+            await receive(batch(1, session: UInt32(index + 1)))
+            await writer.finish(.init(result: result))
+            XCTAssertEqual(session.status, .cannotWrite)
+            XCTAssertEqual(commits.last?.result, result)
+        }
+    }
+
+    /// 權限之後允許了，畫面會說可以同步，所以這個狀態不能留到下一次連線或同步
+    func testCannotWriteNeverOutlivesTheConnection() async {
+        func refuse() async {
+            permission.status = .sharingDenied
+            await receive(hello(.random(in: 1...9999)))
+            XCTAssertEqual(session.status, .cannotWrite)
+            permission.status = .sharingAuthorized
+        }
+        await refuse()
+        session.unsubscribed(phone)
+        XCTAssertEqual(session.status, .nextConnection)
+        session.subscribed(phone)
+        XCTAssertNil(session.status)
+        await refuse()
+        session.subscribed(other)
+        session.unsubscribed(phone)
+        XCTAssertNil(session.status, "別支還連著")
+        session.subscribed(phone)
+        await refuse()
+        session.syncNow()
+        XCTAssertEqual(session.status, .waitingForWatch)
+        await receive(hello(10_000, pending: 0))
+        XCTAssertEqual(session.status, .upToDate)
     }
 
     /// 手錶收到 SESSION_UNKNOWN 會自己重新 HELLO，不必請使用者去看手錶

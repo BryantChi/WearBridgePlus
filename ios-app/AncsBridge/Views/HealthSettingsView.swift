@@ -74,12 +74,15 @@ struct HealthSettingsView: View {
                 }
                 if settings.writeToHealth {
                     if let status = sync.status {
-                        LabeledContent("Sync Status") { Text(Self.text(for: status)) }
+                        LabeledContent("Sync Status") { Text(Self.text(for: status, authorization: authorization.status)) }
                     }
                     Button("Sync Now") { sync.syncNow() }
                 }
             } footer: {
-                if settings.writeToHealth, let hint = sync.status.flatMap(Self.hint) { Text(hint) }
+                if settings.writeToHealth, let status = sync.status,
+                   let hint = Self.hint(for: status, authorization: authorization.status, needsApproval: sync.unapprovedWatch != nil) {
+                    Text(hint)
+                }
             }
         }
         .navigationTitle("Apple Health")
@@ -101,21 +104,34 @@ struct HealthSettingsView: View {
         }
     }
 
-    static func text(for status: SyncSession.Status) -> LocalizedStringResource {
+    static func text(for status: SyncSession.Status, authorization: HealthAuthorization.Status) -> LocalizedStringResource {
         switch status {
         case .nextConnection: "Starts at the next connection"
         case .waitingForWatch: "Waiting for your watch"
         case .syncing(let remaining): "Syncing, \(remaining) left"
         case .upToDate: "Up to date"
         case .noResponse: "No response from your watch"
+        case .needsApproval: "Needs your approval"
+        // 狀態是上次同步時的結果，之後可能已經允許了
+        case .cannotWrite where authorization == .allowed: "Ready to sync"
+        case .cannotWrite: "Can't write heart rate"
         case .incomplete: "Not completed"
         }
     }
 
-    static func hint(for status: SyncSession.Status) -> LocalizedStringResource? {
+    static func hint(for status: SyncSession.Status, authorization: HealthAuthorization.Status, needsApproval: Bool) -> LocalizedStringResource? {
         switch status {
+        case .needsApproval: "Tap Allow above to start syncing."
+        case .nextConnection where needsApproval: "After you tap Allow, syncing starts the next time your watch connects."
         case .nextConnection: "Syncing starts the next time your watch connects."
         case .noResponse: "Sync may be turned off on your watch."
+        case .cannotWrite:
+            switch authorization {
+            case .denied: "Allow it as described above, then tap Sync Now."
+            case .notAsked: "Tap Finish Authorization, then tap Sync Now."
+            case .allowed: "Tap Sync Now to start."
+            case .unavailable: nil
+            }
         case .incomplete: "Check your watch for the reason."
         case .waitingForWatch, .syncing, .upToDate: nil
         }

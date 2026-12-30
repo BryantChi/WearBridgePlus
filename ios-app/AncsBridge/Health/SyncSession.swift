@@ -16,6 +16,11 @@ final class SyncSession: ObservableObject {
         case syncing(remaining: Int)
         case upToDate
         case noResponse
+        /// 手錶連著，但使用者還沒同意接收它的資料
+        case needsApproval
+        /// 上次手錶要同步時，心率不能寫入 Apple 健康。之後可能已經允許了，要不要請使用者再試由畫面決定
+        case cannotWrite
+        /// 其他原因，手錶上會說明
         case incomplete
     }
 
@@ -99,8 +104,8 @@ final class SyncSession: ObservableObject {
         guard statusDevice == device else { return }
         switch status {
         // 別支手錶還連著，但要等的是這一支
-        case .waitingForWatch: show(.nextConnection, for: device)
-        case .syncing: show(nil)
+        case .waitingForWatch, .needsApproval: show(.nextConnection, for: device)
+        case .syncing, .cannotWrite: show(nil)
         default: break
         }
     }
@@ -165,7 +170,9 @@ final class SyncSession: ObservableObject {
             permissions: result == .ok ? [permission] : [])).encoded(), device)
 
         guard !isAnotherWatchSyncing(device) else { return }
-        guard result == .ok, permission == .writable, let hello else { return show(.incomplete, for: device) }
+        if result == .watchNotApproved { return show(.needsApproval, for: device) }
+        guard result == .ok, let hello else { return show(.incomplete, for: device) }
+        guard permission == .writable else { return show(.cannotWrite, for: device) }
         switch status {
         // 重送的 HELLO 帶著當初的筆數，進度不能往回
         case .syncing where isRepeated: restartTimeout()
@@ -242,14 +249,19 @@ final class SyncSession: ObservableObject {
             if isStored, outcome.rejected.count < upload.batch.samples.count { settings.lastHealthSync = now() }
             if upload.session === current {
                 commit(upload.batch.sequence, upload.session.number, outcome, to: upload.session.device)
-                let remaining = Int(upload.batch.remaining)
                 // 還有一批在等的話，已經顯示它的進度了
-                if waiting == nil {
-                    show(!isStored ? .incomplete : remaining == 0 ? .upToDate : .syncing(remaining: remaining), for: upload.session.device)
-                }
+                if waiting == nil { show(Self.status(after: outcome.result, remaining: Int(upload.batch.remaining)), for: upload.session.device) }
             }
         }
         writeNext()
+    }
+
+    private static func status(after result: SyncResult, remaining: Int) -> Status {
+        switch result {
+        case .ok, .partial: remaining == 0 ? .upToDate : .syncing(remaining: remaining)
+        case .permissionDenied, .permissionNotAsked: .cannotWrite
+        default: .incomplete
+        }
     }
 
     private func commit(_ sequence: UInt16, _ session: UInt32, _ outcome: HealthWriteOutcome, to device: UUID) {
@@ -267,8 +279,12 @@ final class SyncSession: ObservableObject {
         let device = subscribers.first { unapprovedDevices[$0] == watch.id }
         // 一次只處理一支，現在請它開始會打斷另一支。等它下次自己同步，或使用者按「立即同步」
         guard !isAnotherWatchSyncing(device) else { return }
-        guard let device else { return show(.nextConnection) }
-        // 沒有送出時，原本的「沒有完成」已經不對了
+        guard let device else {
+            // 還有另一支連著的在等同意時，畫面上問的是那一支
+            if status != .needsApproval { show(.nextConnection) }
+            return
+        }
+        // 沒有送出時，原本的「等你同意」已經不對了
         if !requestSync(from: [device], for: device) { show(nil) }
     }
 

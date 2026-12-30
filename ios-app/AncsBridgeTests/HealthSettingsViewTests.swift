@@ -143,7 +143,7 @@ final class HealthSettingsViewTests: XCTestCase {
         settings.writeToHealth = true
         await redraw()
         let on = try texts()
-        for text in ["Sync Now", "Not completed", "Example Watch", "Example Maker", "Receive health data from this watch?"] {
+        for text in ["Sync Now", "Needs your approval", "Tap Allow above to start syncing.", "Example Watch", "Example Maker", "Receive health data from this watch?"] {
             XCTAssertTrue(on.contains(text), "\(text)：\(on)")
         }
         XCTAssertFalse(on.joined().uppercased().contains(watchId.uuidString.prefix(8)), "不顯示識別碼")
@@ -156,25 +156,73 @@ final class HealthSettingsViewTests: XCTestCase {
         XCTAssertTrue(syncing.contains("Syncing, 12 left"), "\(syncing)")
     }
 
+    /// 從系統設定回來後要自己更新，不用離開這一頁
+    func testStatusFollowsThePermission() async throws {
+        settings.writeToHealth = true
+        settings.approvedWatches = [watchId]
+        store.status = .sharingDenied
+        sync.subscribed(device)
+        hello(watchId)
+        try await open()
+        let denied = try texts().joined(separator: " ")
+        for text in ["Can't write heart rate", "Allow it as described above, then tap Sync Now."] {
+            XCTAssertTrue(denied.contains(text), "\(text)：\(denied)")
+        }
+        store.status = .sharingAuthorized
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        await redraw()
+        let allowed = try texts().joined(separator: " ")
+        for text in ["Ready to sync", "Tap Sync Now to start."] { XCTAssertTrue(allowed.contains(text), "\(text)：\(allowed)") }
+        XCTAssertFalse(allowed.contains("Can't write heart rate"))
+        sync.unsubscribed(device)
+        await redraw()
+        let left = try texts().joined(separator: " ")
+        XCTAssertTrue(left.contains("Starts at the next connection"), "\(left)")
+    }
+
+    /// 斷線後按「同意」不會馬上開始，說明要不一樣
+    func testApprovalHintAfterTheWatchLeft() async throws {
+        settings.writeToHealth = true
+        store.status = .sharingAuthorized
+        sync.subscribed(device)
+        hello(watchId)
+        sync.unsubscribed(device)
+        try await open()
+        let before = try texts().joined(separator: " ")
+        XCTAssertTrue(before.contains("After you tap Allow, syncing starts"), before)
+        sync.approve(try XCTUnwrap(sync.unapprovedWatch))
+        await redraw()
+        let after = try texts().joined(separator: " ")
+        XCTAssertTrue(after.contains("Syncing starts the next time"), after)
+        XCTAssertFalse(after.contains("After you tap Allow"), after)
+    }
+
     // MARK: - 文字
 
     private let authorizationTexts: [(HealthAuthorization.Status, Bool, String)] = [
         (.allowed, false, "Allowed"), (.denied, false, "Not allowed to write"), (.notAsked, false, "Authorization not finished"),
         (.notAsked, true, "Not completed. Please try again."), (.unavailable, false, "Not supported on this device")]
 
-    private let syncTexts: [(SyncSession.Status, String, String?)] = [
-        (.nextConnection, "Starts at the next connection", "Syncing starts the next time your watch connects."),
-        (.waitingForWatch, "Waiting for your watch", nil), (.syncing(remaining: 3), "Syncing, %lld left", nil), (.upToDate, "Up to date", nil),
-        (.noResponse, "No response from your watch", "Sync may be turned off on your watch."),
-        (.incomplete, "Not completed", "Check your watch for the reason.")]
+    /// 心率的權限、有沒有手錶在等同意，會影響同一個狀態的文字
+    private let syncTexts: [(SyncSession.Status, HealthAuthorization.Status, Bool, String, String?)] = [
+        (.needsApproval, .allowed, true, "Needs your approval", "Tap Allow above to start syncing."),
+        (.nextConnection, .allowed, true, "Starts at the next connection", "After you tap Allow, syncing starts the next time your watch connects."),
+        (.nextConnection, .allowed, false, "Starts at the next connection", "Syncing starts the next time your watch connects."),
+        (.waitingForWatch, .allowed, false, "Waiting for your watch", nil),
+        (.syncing(remaining: 3), .allowed, false, "Syncing, %lld left", nil), (.upToDate, .allowed, false, "Up to date", nil),
+        (.noResponse, .allowed, false, "No response from your watch", "Sync may be turned off on your watch."),
+        (.cannotWrite, .denied, false, "Can't write heart rate", "Allow it as described above, then tap Sync Now."),
+        (.cannotWrite, .notAsked, false, "Can't write heart rate", "Tap Finish Authorization, then tap Sync Now."),
+        (.cannotWrite, .allowed, false, "Ready to sync", "Tap Sync Now to start."),
+        (.incomplete, .allowed, false, "Not completed", "Check your watch for the reason.")]
 
     func testEveryStatusHasItsOwnText() {
         for (status, failed, text) in authorizationTexts {
             XCTAssertEqual(HealthSettingsView.text(for: status, requestFailed: failed).key, text)
         }
-        for (status, text, hint) in syncTexts {
-            XCTAssertEqual(HealthSettingsView.text(for: status).key, text)
-            XCTAssertEqual(HealthSettingsView.hint(for: status)?.key, hint)
+        for (status, authorization, needsApproval, text, hint) in syncTexts {
+            XCTAssertEqual(HealthSettingsView.text(for: status, authorization: authorization).key, text)
+            XCTAssertEqual(HealthSettingsView.hint(for: status, authorization: authorization, needsApproval: needsApproval)?.key, hint)
         }
     }
 
@@ -182,7 +230,7 @@ final class HealthSettingsViewTests: XCTestCase {
     func testEveryStatusIsTranslated() throws {
         let path = try XCTUnwrap(Bundle.main.path(forResource: "zh-Hant", ofType: "lproj"))
         let chinese = try XCTUnwrap(Bundle(path: path))
-        for key in authorizationTexts.map(\.2) + syncTexts.flatMap({ [$0.1, $0.2] }).compactMap({ $0 }) + ["This watch"] {
+        for key in authorizationTexts.map(\.2) + syncTexts.flatMap({ [$0.3, $0.4] }).compactMap({ $0 }) + ["This watch"] {
             XCTAssertNotEqual(chinese.localizedString(forKey: key, value: "missing", table: nil), "missing", key)
         }
     }
