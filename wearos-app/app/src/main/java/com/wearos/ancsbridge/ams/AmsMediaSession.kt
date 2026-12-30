@@ -47,6 +47,9 @@ class AmsMediaSession(
         // state. Until then keep showing what the user asked for, not the stale report.
         private const val SETTLE_MS = 2_000L
 
+        // 剛改變的內容被系統丟掉時，不到 0.7 秒就會再接受，所以這段時間內每次更新都補貼
+        private const val RETRY_MS = 1_000L
+
         // The real queue lives on the iPhone. A previous/current/next placeholder
         // playlist is what makes Media3 accept "next" and "previous" at all.
         private const val INDEX_PREVIOUS = 0
@@ -107,8 +110,13 @@ class AmsMediaSession(
     private var player: AmsPlayer? = null
     private var session: MediaSession? = null
 
-    /** 最近一次貼出的內容：標題、文字、是否播放中。 */
+    /** 最近一次要貼出的內容：標題、文字、是否播放中。 */
     private var posted: Triple<String, String, Boolean>? = null
+
+    /** [posted] 在清單上應有的樣子。系統會截短很長的文字，拿原文比對就永遠不會相同。 */
+    private var expected: Triple<String?, String?, Boolean>? = null
+    private var changedAt = 0L
+    private var triedAt = 0L
 
     /** Must be called on the main thread. */
     fun update(state: AmsState?) {
@@ -140,8 +148,16 @@ class AmsMediaSession(
         // 進度與音量由 session 直接告訴系統，通知上看不到。iPhone 一秒可能送來幾十次，
         // 每次都重貼會用光系統給整個 App 的更新次數（每秒約 5 次），連該更新的也會被丟掉
         val content = Triple(displayTitle(state), state.artist.ifBlank { state.playerName }, state.isPlaying)
-        if (content == posted && isListed) return
-        posted = content
+        val now = SystemClock.elapsedRealtime()
+        if (content != posted) {
+            posted = content
+            changedAt = now
+        } else {
+            // 清單上一直不對時（系統還沒處理完，或改了內容），一秒最多補貼一次，否則又會用光次數
+            val isWaiting = now - changedAt >= RETRY_MS && now - triedAt < RETRY_MS
+            if (isWaiting || isListed) return
+        }
+        triedAt = now
 
         val notification = Notification.Builder(context, AncsApplication.CHANNEL_MEDIA)
             .setSmallIcon(R.drawable.ic_music)
@@ -153,6 +169,7 @@ class AmsMediaSession(
             .setOnlyAlertOnce(true)
             .setOngoing(state.isPlaying)
             .build()
+        expected = visibleOn(notification)
         notificationManager.notify(NOTIFICATION_ID, notification)
     }
 
@@ -168,8 +185,20 @@ class AmsMediaSession(
         Log.i(TAG, "Media session released")
     }
 
-    /** 使用者滑掉或系統移除時，App 不會收到通知。不在清單上就要再貼，否則內容沒變時不會回來。 */
-    private val isListed get() = notificationManager.activeNotifications.any { it.id == NOTIFICATION_ID }
+    /**
+     * 使用者滑掉、系統移除，或更新太快被系統丟掉時，App 都不會收到通知，只能看清單。
+     * 不在清單上，或清單上還是舊的內容，就要再貼，否則內容沒變時不會恢復。
+     */
+    private val isListed
+        get() = notificationManager.activeNotifications.any {
+            it.id == NOTIFICATION_ID && visibleOn(it.notification) == expected
+        }
+
+    private fun visibleOn(notification: Notification) = Triple(
+        notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+        notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
+        notification.flags and Notification.FLAG_ONGOING_EVENT != 0
+    )
 
     private fun displayTitle(state: AmsState): String =
         state.title.ifBlank { state.playerName.ifBlank { "iPhone" } }

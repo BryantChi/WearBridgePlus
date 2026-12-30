@@ -132,6 +132,110 @@ class MusicNotificationTest {
         assertEquals("歌曲", title)
     }
 
+    /**
+     * 連續切歌太快時，系統會丟掉最後一次更新，而且不告訴 App。之後曲名沒有再變，
+     * 只看「還在不在清單上」的話，通知會一直停在前一首。
+     */
+    @Test
+    fun `a change the system dropped is made up by the next update`() {
+        playSong()
+        val changes = listOf(
+            { receive(ENTITY_TRACK, TRACK_ATTR_TITLE, "下一首") } to { title == "下一首" },
+            { receive(ENTITY_TRACK, TRACK_ATTR_ARTIST, "另一位") } to { text == "另一位" },
+            { pause() } to { !isOngoing },
+            { play() } to { isOngoing }
+        )
+        changes.forEachIndexed { index, (change, isShown) ->
+            system.isDropping = true
+            change()
+            assertFalse("第 $index 種改變沒有被丟掉", isShown())
+            system.isDropping = false
+            idleFor(Duration.ofSeconds(5))
+            volume("0.${index + 1}")
+            assertTrue("第 $index 種改變沒有補上", isShown())
+            system.posts = 0
+            volume("0.${index + 5}")
+            assertEquals("補上之後不能一直重貼", 0, system.posts)
+        }
+    }
+
+    /** 手指還在拖動音量時就要補上，不必等 1 秒。這時補貼不會更慢恢復：被丟掉的不計入系統的次數。 */
+    @Test
+    fun `a dropped change is made up at once while updates keep coming`() {
+        playSong()
+        system.isDropping = true
+        receive(ENTITY_TRACK, TRACK_ATTR_TITLE, "下一首")
+        idleFor(Duration.ofMillis(300))
+        volume("0.1")
+        system.isDropping = false
+        idleFor(Duration.ofMillis(300))
+        volume("0.2")
+        assertEquals("下一首", title)
+    }
+
+    /** 系統會截短很長的文字。拿原文和清單比對就永遠不會相同，每一筆進度都會重貼。 */
+    @Test
+    fun `very long names are not posted again for progress`() {
+        receive(ENTITY_TRACK, TRACK_ATTR_ARTIST, "歌手".repeat(1_000))
+        receive(ENTITY_TRACK, TRACK_ATTR_TITLE, "歌曲".repeat(1_000))
+        play()
+        assertTrue("系統沒有截短的話，這個測試就沒有意義", title!!.length < 2_000 && text!!.length < 2_000)
+        system.posts = 0
+        repeat(100) {
+            idleFor(Duration.ofMillis(100))
+            play(it)
+        }
+        assertEquals(0, system.posts)
+    }
+
+    /**
+     * 清單上永遠比對不到時（例如廠商的系統會改動內容），不能退回每筆進度都重貼。
+     * 系統每秒約收 5 次，整個 App 合併計算，用光的話連訊息的更新也會被丟。
+     */
+    @Test
+    fun `a notification that never shows up is not posted for every progress`() {
+        playSong()
+        system.isHidden = true
+        idleFor(Duration.ofSeconds(1))
+        system.posts = 0
+        repeat(100) {
+            idleFor(Duration.ofMillis(100))
+            play(it)
+        }
+        assertTrue("10 秒內貼了 ${system.posts} 次", system.posts in 5..11)
+    }
+
+    /** 清單要向系統查詢，每次都會搬回所有的通知。 */
+    @Test
+    fun `the list is read once per update at most`() {
+        playSong()
+        system.lookups = 0
+        repeat(10) { play(it) }
+        assertTrue("10 筆進度查了 ${system.lookups} 次", system.lookups <= 10)
+        system.isDropping = true
+        system.lookups = 0
+        receive(ENTITY_TRACK, TRACK_ATTR_TITLE, "下一首")
+        repeat(9) { play(it) }
+        assertTrue("被丟掉時，10 筆查了 ${system.lookups} 次", system.lookups <= 10)
+    }
+
+    /** 重新開始時的第一次也可能被丟掉，這時舊的那一則正在移除，內容又完全相同。 */
+    @Test
+    fun `music that starts again returns even when its first post was dropped`() {
+        playSong()
+        val old = token
+        system.isSlow = true
+        system.isDropping = true
+        music.update(null)
+        music.update(state)
+        volume("0.5")
+        system.isDropping = false
+        system.isSlow = false
+        volume("0.6")
+        assertNotNull(shown)
+        assertNotEquals(old, token)
+    }
+
     /** 系統晚一點才處理移除時，清單上還看得到舊的那一則，但它的播放控制已經失效。 */
     @Test
     fun `music that starts again is posted even before the system removed the old one`() {
@@ -150,6 +254,13 @@ class MusicNotificationTest {
 @Implements(NotificationManager::class)
 class RecordingManager : ShadowNotificationManager() {
     var posts = 0
+    var lookups = 0
+
+    /** 更新太快，全部丟掉。App 不會知道。 */
+    var isDropping = false
+
+    /** 清單上怎麼樣都看不到。 */
+    var isHidden = false
 
     /** 移除還沒處理完：清單上仍列著移除前的內容。 */
     var isSlow = false
@@ -164,9 +275,13 @@ class RecordingManager : ShadowNotificationManager() {
     @Implementation
     override fun notify(tag: String?, id: Int, notification: Notification) {
         posts++
+        if (isDropping) return
         super.notify(tag, id, notification)
     }
 
     @Implementation
-    override fun getActiveNotifications(): Array<StatusBarNotification> = before ?: super.getActiveNotifications()
+    override fun getActiveNotifications(): Array<StatusBarNotification> {
+        lookups++
+        return if (isHidden) emptyArray() else before ?: super.getActiveNotifications()
+    }
 }
