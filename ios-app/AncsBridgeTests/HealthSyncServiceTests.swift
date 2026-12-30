@@ -355,6 +355,20 @@ final class HealthSyncServiceTests: XCTestCase {
         assertOnlyTheOtherWatchWasAnswered()
     }
 
+    /// 排在別的手錶後面的舊回覆，離開時要一起丟掉，不能送進下一次連線
+    func testRepliesQueuedBehindAnotherWatchAreDroppedWhenTheWatchLeaves() async {
+        await fillQueueWithTwoWatches()
+        XCTAssertTrue(link.unsubscribed(watch, from: reply))
+        XCTAssertTrue(link.subscribed(watch, to: reply))
+        XCTAssertTrue(server.sent.isEmpty, "佇列還是滿的")
+        server.room = .max
+        link.readyToSend()
+        assertOnlyTheOtherWatchWasAnswered()
+        await write(hello(4))
+        XCTAssertEqual(server.sessions, [8, 4])
+        XCTAssertEqual(server.sent.count, 3)
+    }
+
     func testRetryKeepsTheQueueWhenItIsStillFull() async {
         await fillQueueWithTwoWatches()
         XCTAssertTrue(link.unsubscribed(watch, from: reply))
