@@ -6,7 +6,7 @@
 
 3. **getBondedIPhone() device name**: The bonded iPhone may appear as "AncsBrid" (truncated) instead of "iPhone". Match multiple name patterns.
 
-4. **iOS entitlements**: `com.apple.developer.bluetooth.peripheral` requires a paid Apple Developer account with proper provisioning. Can be removed — ANCS works without the companion app.
+4. **iOS entitlements**: the companion app does **not** need a paid Apple Developer account. A free one can sign and install it, HealthKit included (checked on an iPhone, 2026-12-29); it expires after 7 days. Upstream noted that `com.apple.developer.bluetooth.peripheral` needs a paid account (unconfirmed); we do not use it, background Bluetooth comes from `UIBackgroundModes`. An IPA without the HealthKit entitlement, such as the unsigned one from CI, opens but can never turn on "Write to Apple Health". ANCS works without the companion app.
 
 5. **Wear OS full-screen intent**: `setFullScreenIntent()` alone doesn't reliably launch activities on Wear OS. Also call `startActivity()` directly from the service.
 
