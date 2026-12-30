@@ -111,3 +111,9 @@
 55. **Remember a notification as seen only when nothing can stop it any more**: `RedeliveryFilter.remember` runs after the last suspension point. Remembering before the app name was read lost the message for good when the link dropped in between.
 
 56. **A LOW channel and `FLAG_SILENT` do not keep our notifications quiet on Xiaomi Watch 5**: the status notification alerted on 10 of 18 posts. It now sets `FLAG_ONLY_ALERT_ONCE`, but whether that helps is unproven: other apps never alerted in the same record, with the flag (0 of 54) or without it (0 of 30).
+
+57. **Every Intent that opens `MainActivity` must come from `MainActivity.openIntent()`**: with a different action or category than the launcher's, each tap on a notification stacked another screen. The activity is `singleTop`, not `singleTask`, which would close a permission dialog on top of it. An open app gets the tap in `onNewIntent`, not `onCreate`: it reconnects there only after the user's Disconnect, or for a notification while the service is not waiting (`AncsService.isPaused`), because every extra attempt counts towards gotcha 43.
+
+58. **The new `writeCharacteristic(char, value, type)` and `writeDescriptor(desc, value)` throw when the Bluetooth process dies** (AOSP 14-16, a `RuntimeException`; the old overloads return false). Catch only that call: `CancellationException` is a `RuntimeException` too.
+
+59. **An MTU report can arrive more than once per connection** (6 of 68 on Xiaomi Watch 5). Do not discover services again once ANCS is found: notifications that arrive during discovery are dropped.
