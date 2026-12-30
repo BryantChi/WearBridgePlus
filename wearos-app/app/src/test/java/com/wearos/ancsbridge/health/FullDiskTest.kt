@@ -86,6 +86,39 @@ class FullDiskTest {
         assertEquals(beats, database.heartRates("a"))
     }
 
+    /** 磁碟滿的時候讀取照樣成功。因此以為恢復正常的話，畫面上的提醒會馬上消失，新的資料卻還是存不進去。 */
+    @Test
+    fun `a full disk is reported until a write works again`() {
+        assertEquals(DatabaseCondition.OK, database.condition.value)
+        fillDisk()
+        assertFalse(database.saveWorkout(running))
+        assertEquals(DatabaseCondition.NOT_WRITABLE, database.condition.value)
+        database.finishedWorkouts()
+        assertEquals("reading works on a full disk", DatabaseCondition.NOT_WRITABLE, database.condition.value)
+
+        freeDisk()
+        assertEquals("not known before the next write", DatabaseCondition.NOT_WRITABLE, database.condition.value)
+        assertTrue(database.saveWorkout(running))
+        assertEquals(DatabaseCondition.OK, database.condition.value)
+    }
+
+    @Test
+    fun `a database that cannot be opened is reported until it is read again`() {
+        assertTrue(database.saveWorkout(running))
+        database.close()
+        setVersion(99) // 由更新的版本寫入，這一版打不開
+        assertNull(database.pendingHeartRateCount())
+        assertEquals(DatabaseCondition.UNREADABLE, database.condition.value)
+        assertFalse(database.saveWorkout(running))
+        assertEquals(DatabaseCondition.UNREADABLE, database.condition.value)
+
+        setVersion(2)
+        assertEquals(0, database.pendingHeartRateCount())
+        assertEquals("the last write failed", DatabaseCondition.NOT_WRITABLE, database.condition.value)
+        assertTrue(database.saveWorkout(running))
+        assertEquals(DatabaseCondition.OK, database.condition.value)
+    }
+
     /** 真的讀寫錯誤：寫到一半時資料夾變成唯讀，提交時就刪不掉復原用的日誌檔。 */
     @Test
     fun `a write that the disk refuses is undone`() {

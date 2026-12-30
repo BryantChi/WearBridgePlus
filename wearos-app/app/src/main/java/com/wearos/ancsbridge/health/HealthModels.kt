@@ -63,6 +63,17 @@ enum class SyncState(val code: Int) { PENDING(0), CONFIRMED(1), REJECTED(2) }
 /** 同一批的時區一定相同；null 是升級前的舊資料，不知道時區。 */
 data class PendingHeartRates(val zone: String?, val samples: List<HeartRateSample>)
 
+/** 資料庫現在能不能用。讀取失敗時只會回傳空的，畫面要靠這裡分辨「沒有資料」與「讀不到」。 */
+enum class DatabaseCondition {
+    OK,
+
+    /** 打不開，或讀取失敗。 */
+    UNREADABLE,
+
+    /** 讀得到，但存不進去，例如磁碟已滿。 */
+    NOT_WRITABLE
+}
+
 data class RoutePoint(val time: Long, val latitude: Double, val longitude: Double, val altitude: Double?)
 
 /**

@@ -19,6 +19,9 @@ import kotlinx.coroutines.flow.update
 import java.io.File
 import java.time.LocalDate
 
+/** 最多保留幾份損毀的檔案。 */
+internal const val MAX_DAMAGED = 3
+
 /**
  * 自行量測的健康與運動資料。放在 App 專屬空間（其他 App 讀不到），也不進系統備份。
  * 只有幾張簡單的表，直接用系統內建的 SQLite，不為此加入 Room 與程式碼產生器。
@@ -45,6 +48,15 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
 
     /** 每次寫入加一，畫面用它知道何時要重新讀取。 */
     val changes: StateFlow<Int> = _changes.asStateFlow()
+
+    private val _condition = MutableStateFlow(DatabaseCondition.OK)
+
+    /** 由最近的讀寫得知。 */
+    val condition: StateFlow<DatabaseCondition> = _condition.asStateFlow()
+
+    // 分開記，因為讀取成功不能證明存得進去：磁碟已滿時，讀取仍然會成功
+    private var readFailed = false
+    private var writeFailed = false
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -345,15 +357,30 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
         Log.e(TAG, if (renamed) "Damaged health database kept" else "Damaged health database could not be set aside")
     }
 
+    /** @return 保留了幾份損毀的檔案，最多 [MAX_DAMAGED] 份 */
+    fun damagedFiles(): Int = (1..MAX_DAMAGED).count { damagedFile(it).exists() }
+
     private fun damagedFile(number: Int): File = context.getDatabasePath("$NAME.damaged-$number")
 
     /** @return 是否成功。失敗時整個復原 */
     @Synchronized
     private fun write(block: (SQLiteDatabase) -> Unit): Boolean {
-        val db = open { writableDatabase } ?: return false
-        guarded { inTransaction(db, block) } ?: return false
-        _changes.update { it + 1 }
-        return true
+        val db = open { writableDatabase }
+        val isSaved = db != null && guarded { inTransaction(db, block) } != null
+        // 打得開但寫入失敗時，不能證明已經讀得到
+        report(readFailed = db == null || readFailed && !isSaved, writeFailed = !isSaved)
+        if (isSaved) _changes.update { it + 1 }
+        return isSaved
+    }
+
+    private fun report(readFailed: Boolean, writeFailed: Boolean = this.writeFailed) {
+        this.readFailed = readFailed
+        this.writeFailed = writeFailed
+        _condition.value = when {
+            readFailed -> DatabaseCondition.UNREADABLE
+            writeFailed -> DatabaseCondition.NOT_WRITABLE
+            else -> DatabaseCondition.OK
+        }
     }
 
     private fun inTransaction(db: SQLiteDatabase, block: (SQLiteDatabase) -> Unit) {
@@ -380,12 +407,15 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
 
     @Synchronized
     private fun <T : Any> query(sql: String, vararg args: String, map: (Cursor) -> T?): List<T> {
-        val db = open { readableDatabase } ?: return emptyList()
-        return guarded {
-            db.rawQuery(sql, args).use { cursor ->
-                buildList<T> { while (cursor.moveToNext()) map(cursor)?.let(::add) }
+        val rows = open { readableDatabase }?.let { db ->
+            guarded {
+                db.rawQuery(sql, args).use { cursor ->
+                    buildList<T> { while (cursor.moveToNext()) map(cursor)?.let(::add) }
+                }
             }
-        }.orEmpty()
+        }
+        report(readFailed = rows == null)
+        return rows.orEmpty()
     }
 
     private fun Cursor.text(column: String) = getString(getColumnIndexOrThrow(column))
@@ -396,7 +426,6 @@ class HealthDatabase(private val context: Context) : SQLiteOpenHelper(
     private companion object {
         const val TAG = "HealthDatabase"
         const val NAME = "health.db"
-        const val MAX_DAMAGED = 3
 
         /** 附屬檔在前：先改名主檔的話，中途被結束時，留下的附屬檔會被套用到新的資料庫。 */
         val FILE_SUFFIXES = listOf("-wal", "-shm", "-journal", "")

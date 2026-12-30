@@ -93,9 +93,11 @@ class ReadOnlyFolderTest {
         assertFalse(database.saveWorkout(next))
         assertRefusedAsReadOnly()
         assertUnchanged()
+        assertEquals(DatabaseCondition.NOT_WRITABLE, database.condition.value)
 
         unblock()
         assertTrue("the same object is usable again", database.saveWorkout(next))
+        assertEquals(DatabaseCondition.OK, database.condition.value)
         database.close()
         HealthDatabase(context).use { assertEquals(listOf(next), it.finishedWorkouts()) }
     }
@@ -156,6 +158,9 @@ class ReadOnlyFolderTest {
 
         // 復原用的日誌還留在唯讀的資料夾裡，恢復可寫入後 SQLite 才讀得到資料
         assertNull("unreadable is not the same as empty", database.pendingHeartRateCount())
+        assertEquals(DatabaseCondition.UNREADABLE, database.condition.value)
+        assertFalse(database.saveWorkout(running))
+        assertEquals("a failed write proves nothing about reading", DatabaseCondition.UNREADABLE, database.condition.value)
         unblock()
         assertUnchanged()
         assertEquals("really deleted now", 1, database.addBackgroundHeartRates(later, "Asia/Taipei"))

@@ -9,6 +9,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -103,6 +104,7 @@ class DamagedDatabaseTest(private val damage: Damage) {
 
     private fun worksAgain(expectedCopies: List<String> = listOf("health.db.damaged-1")) {
         assertTrue(database.saveWorkout(workout("new")))
+        assertEquals(DatabaseCondition.OK, database.condition.value)
         assertEquals(listOf("new"), database.finishedWorkouts().map { it.id })
         database.close()
         HealthDatabase(context).use {
@@ -138,6 +140,7 @@ class DamagedDatabaseTest(private val damage: Damage) {
     fun `the first write finds the damage`() {
         val damaged = filledAndDamaged()
         assertFalse("must not be reported as saved", database.saveWorkout(workout("lost")))
+        assertNotEquals(DatabaseCondition.OK, database.condition.value)
         assertArrayEquals(damaged, files.kept(1).readBytes())
         worksAgain()
     }
@@ -157,11 +160,15 @@ class DamagedDatabaseTest(private val damage: Damage) {
 
     @Test
     fun `at most three damaged files are kept, the oldest ones`() {
+        assertEquals(0, database.damagedFiles())
         val damaged = (1..5).map { round ->
             assertTrue(database.saveWorkout(workout("round-$round")))
             database.close()
             damage()
-            files.file.readBytes().also { assertNull(database.unfinishedWorkout()) }
+            files.file.readBytes().also {
+                assertNull(database.unfinishedWorkout())
+                assertEquals("no more than are kept", minOf(round, MAX_DAMAGED), database.damagedFiles())
+            }
         }
         val names = (1..3).map { "health.db.damaged-$it" }
         assertEquals(names, files.keptNames())
@@ -212,8 +219,10 @@ class DamagedDatabaseTest(private val damage: Damage) {
         files.fill(database)
         listOf("-wal", "-shm", "-journal").forEach { File(files.kept(2).path + it).writeText(MARKER) }
         assertEquals("the check must recognise old data", 6, files.filesWithOldData().size)
+        assertEquals("only whole databases count", 2, database.damagedFiles())
 
         assertTrue(database.clear())
+        assertEquals(0, database.damagedFiles())
         assertEquals(emptyList<String>(), files.filesWithOldData())
         assertEquals(emptyList<String>(), files.keptNames())
         worksAgain(emptyList())
