@@ -607,7 +607,7 @@ class NotificationReconnectTest {
         for ((name, openedBy) in mapOf("由通知打開" to fromNotification, "由清單打開" to fromList)) {
             ActivityScenario.launch<MainActivity>(openedBy).use { scenario ->
                 deliverStarts()
-                    iPhone.onXiaomi()
+                iPhone.onXiaomi()
                 idleFor(Duration.ofMinutes(5))
                 stopService()
                 val attempts = iPhone.connectionAttempts
@@ -672,9 +672,8 @@ class NotificationReconnectTest {
         ReconnectMode.set(app, ReconnectMode.AUTO_CONNECT)
         iPhone.notPairedYet()
         iPhone.offersAncs = false
-        service.get().onStartCommand(
-            Intent(AncsService.ACTION_CONNECT).putExtra(AncsService.EXTRA_DEVICE_ADDRESS, iPhone.device.address), 0, 0
-        )
+        val connect = Intent(AncsService.ACTION_CONNECT).putExtra(AncsService.EXTRA_DEVICE_ADDRESS, iPhone.device.address)
+        service.get().onStartCommand(connect, 0, 0)
         idle()
         iPhone.accept()
         iPhone.acceptPairing()
