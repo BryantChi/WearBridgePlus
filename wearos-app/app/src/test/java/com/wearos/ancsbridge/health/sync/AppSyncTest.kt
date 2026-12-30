@@ -16,6 +16,7 @@ import com.wearos.ancsbridge.health.HealthProvider
 import com.wearos.ancsbridge.health.HeartRateSample
 import com.wearos.ancsbridge.health.PassiveDataService
 import com.wearos.ancsbridge.health.Recording
+import com.wearos.ancsbridge.model.ConnectionState
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -23,7 +24,9 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -52,9 +55,32 @@ internal class SyncApp : AncsApplication() {
     }
 }
 
-/** 服務交給 App 的通道。是整個行程共用的，用完要設回 null。 */
+/** 服務交給 App 的通道。是整個行程共用的，使用的測試要加上 [NothingConnected]。 */
 internal val sharedLink: MutableStateFlow<HealthLink?>
     get() = ReflectionHelpers.getStaticField(AncsService::class.java, "_sharedHealthLink")
+
+/** 通知的連線狀態，同樣是整個行程共用的。 */
+internal val sharedConnection: MutableStateFlow<ConnectionState>
+    get() = ReflectionHelpers.getStaticField(AncsService::class.java, "_sharedConnectionState")
+
+/**
+ * 從沒有連線開始。前面的測試停止服務時可能還連著，連線狀態就停在已連線，結果會隨著測試類別的執行順序改變。
+ * 結束後還原連線狀態，不影響後面的測試；通道則一律清掉，和服務停止後相同。
+ */
+class NothingConnected : ExternalResource() {
+    private lateinit var before: ConnectionState
+
+    override fun before() {
+        before = sharedConnection.value
+        sharedConnection.value = ConnectionState.Idle
+        sharedLink.value = null
+    }
+
+    override fun after() {
+        sharedConnection.value = before
+        sharedLink.value = null
+    }
+}
 
 /** 一切正常的 iPhone，收到後馬上回覆。 */
 internal class AnsweringLink(private val answer: (SyncMessage) -> SyncMessage? = { if (it is Hello) writable(it) else stored(it) }) :
@@ -91,6 +117,9 @@ internal fun waitUntil(what: String, isTrue: () -> Boolean) {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = SyncApp::class)
 class AppSyncTest {
+
+    @get:Rule
+    val nothingConnected = NothingConnected()
 
     private val app = RuntimeEnvironment.getApplication() as SyncApp
     private val service = Robolectric.buildService(PassiveDataService::class.java).get()

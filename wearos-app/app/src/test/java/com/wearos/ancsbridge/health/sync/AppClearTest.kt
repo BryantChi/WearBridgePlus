@@ -13,6 +13,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -26,6 +27,9 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = SyncApp::class)
 class AppClearTest {
+
+    @get:Rule
+    val nothingConnected = NothingConnected()
 
     private val app = RuntimeEnvironment.getApplication() as SyncApp
     private val settings = SyncSettings(app)

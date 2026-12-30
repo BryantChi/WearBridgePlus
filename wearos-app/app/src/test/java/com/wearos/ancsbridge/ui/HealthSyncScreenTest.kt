@@ -48,7 +48,6 @@ import androidx.wear.compose.material3.Text
 import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
-import com.wearos.ancsbridge.ancs.AncsService
 import com.wearos.ancsbridge.ancs.TrackingBluetoothManager
 import com.wearos.ancsbridge.health.DailyMetric
 import com.wearos.ancsbridge.health.DailyTotal
@@ -57,6 +56,7 @@ import com.wearos.ancsbridge.health.HeartRateSample
 import com.wearos.ancsbridge.health.Recording
 import com.wearos.ancsbridge.health.sync.AnsweringLink
 import com.wearos.ancsbridge.health.sync.HelloOk
+import com.wearos.ancsbridge.health.sync.NothingConnected
 import com.wearos.ancsbridge.health.sync.StopReason
 import com.wearos.ancsbridge.health.sync.SyncApp
 import com.wearos.ancsbridge.health.sync.SyncMessage
@@ -64,13 +64,13 @@ import com.wearos.ancsbridge.health.sync.SyncPermission
 import com.wearos.ancsbridge.health.sync.SyncResult
 import com.wearos.ancsbridge.health.sync.SyncSettings
 import com.wearos.ancsbridge.health.sync.SyncStatus
+import com.wearos.ancsbridge.health.sync.sharedConnection
 import com.wearos.ancsbridge.health.sync.sharedLink
 import com.wearos.ancsbridge.health.sync.waitUntil
 import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.ui.theme.AncsBridgeTheme
 import com.wearos.ancsbridge.update.UpdateMode
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -87,7 +87,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -566,7 +565,10 @@ class HealthSyncScreenTest {
 @Config(sdk = [35], qualifiers = WATCH, application = SyncApp::class)
 class HealthSyncRouteTest {
 
-    @get:Rule
+    @get:Rule(order = 0)
+    val nothingConnected = NothingConnected()
+
+    @get:Rule(order = 1)
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val app = RuntimeEnvironment.getApplication() as SyncApp
@@ -746,15 +748,8 @@ class HealthSyncRouteTest {
         app.healthSync.enable()
         open("health/sync")
         waitFor("還沒連上 iPhone")
-        val connection: MutableStateFlow<ConnectionState> =
-            ReflectionHelpers.getStaticField(AncsService::class.java, "_sharedConnectionState")
-        val before = connection.value
-        try {
-            connection.value = ConnectionState.Connected("iPhone")
-            waitFor("找不到 iPhone App")
-        } finally {
-            connection.value = before
-        }
+        sharedConnection.value = ConnectionState.Connected("iPhone")
+        waitFor("找不到 iPhone App")
     }
 
     /** 真的打不開資料庫。這時顯示 0 筆的話，使用者會以為都傳完了。 */
@@ -807,7 +802,10 @@ class HealthSyncRouteTest {
 @Config(sdk = [35], qualifiers = WATCH, application = SyncApp::class, shadows = [TrackingBluetoothManager::class])
 class OpenAppOnSyncPageTest {
 
-    @get:Rule
+    @get:Rule(order = 0)
+    val nothingConnected = NothingConnected()
+
+    @get:Rule(order = 1)
     val compose = createEmptyComposeRule()
 
     private val app = RuntimeEnvironment.getApplication() as SyncApp
