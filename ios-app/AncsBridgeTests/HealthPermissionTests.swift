@@ -48,4 +48,12 @@ final class HealthPermissionTests: XCTestCase {
     func testBundleIdentifierStaysTheSame() {
         XCTAssertEqual(app.bundleIdentifier, "com.wearbridgeplus.companion")
     }
+
+    /// 上面只看得到編譯出來的 App。XcodeGen 會用 project.yml 重新產生專案，只有那裡寫錯時，識別碼會在那時變回去
+    func testProjectFileKeepsTheSameBundleIdentifiers() throws {
+        let project = try String(contentsOf: sources.appending(path: "project.yml"), encoding: .utf8)
+        let identifiers = project.matches(of: /PRODUCT_BUNDLE_IDENTIFIER: *(\S+)/).map { String($0.output.1) }
+        // 依序是 App 與測試 target
+        XCTAssertEqual(identifiers, ["com.wearbridgeplus.companion", "com.wearbridgeplus.companion.tests"])
+    }
 }
