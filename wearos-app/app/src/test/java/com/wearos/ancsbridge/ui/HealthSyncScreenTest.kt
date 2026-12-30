@@ -1,5 +1,7 @@
 package com.wearos.ancsbridge.ui
 
+import android.content.ComponentName
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
@@ -30,6 +32,8 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
@@ -37,26 +41,42 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavHostController
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
+import com.wearos.ancsbridge.ancs.AncsService
+import com.wearos.ancsbridge.ancs.TrackingBluetoothManager
 import com.wearos.ancsbridge.health.DailyMetric
 import com.wearos.ancsbridge.health.DailyTotal
 import com.wearos.ancsbridge.health.DatabaseCondition
 import com.wearos.ancsbridge.health.HeartRateSample
 import com.wearos.ancsbridge.health.Recording
+import com.wearos.ancsbridge.health.sync.AnsweringLink
+import com.wearos.ancsbridge.health.sync.HelloOk
 import com.wearos.ancsbridge.health.sync.StopReason
 import com.wearos.ancsbridge.health.sync.SyncApp
+import com.wearos.ancsbridge.health.sync.SyncMessage
+import com.wearos.ancsbridge.health.sync.SyncPermission
+import com.wearos.ancsbridge.health.sync.SyncResult
+import com.wearos.ancsbridge.health.sync.SyncSettings
 import com.wearos.ancsbridge.health.sync.SyncStatus
+import com.wearos.ancsbridge.health.sync.sharedLink
 import com.wearos.ancsbridge.health.sync.waitUntil
+import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.ui.theme.AncsBridgeTheme
+import com.wearos.ancsbridge.update.UpdateMode
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -67,6 +87,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -554,6 +575,7 @@ class HealthSyncRouteTest {
 
     @After
     fun stop() {
+        sharedLink.value = null
         app.getDatabasePath("health.db").parentFile!!.setWritable(true)
         app.healthDatabase.close()
     }
@@ -663,5 +685,168 @@ class HealthSyncRouteTest {
         waitFor("已清除")
         back()
         compose.waitUntil(10_000) { compose.pageTexts().none { "損毀" in it } }
+    }
+
+    private fun store(vararg times: Long) = runBlocking(app.healthDispatcher) {
+        app.healthDatabase.addBackgroundHeartRates(times.map { HeartRateSample(it, 70.0) }, "Asia/Taipei")
+    }
+
+    private fun texts() = compose.pageTexts()
+
+    /** 從選單進去，看到實際的筆數，確認之後才開始傳，傳完馬上看得到結果。 */
+    @Test
+    fun `turning it on from the menu sends what is stored`() {
+        val link = AnsweringLink()
+        sharedLink.value = link
+        val now = System.currentTimeMillis()
+        store(now - 120_000, now - 60_000, now)
+        open(HEALTH_ROUTE)
+        press("同步到 iPhone")
+        press("同步背景心率")
+        waitFor("取消")
+        assertTrue("${texts()}", texts().any { it.startsWith("手錶上現有的 3 筆也會一併傳送，最早是 ") })
+        assertEquals(emptyList<SyncMessage>(), link.received)
+        assertFalse(SyncSettings(app).isEnabled)
+
+        press("開啟")
+        waitFor("已是最新")
+        waitFor("0 筆")
+        assertEquals(3, link.samples.size)
+        assertFalse("尚未同步" in texts())
+    }
+
+    /** 背景心率要由使用者自己打開，這一頁只帶他過去。 */
+    @Test
+    fun `the button only leads to the recordings`() {
+        app.healthSync.enable()
+        open("health/sync")
+        press("前往記錄項目")
+        waitFor("背景心率")
+        assertEquals(emptySet<Recording>(), app.backgroundRecording.enabled.value)
+    }
+
+    /** 斷線後狀態只剩「沒有連線」，使用者晚一點才看手錶，仍然要知道該怎麼辦。 */
+    @Test
+    fun `the reason is still there after the link is lost`() {
+        val refusing = AnsweringLink { HelloOk(it.session, SyncResult.OK, 1, 1, 1, listOf(SyncPermission.DENIED)) }
+        sharedLink.value = refusing
+        store(System.currentTimeMillis())
+        app.healthSync.enable()
+        open("health/sync")
+        press("立即同步")
+        waitFor("iPhone 沒有允許寫入心率")
+        sharedLink.value = null
+        waitFor("還沒連上 iPhone")
+        assertTrue("${texts()}", texts().any { it.startsWith("上次沒有完成：iPhone 沒有允許寫入心率") })
+        waitFor("1 筆")
+    }
+
+    @Test
+    fun `connected without a link asks to open the app on the iPhone`() {
+        app.healthSync.enable()
+        open("health/sync")
+        waitFor("還沒連上 iPhone")
+        val connection: MutableStateFlow<ConnectionState> =
+            ReflectionHelpers.getStaticField(AncsService::class.java, "_sharedConnectionState")
+        val before = connection.value
+        try {
+            connection.value = ConnectionState.Connected("iPhone")
+            waitFor("找不到 iPhone App")
+        } finally {
+            connection.value = before
+        }
+    }
+
+    @Test
+    fun `turning it off keeps what is stored`() {
+        store(System.currentTimeMillis())
+        app.healthSync.enable()
+        open("health/sync")
+        press("同步背景心率")
+        press("關閉")
+        waitFor("把手錶量到的背景心率，用藍牙傳到 iPhone，寫入 Apple 健康。")
+        assertFalse(SyncSettings(app).isEnabled)
+        assertEquals(1, runBlocking(app.healthDispatcher) { app.healthDatabase.pendingHeartRateCount() })
+    }
+
+    @Test
+    fun `while clearing it says so and stays off`() {
+        app.healthSync.enable()
+        clearButNotDone()
+        go("health/sync")
+        waitFor("正在清除資料，完成前不能開啟同步。")
+        compose.onNodeWithText("同步背景心率").assertIsNotEnabled()
+        recordingStopped.complete(Unit)
+        waitFor("把手錶量到的背景心率，用藍牙傳到 iPhone，寫入 Apple 健康。")
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        compose.onNodeWithText("同步背景心率").assertIsEnabled().assertIsOff()
+    }
+}
+
+/**
+ * 停在同步頁時離開，再打開 App，要回到同一個畫面，不能疊上另一個。
+ * 模擬環境不會照系統的規則疊畫面，這裡檢查 App 自己的部分；系統用來判斷的條件見 [OpenAppTest]。
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = WATCH, application = SyncApp::class, shadows = [TrackingBluetoothManager::class])
+class OpenAppOnSyncPageTest {
+
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val app = RuntimeEnvironment.getApplication() as SyncApp
+
+    init {
+        app.setUpdateMode(UpdateMode.OFF) // 測試時不要真的連上 GitHub
+    }
+
+    @After
+    fun stop() = app.healthDatabase.close()
+
+    private fun press(text: String) {
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text)) }.isSuccess
+        }
+        compose.onNodeWithText(text).performClick()
+        compose.waitForIdle()
+    }
+
+    private fun assertOnSyncPage() = compose.waitUntil(10_000) {
+        shadowOf(Looper.getMainLooper()).idle()
+        compose.onAllNodesWithText("寫入 Apple 健康").fetchSemanticsNodes().size == 1
+    }
+
+    @Test
+    fun `opening the app again or tapping a notification returns to the same page once`() {
+        val fromList = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            .setComponent(ComponentName(app, MainActivity::class.java))
+        ActivityScenario.launch<MainActivity>(fromList).use { scenario ->
+            press("健康與運動")
+            press("同步到 iPhone")
+            assertOnSyncPage()
+            var first: MainActivity? = null
+            scenario.onActivity { first = it }
+            while (shadowOf(app).nextStartedActivity != null) Unit
+
+            for (intent in listOf(fromList, MainActivity.openIntent(app), MainActivity.openIntent(app))) {
+                scenario.moveToState(Lifecycle.State.CREATED)
+                scenario.onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, intent) }
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                assertOnSyncPage()
+            }
+            scenario.onActivity { assertSame(first, it) }
+            assertNull("no other screen", shadowOf(app).nextStartedActivity)
+
+            // 退一次是健康頁，再退一次是首頁，中間沒有重複的
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+            compose.onNodeWithText("寫入 Apple 健康").assertDoesNotExist()
+            compose.onNodeWithText("睡眠").assertIsDisplayed()
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+            compose.onNodeWithText("睡眠").assertDoesNotExist()
+            compose.onNodeWithText("健康與運動").assertIsDisplayed()
+        }
     }
 }

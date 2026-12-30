@@ -43,6 +43,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.navigation.composable
 import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.ancs.AncsService
 import com.wearos.ancsbridge.health.DailyMetric
 import com.wearos.ancsbridge.health.DailyTotal
 import com.wearos.ancsbridge.health.DatabaseCondition
@@ -62,6 +63,7 @@ import com.wearos.ancsbridge.health.WorkoutService
 import com.wearos.ancsbridge.health.WorkoutType
 import com.wearos.ancsbridge.health.sleepNights
 import com.wearos.ancsbridge.health.sync.SyncSettings
+import com.wearos.ancsbridge.model.ConnectionState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -80,6 +82,7 @@ private const val WORKOUT_DETAIL = "health/history/{id}"
 private const val SENSORS = "health/sensors"
 private const val RECORDING = "health/recording"
 private const val SLEEP = "health/sleep"
+private const val SYNC = "health/sync"
 
 private val LOCATION_PERMISSIONS =
     listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -92,6 +95,7 @@ internal fun NavGraphBuilder.healthScreens(nav: NavHostController) {
     composable(HEALTH_ROUTE) { HealthRoute(onOpen = nav::navigate) }
     composable(RECORDING) { RecordingRoute() }
     composable(SLEEP) { SleepRoute() }
+    composable(SYNC) { SyncRoute(onOpenRecording = { nav.navigate(RECORDING) }) }
     composable(HEART_RATE) {
         WithPermissions(listOf(Manifest.permission.BODY_SENSORS), R.string.heart_rate_title) {
             val provider = app().healthProvider
@@ -165,13 +169,13 @@ internal fun NavGraphBuilder.healthScreens(nav: NavHostController) {
     }
 }
 
-/** 資料庫有變動，或發現讀不到、恢復正常時重新讀取。第一次讀完之前是 null。 */
+/** 資料庫有變動、發現讀不到、恢復正常，或 [keys] 改變時重新讀取。第一次讀完之前是 null。 */
 @Composable
-private fun <T> fromHealthDatabase(read: HealthDatabase.() -> T): T? {
+private fun <T> fromHealthDatabase(vararg keys: Any?, read: HealthDatabase.() -> T): T? {
     val app = app()
     val version by app.healthDatabase.changes.collectAsState()
     val condition by app.healthDatabase.condition.collectAsState()
-    val value by produceState<T?>(null, version, condition) {
+    val value by produceState<T?>(null, version, condition, *keys) {
         value = withContext(app.healthDispatcher) { app.healthDatabase.read() }
     }
     return value
@@ -309,6 +313,43 @@ private fun ScalingLazyListScope.attention(notices: HealthNotices) {
 private const val DAYS_BEFORE_NOTICE = 7
 
 @Composable
+private fun SyncRoute(onOpenRecording: () -> Unit) {
+    val app = app()
+    val sync = app.healthSync
+    val status by sync.status.collectAsState()
+    val isClearing by app.isClearing.collectAsState()
+    val connection by AncsService.sharedConnectionState.collectAsState()
+    val enabled by app.backgroundRecording.enabled.collectAsState()
+    // 上次成功與停止原因都是先存好才改變狀態，所以跟著狀態重新讀取就不會看到舊的
+    val stored = fromHealthDatabase(status) {
+        val settings = SyncSettings(app)
+        SyncPage(
+            status = status,
+            pending = pendingHeartRateCount(),
+            oldest = nextPendingHeartRates(limit = 1)?.samples?.firstOrNull()?.time,
+            condition = condition.value,
+            lastSuccess = settings.lastSuccess,
+            lastStop = settings.lastStop,
+            expired = settings.expiredCount,
+            now = System.currentTimeMillis()
+        )
+    } ?: return
+    HealthSyncScreen(
+        page = stored.copy(
+            // 開關與進度要馬上反應，不等資料庫
+            status = status,
+            isClearing = isClearing,
+            isIPhoneConnected = connection is ConnectionState.Connected,
+            isRecording = Recording.HEART_RATE in enabled
+        ),
+        onTurnOn = { sync.enable() },
+        onTurnOff = sync::disable,
+        onSyncNow = sync::syncNow,
+        onOpenRecording = onOpenRecording
+    )
+}
+
+@Composable
 private fun RecordingRoute() {
     val app = app()
     val context = LocalContext.current
@@ -411,6 +452,7 @@ private val MENU = listOf(
     R.string.workout_start to WORKOUT_TYPES,
     R.string.workout_history to WORKOUT_HISTORY,
     R.string.sleep_title to SLEEP,
+    R.string.sync_title to SYNC,
     R.string.heart_rate_title to HEART_RATE,
     R.string.recording_title to RECORDING,
     R.string.sensors_title to SENSORS

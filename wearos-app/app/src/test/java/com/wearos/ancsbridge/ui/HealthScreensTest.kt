@@ -201,6 +201,18 @@ class HealthScreensTest {
         nowhere(damaged)
     }
 
+    @Test
+    fun `the menu opens the sync page`() {
+        val opened = mutableListOf<String>()
+        show { HealthScreen(emptySet(), emptyList(), emptyList(), null, onOpen = { opened += it }) }
+        val menu = compose.pageTexts()
+        val start = menu.indexOf("運動紀錄")
+        assertEquals(listOf("運動紀錄", "睡眠", "同步到 iPhone", "心率"), menu.subList(start, start + 4))
+        scrollTo("同步到 iPhone")
+        compose.onNodeWithText("同步到 iPhone").performClick()
+        assertEquals(listOf("health/sync"), opened)
+    }
+
     /** 真的從設定與資料庫讀出來。心率是假的。 */
     @Test
     @Config(application = AncsApplication::class)
