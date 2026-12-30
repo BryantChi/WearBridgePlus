@@ -2,7 +2,7 @@
 
 這份文件回答：小米 Watch 5 的健康資料，有哪些能用公開、合法的方式送進 Apple Health？
 
-> 手錶端已完成記錄功能（說明見 [HEALTH_SERVICES](HEALTH_SERVICES.md)），**Apple Health 同步還沒做**，而且全部項目都**尚未在小米 Watch 5 驗證**。拿到手錶後，先看「健康與運動 → 感測器支援」，它會列出這支手錶實際提供的項目。
+> 手錶端已完成記錄功能（說明見 [HEALTH_SERVICES](HEALTH_SERVICES.md)），**Apple Health 同步只做了背景心率，自動化測試通過，還沒有推出**，而且全部項目都**尚未在小米 Watch 5 驗證**。拿到手錶後，先看「健康與運動 → 感測器支援」，它會列出這支手錶實際提供的項目。
 
 ## 先講結論
 
@@ -32,7 +32,7 @@
 | 跑步距離 | 可以（必備） | 已實作 | Exercise `DISTANCE` | 活動辨識、定位 | 運動中 | 可以 | 只有自行記錄的運動 |
 | 活動時間 | 部分 | 已實作（運動時間） | 由運動時間計算 | 活動辨識 | 運動中 | 不可以（Apple 運動時間為唯讀） | 只能以運動紀錄呈現 |
 | 活動熱量 | 不可以 | – | – | – | – | 可以 | 手錶只給**總**熱量，不能當成活動熱量寫入 |
-| 總消耗熱量 | 可以（必備） | 已實作 | Passive `CALORIES_DAILY`、Exercise `TOTAL_CALORIES` | 活動辨識 | 當日累計、運動中 | 沒有對應型別 | 只能放在運動紀錄裡 |
+| 總消耗熱量 | 可以（必備） | 已實作 | Passive `CALORIES_DAILY`、Exercise `TOTAL_CALORIES` | 活動辨識 | 當日累計、運動中 | 沒有對應型別 | 包含基礎代謝，**也不能放進運動紀錄**：Apple 的[運動熱量欄位](https://developer.apple.com/documentation/healthkit/hkworkout/totalenergyburned)要的是活動熱量（2026-12-30 查閱） |
 | 即時心率 | 可以（必備） | 已實作 | Measure／Passive／Exercise `HEART_RATE_BPM` | 心率；背景另需背景感測器 | 即時、背景 | 可以 | 背景心率的間隔由手錶決定，本 App 每分鐘最多存一筆 |
 | 平均、最高、最低心率 | 可以 | 已實作 | 由心率計算 | 心率 | 運動中 | 由 Apple Health 自行統計 | |
 | 靜止心率 | 不可以 | – | – | – | – | 可以 | 自行推算不準確，不實作 |

@@ -72,4 +72,11 @@
 
 ## Apple Health 同步（規格 §10）
 
-**未開始**。設計見 [HEALTHKIT_INTEGRATION](HEALTHKIT_INTEGRATION.md)。
+上游沒有這項功能。**還沒有推出**，已發布的版本都沒有。
+
+| 功能 | 本版本 |
+|---|---|
+| 背景心率寫入 Apple 健康 | 自動化測試通過，尚未實機驗證 |
+| 步數、睡眠時間、運動與路線 | 未開始 |
+
+設計見 [HEALTHKIT_INTEGRATION](HEALTHKIT_INTEGRATION.md)。

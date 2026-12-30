@@ -10,7 +10,7 @@
 
 > **開發中，尚未在任何實體手錶上驗證。** 程式可以編譯，自動化測試也通過，但藍牙連線與通知的實際表現仍待測試。小米官方不支援 Watch 5 搭配 iPhone，手錶首次設定需要 Android 手機。
 
-*English: A fork of WearBridge that mirrors iPhone notifications, calls and media controls to Wear OS watches over Bluetooth (ANCS/AMS), and can record sleep times, heart rate and workouts on the watch (off by default, stored on the watch only). No cloud, no accounts; the network is only used to check GitHub for app updates. The UI is available in English and Traditional Chinese. This version has **not** been verified on real hardware yet.*
+*English: A fork of WearBridge that mirrors iPhone notifications, calls and media controls to Wear OS watches over Bluetooth (ANCS/AMS), and can record sleep times, heart rate and workouts on the watch (off by default, stored on the watch only in released versions; writing heart rate to Apple Health is not released yet). No cloud, no accounts; the network is only used to check GitHub for app updates. The UI is available in English and Traditional Chinese. This version has **not** been verified on real hardware yet.*
 
 ## 功能
 
@@ -21,13 +21,13 @@
 | 隱私 | 預設遮住驗證碼；可只顯示 App 名稱；通知內容不寫入系統記錄 |
 | 來電 | 來電畫面、接聽、拒接 |
 | 音樂 | 歌名、播放、切歌、音量 |
-| 健康（預設關閉） | 步數、睡眠時間、心率、11 種運動紀錄。由手錶自行量測，只存在手錶上；能用哪些項目由手錶決定，**小米 Watch 5 的睡眠只有原廠 App 讀得到** |
+| 健康（預設關閉） | 步數、睡眠時間、心率、11 種運動紀錄。由手錶自行量測，目前發布的版本只存在手錶上；能用哪些項目由手錶決定，**小米 Watch 5 的睡眠只有原廠 App 讀得到** |
 | 連線 | 自動重連、開機啟動、診斷頁 |
 | 更新 | 手錶直接檢查、下載並安裝新版本；可設為自動安裝、只通知或關閉 |
 
 **做不到的事**：在手錶上輸入文字回覆 LINE 等訊息、用手錶講電話、讀取小米原廠的睡眠與血氧紀錄、顯示深睡或 REM。原因見 [已知問題](docs/KNOWN_ISSUES.md)。
 
-**還沒做的事**：把健康資料同步到 Apple Health。見 [開發規劃](ROADMAP.md)。
+**還沒有推出**：把背景心率寫入 iPhone 的 Apple 健康。程式已完成，自動化測試通過，尚未實機驗證；發布的版本沒有這個開關。其他健康資料的同步還沒做。見 [開發規劃](ROADMAP.md)。
 
 與上游的逐項比較見 [功能對照表](docs/FEATURE_MATRIX.md)。
 
