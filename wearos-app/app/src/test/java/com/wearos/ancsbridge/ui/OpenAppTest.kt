@@ -139,6 +139,19 @@ class OpenAppTest {
         }
     }
 
+    @Test
+    fun `tapping it again after going home shows the update page again`() {
+        val tap = newVersion().tap
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            repeat(2) {
+                scenario.receive(tap)
+                assertOnUpdatePage()
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                assertOnHomePage()
+            }
+        }
+    }
+
     /** 使用者已經離開更新頁，語言或字體大小改變時不能又跳回去。 */
     @Test
     fun `a recreated screen does not return to the update page`() {

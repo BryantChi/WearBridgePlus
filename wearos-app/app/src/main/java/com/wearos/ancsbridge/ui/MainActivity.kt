@@ -60,9 +60,6 @@ class MainActivity : ComponentActivity() {
     /** 點了「有新版本」，還沒切換到更新頁。 */
     private var updateRequested by mutableStateOf(false)
 
-    /** 按錶冠離開；按返回或右滑離開時是 false。 */
-    private var leftByCrown = false
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -96,26 +93,13 @@ class MainActivity : ComponentActivity() {
     /**
      * App 已經開著時，點通知或從清單打開會進到這裡，不會執行 onCreate。
      *
-     * 點通知時，按過「中斷連線」或服務沒在執行才要求連線。其他時候服務本來就在等 iPhone，每多要求一次就多
-     * 主動連一次，小米 Watch 5 連續太多次沒有回應，藍牙會卡住。
-     *
-     * 從清單回來時，按過「中斷連線」而且當初由通知打開的畫面才重新連線，和 1.0.12 一樣。那時這種畫面
-     * 按返回就會關閉，下一個由清單打開；現在會留著，所以要換掉記住的 Intent。按錶冠離開則不會關閉。
+     * 按過「中斷連線」後，兩種都會重新連線一次。沒按過時服務本來就在等 iPhone，每多要求一次就多主動連
+     * 一次，小米 Watch 5 連續太多次沒有回應，藍牙會卡住；所以只有服務沒有在執行，而且是點通知時才要求。
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.has(EXTRA_FROM_NOTIFICATION)) {
-            if (disconnected || !isServiceRunning()) requestPermissionsIfNeeded()
-        } else if (this.intent.has(EXTRA_FROM_NOTIFICATION)) {
-            if (disconnected) requestPermissionsIfNeeded()
-            if (!leftByCrown) setIntent(intent)
-        }
+        if (disconnected || intent.has(EXTRA_FROM_NOTIFICATION) && !isServiceRunning()) requestPermissionsIfNeeded()
         if (intent.has(EXTRA_SHOW_UPDATE)) updateRequested = true
-    }
-
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        leftByCrown = true
     }
 
     private fun Intent.has(extra: String) = getBooleanExtra(extra, false)
@@ -141,7 +125,6 @@ class MainActivity : ComponentActivity() {
      */
     override fun onResume() {
         super.onResume()
-        leftByCrown = false
         if (missingPermissions() != viewModel.missingPermissions.value) startIfPossible()
         // 點開通知會進到這裡，系統隨後移除那則通知，但不會告訴 App。
         // 使用者可能一直停在畫面上，等到離開才檢查就太晚了

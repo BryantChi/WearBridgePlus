@@ -46,8 +46,8 @@ import org.robolectric.annotation.Config
 import java.time.Duration
 
 /**
- * App 的畫面還留著時，沒按過「中斷連線」就只回到畫面。按過的話，點通知一律重新連線；從 App 清單回來
- * 則看畫面當初由誰打開：由通知打開的會重新連線，由 App 清單打開的不會，和 1.0.12 相同。
+ * App 的畫面還留著時，按過「中斷連線」後，點通知或從 App 清單打開都會重新連線一次，和當初怎麼打開、
+ * 怎麼離開無關。沒按過就只回到畫面，除非服務沒有在執行，這時點通知會啟動它。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = WATCH, shadows = [TrackingBluetoothManager::class])
@@ -60,6 +60,7 @@ class NotificationReconnectTest {
     private val app = RuntimeEnvironment.getApplication() as AncsApplication
     private val manager = app.getSystemService(NotificationManager::class.java)
     private var service = Robolectric.buildService(AncsService::class.java)
+    private var isServiceStopped = false
     private val iPhone: FakeIPhone
     private val state get() = AncsService.sharedConnectionState.value
 
@@ -73,6 +74,7 @@ class NotificationReconnectTest {
         iPhone = FakeIPhone(app)
         ReconnectMode.set(app, ReconnectMode.ADVERTISE)
         service.create()
+        serviceIsRunning()
         markDisconnected(false) // 標記屬於整個行程，不能留給下一項測試
     }
 
@@ -81,7 +83,7 @@ class NotificationReconnectTest {
 
     @After
     fun stop() {
-        service.destroy()
+        if (!isServiceStopped) service.destroy()
         idle()
     }
 
@@ -90,6 +92,11 @@ class NotificationReconnectTest {
         idle()
         val starts = generateSequence { shadowOf(app).nextStartedService }
             .filter { it.component?.className == AncsService::class.java.name }.toList()
+        if (starts.isNotEmpty() && isServiceStopped) {
+            isServiceStopped = false
+            service.create()
+            serviceIsRunning()
+        }
         starts.forEach { service.get().onStartCommand(it, 0, 0) }
         idle()
         return starts.size
@@ -158,7 +165,6 @@ class NotificationReconnectTest {
     private fun open(connected: Boolean = true, test: (ActivityScenario<MainActivity>) -> Unit) {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             deliverStarts()
-            serviceIsRunning()
             if (connected) {
                 iPhone.accept()
                 assertConnected()
@@ -180,34 +186,64 @@ class NotificationReconnectTest {
         }
     }
 
-    /** 防止退步：由 App 清單打開的畫面不會重新連線。先點過一次通知，確認標記沒有留下來。 */
+    /** 防止退步：螢幕暗掉又亮起時，使用者沒有要求重新連線。之後從 App 清單打開才會。 */
     @Test
-    fun `after Disconnect the app list and the screen turning on do not reconnect`() = open { scenario ->
-        scenario.receive(status)
-        disconnect()
-        assertEquals(0, scenario.receive(fromList))
-        scenario.moveToState(Lifecycle.State.CREATED)
-        scenario.moveToState(Lifecycle.State.RESUMED)
-        assertEquals(0, deliverStarts())
-        assertEquals(ConnectionState.Idle, state)
+    fun `after Disconnect the screen turning on does not reconnect but the app list does`() = open { scenario ->
+        press("中斷連線")
+        repeat(2) {
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            assertEquals(0, deliverStarts())
+            assertEquals(ConnectionState.Idle, state)
+        }
+        assertEquals(1, scenario.receive(fromList))
+        assertTrue("$state", state is ConnectionState.Connecting)
     }
 
     // region 按「中斷連線」並離開後，從 App 清單打開
     //
-    // 期望值是 1.0.12 在模擬器（Wear OS 6）上的結果，每種走 3 次。那一版由通知打開的畫面，按返回離開會關閉，
-    // 按錶冠離開則會在上面再疊一個，兩種都會重新連線；由清單打開的畫面會留著，所以不會。
+    // 每次都重新連線一次。1.0.12 要看畫面當初由誰打開、怎麼離開，使用者無從得知，所以改成一律重新連線。
     // 每一輪都重新按「中斷連線」，數字是從清單打開時要求啟動服務的次數。
 
     @Test
     fun `a screen opened by a notification reconnects`() {
-        assertEquals("按返回離開", listOf(1), disconnectAndReopen(fromNotification, Leave.BACK))
-        assertEquals("按錶冠離開", listOf(1), disconnectAndReopen(fromNotification, Leave.CROWN))
+        for (leave in Leave.entries) assertEquals("$leave", listOf(1), disconnectAndReopen(fromNotification, leave))
     }
 
     @Test
-    fun `a screen opened from the app list does not reconnect`() {
-        assertEquals("按返回離開", listOf(0), disconnectAndReopen(fromList, Leave.BACK))
-        assertEquals("按錶冠離開", listOf(0), disconnectAndReopen(fromList, Leave.CROWN))
+    fun `a screen opened from the app list reconnects`() {
+        for (leave in Leave.entries) assertEquals("$leave", listOf(1), disconnectAndReopen(fromList, leave))
+    }
+
+    /** 螢幕暗久了，手錶會自己回到錶面。這是最常見的離開方式。 */
+    @Test
+    fun `leaving because the screen went dark reconnects every time`() {
+        assertEquals(listOf(1, 1), disconnectAndReopen(fromNotification, Leave.DARK, Leave.DARK))
+    }
+
+    /** 中斷以前怎麼離開過，也不影響。 */
+    @Test
+    fun `leaving before Disconnect does not matter`() {
+        for (leave in Leave.entries) {
+            val opened = disconnectAndReopen(fromNotification, Leave.CROWN) {
+                it.leave(leave)
+                it.returnWith(fromList)
+            }
+            assertEquals("$leave", listOf(1), opened)
+        }
+    }
+
+    /** 只重新連線一次：之後再從清單打開，服務已經在等 iPhone 了。 */
+    @Test
+    fun `opening it again does not reconnect twice`() {
+        for (leave in Leave.entries) {
+            ActivityScenario.launch<MainActivity>(fromList).use { scenario ->
+                deliverStarts()
+                disconnect()
+                scenario.leave(leave)
+                assertEquals("$leave", listOf(1, 0, 0), List(3) { scenario.returnWith(fromList).also { scenario.leave(leave) } })
+            }
+        }
     }
 
     /** 藍牙關過之後，狀態就看不出使用者按過「中斷連線」。 */
@@ -223,37 +259,35 @@ class NotificationReconnectTest {
         }
     }
 
-    /** 1.0.12 按返回後，第二次的畫面是由清單打開的。 */
     @Test
-    fun `after leaving with back it counts as opened from the app list`() {
-        assertEquals(listOf(1, 0, 0), disconnectAndReopen(fromNotification, Leave.BACK, Leave.BACK, Leave.CROWN))
+    fun `after leaving with back it reconnects every time`() {
+        assertEquals(listOf(1, 1, 1), disconnectAndReopen(fromNotification, Leave.BACK, Leave.BACK, Leave.CROWN))
     }
 
     @Test
     fun `leaving with the crown reconnects every time`() {
-        assertEquals(listOf(1, 1, 1, 0), disconnectAndReopen(fromNotification, Leave.CROWN, Leave.CROWN, Leave.BACK, Leave.CROWN))
+        assertEquals(listOf(1, 1, 1, 1), disconnectAndReopen(fromNotification, Leave.CROWN, Leave.CROWN, Leave.BACK, Leave.CROWN))
     }
 
     @Test
-    fun `a tap does not change who opened the screen`() {
+    fun `a tap before Disconnect does not matter`() {
         for (leave in Leave.entries) {
-            assertEquals("$leave", listOf(0), disconnectAndReopen(fromList, leave) { it.receive(fromNotification) })
+            assertEquals("$leave", listOf(1), disconnectAndReopen(fromList, leave) { it.receive(fromNotification) })
         }
     }
 
     @Test
-    fun `a recreated screen remembers who opened it`() {
-        for (leave in Leave.entries) {
-            assertEquals("$leave", listOf(1), disconnectAndReopen(fromNotification, leave) { it.recreate() })
-            assertEquals("$leave", listOf(0), disconnectAndReopen(fromList, leave) { it.recreate() })
+    fun `a recreated screen reconnects too`() {
+        for (openedBy in listOf(fromNotification, fromList)) for (leave in Leave.entries) {
+            assertEquals("$leave", listOf(1), disconnectAndReopen(openedBy, leave) { it.recreate() })
         }
     }
 
-    /** 防止退步：沒按過「中斷連線」時不會多連；1.0.12 會多連一次。 */
+    /** 防止退步：沒按過「中斷連線」時不會多連；1.0.12 由通知打開的畫面會多連一次。 */
     @Test
-    fun `without Disconnect a screen opened by a notification does not call again`() {
-        for (leave in Leave.entries) {
-            ActivityScenario.launch<MainActivity>(fromNotification).use { scenario ->
+    fun `without Disconnect the app list does not call again`() {
+        for (openedBy in listOf(fromNotification, fromList)) for (leave in Leave.entries) {
+            ActivityScenario.launch<MainActivity>(openedBy).use { scenario ->
                 deliverStarts()
                 assertTrue("$state", state !is ConnectionState.Idle)
                 scenario.leave(leave)
@@ -276,7 +310,8 @@ class NotificationReconnectTest {
         }
     }
 
-    private enum class Leave { BACK, CROWN }
+    /** [DARK] 是螢幕暗久了，手錶自己回到錶面。 */
+    private enum class Leave { BACK, CROWN, DARK }
 
     private val fromNotification get() = MainActivity.openIntent(app)
 
@@ -295,7 +330,7 @@ class NotificationReconnectTest {
         }
     }
 
-    /** 模擬器上看到的差別：按錶冠時系統會通知是使用者要離開，按返回與右滑都不會。 */
+    /** 模擬器上看到的差別：按錶冠時系統會通知是使用者要離開，按返回、右滑與螢幕暗掉都不會。 */
     private fun ActivityScenario<MainActivity>.leave(how: Leave) {
         if (how == Leave.CROWN) onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnUserLeaving(it) }
         moveToState(Lifecycle.State.CREATED)
@@ -397,6 +432,9 @@ class NotificationReconnectTest {
 
     // region 小米 Watch 5：同一次離開的主動連線次數，和 1.0.12 比較
     //
+    // 沒按過「中斷連線」時，都不能比 1.0.12 多。按過之後，點通知或從清單打開一律重新連線一次，是使用者決定的，
+    // 所以可以比 1.0.12 多；次數仍要剛好是每次中斷後 1 次。
+    //
     // before 是 1.0.12 的次數。量法：把這幾個情境放進 1.0.12 的原始碼（31f6f14）用同樣的模擬環境執行，不是實機。
     // 唯一的差別是點通知，照模擬器的實測安排。1.0.12 只有當初由一般通知打開的畫面，再點一般通知時會
     // 直接回到前面，不多連；其他情況（由清單或「有新版本」打開，或點的是「有新版本」）都另開一個新畫面。
@@ -458,7 +496,7 @@ class NotificationReconnectTest {
     // 都先等 5 分鐘讓背景的 3 次用完；否則背景重試剛好落在每一步的交界，差一點時間就會多算或少算一次。
 
     @Test
-    fun `three rounds of tap, Disconnect, back and the app list`() = compare(before = 7, now = 6) {
+    fun `three rounds of tap, Disconnect, back and the app list`() = compareAfterDisconnect(before = 7, now = 7) {
         openedByTap {
             repeat(3) { round ->
                 if (round > 0) comeBack(fromNotification)
@@ -480,22 +518,22 @@ class NotificationReconnectTest {
     }
 
     @Test
-    fun `Disconnect, back and the app list twice`() = compare(before = 5, now = 5) {
+    fun `Disconnect, back and the app list twice`() = compareAfterDisconnect(before = 5, now = 6) {
         openedByTap { repeat(2) { pause(Leave.BACK); comeBack(fromList) } }
     }
 
     @Test
-    fun `Disconnect, the crown and the app list twice`() = compare(before = 6, now = 6) {
+    fun `Disconnect, the crown and the app list twice`() = compareAfterDisconnect(before = 6, now = 6) {
         openedByTap { repeat(2) { pause(Leave.CROWN); comeBack(fromList) } }
     }
 
     @Test
-    fun `the app list, a tap, Disconnect and the app list`() = compare(before = 5, now = 4) {
+    fun `the app list, a tap, Disconnect and the app list`() = compareAfterDisconnect(before = 5, now = 5) {
         openAndWait().run { comeBack(fromNotification); pause(Leave.BACK); comeBack(fromList) }
     }
 
     @Test
-    fun `a tap, a recreated screen, Disconnect and the app list`() = compare(before = 6, now = 6) {
+    fun `a tap, a recreated screen, Disconnect and the app list`() = compareAfterDisconnect(before = 6, now = 6) {
         openedByTap { recreateEvery20Seconds(1); pause(Leave.BACK); comeBack(fromList) }
     }
 
@@ -521,11 +559,14 @@ class NotificationReconnectTest {
     }
 
     private fun compare(before: Int, now: Int, scenario: () -> Unit) {
-        iPhone.onXiaomi()
-        serviceIsRunning()
-        scenario()
+        compareAfterDisconnect(before, now, scenario)
         assertTrue("${iPhone.connectionAttempts} 次，1.0.12 是 $before 次", iPhone.connectionAttempts <= before)
-        assertEquals(now, iPhone.connectionAttempts)
+    }
+
+    private fun compareAfterDisconnect(before: Int, now: Int, scenario: () -> Unit) {
+        iPhone.onXiaomi()
+        scenario()
+        assertEquals("1.0.12 是 $before 次", now, iPhone.connectionAttempts)
     }
 
     private fun openScreen(thenWait: Duration, openedBy: Intent = fromList): ActivityScenario<MainActivity> {
@@ -555,7 +596,6 @@ class NotificationReconnectTest {
     fun `other watches do not call for more taps on a screen opened by a tap`() {
         ActivityScenario.launch<MainActivity>(fromNotification).use { scenario ->
             deliverStarts()
-            serviceIsRunning()
             repeat(3) {
                 idleFor(Duration.ofSeconds(20))
                 scenario.leave(Leave.CROWN)
@@ -575,8 +615,7 @@ class NotificationReconnectTest {
         for ((name, openedBy) in mapOf("由通知打開" to fromNotification, "由清單打開" to fromList)) {
             ActivityScenario.launch<MainActivity>(openedBy).use { scenario ->
                 deliverStarts()
-                serviceIsRunning()
-                iPhone.onXiaomi()
+                    iPhone.onXiaomi()
                 idleFor(Duration.ofMinutes(5))
                 stopService()
                 val attempts = iPhone.connectionAttempts
@@ -588,20 +627,20 @@ class NotificationReconnectTest {
         }
     }
 
-    /** 服務停掉，行程還在。之後的啟動要求由新的服務接手，和系統一樣。 */
+    /** 服務停掉，行程還在。之後有人要求啟動時才會有新的服務，和系統一樣。 */
     private fun stopService() {
-        service.get().onStartCommand(Intent(AncsService.ACTION_STOP), 0, 0)
         service.destroy()
         idle()
+        service = Robolectric.buildService(AncsService::class.java)
+        isServiceStopped = true
         serviceIsRunning(false)
-        service = Robolectric.buildService(AncsService::class.java).create()
     }
 
     /** 沒有藍牙權限時啟動服務會閃退。和打開新的畫面一樣，再問一次權限。 */
     @Test
     fun `without the Bluetooth permission a tap asks for it instead of starting the service`() = open(connected = false) { scenario ->
         val tap = status
-        serviceIsRunning(false) // 沒有這項權限時，服務不可能在執行
+        stopService() // 沒有這項權限時，服務不可能在執行
         shadowOf(app).denyPermissions(Manifest.permission.BLUETOOTH_CONNECT)
         assertEquals(0, scenario.receive(tap))
         scenario.onActivity {
