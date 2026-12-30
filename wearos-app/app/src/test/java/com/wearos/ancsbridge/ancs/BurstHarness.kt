@@ -97,6 +97,9 @@ abstract class BurstHarness {
     /** 連線已經 [seconds] 秒了，但剛才收到的仍算剛剛收到。 */
     protected fun moveSessionBack(seconds: Long) = moveBack(field(service.get(), "session"), "startedAt", seconds)
 
+    /** 這次連線到現在多久，毫秒。 */
+    protected fun connectedFor(): Long = System.currentTimeMillis() - field<AncsSession>(service.get(), "session").id
+
     private fun <T> field(of: Any, name: String): T {
         @Suppress("UNCHECKED_CAST")
         return of.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(of) as T

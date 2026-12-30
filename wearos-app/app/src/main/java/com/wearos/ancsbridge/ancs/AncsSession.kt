@@ -23,6 +23,8 @@ class AncsSession(private val startedAt: Long) {
      * iOS 有時會在重連後重送舊通知，卻沒有標上 PreExisting。
      * 只有在連線後的短時間內，而且通知時間明顯早於連線時間，才視為重送的舊通知。
      * 沒有時間的通知一律顯示：多顯示一則，好過漏掉一則。
+     *
+     * @param now 收到事件的時間，不是讀到內容的時間：iPhone 停住不回答時，連線時送來的也會很晚才讀到。
      */
     fun isBacklog(notificationTime: Long?, now: Long): Boolean =
         now - startedAt < GRACE_PERIOD_MS &&
@@ -33,7 +35,7 @@ class AncsSession(private val startedAt: Long) {
 
     /**
      * 斷線期間來了好幾則時，連上後會一起送到，不一定標有 PreExisting。只有第一則要提醒，
-     * 其餘的列出來就好，否則手錶會震個不停。
+     * 其餘的列出來就好，否則手錶會震個不停。[now] 同 [isBacklog]。
      */
     fun isAnotherFromBefore(notificationTime: Long?, now: Long): Boolean {
         if (now - startedAt >= GRACE_PERIOD_MS || notificationTime == null) return false

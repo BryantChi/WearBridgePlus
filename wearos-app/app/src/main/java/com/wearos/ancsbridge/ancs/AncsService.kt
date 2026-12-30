@@ -619,7 +619,7 @@ class AncsService : Service() {
         }
         val time = AncsSession.parseDate(notification.date)
         val now = System.currentTimeMillis()
-        val isOld = event.isPreExisting || !event.isIncomingCall && queued.session.isBacklog(time, now)
+        val isOld = event.isPreExisting || !event.isIncomingCall && queued.session.isBacklog(time, queued.receivedAt.time)
         missedMessages.onHandled(time, now)
         if (isOld && !missedMessages.isMissed(time)) {
             Log.d(TAG, "Skipping notification from before the disconnection uid=${event.notificationUid}")
@@ -737,7 +737,7 @@ class AncsService : Service() {
         if (delivery != Delivery.ALERT) return delivery
         // 晚了才補上的只列出來：重新連上時一次震好幾下，也分不出哪些是剛傳來的
         val isQuiet = queued.isMissed ||
-            queued.session.isAnotherFromBefore(AncsSession.parseDate(notification.date), System.currentTimeMillis())
+            queued.session.isAnotherFromBefore(AncsSession.parseDate(notification.date), queued.receivedAt.time)
         return if (isQuiet) Delivery.QUIET else Delivery.ALERT
     }
 
