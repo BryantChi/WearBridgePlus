@@ -467,7 +467,7 @@ final class SyncSessionTests: XCTestCase {
         session.approve(watch)
         XCTAssertNil(session.unapprovedWatch)
         XCTAssertEqual(settings.approvedWatches, [watchId, id])
-        XCTAssertEqual(sent.count, count, "同意後不自動開始同步")
+        XCTAssertEqual(sent.dropFirst(count), [.init(message: .syncNow(.init()), device: phone)], "同意後直接開始同步")
         await receive(hello(2, id: id))
         XCTAssertEqual(helloResults.last, .ok)
     }
@@ -481,6 +481,162 @@ final class SyncSessionTests: XCTestCase {
         session.approve(shown)
         XCTAssertEqual(settings.approvedWatches, [watchId, first])
         XCTAssertEqual(session.unapprovedWatch?.id, second)
+    }
+
+    // MARK: - 同意後直接開始同步
+
+    private var syncNows: [UUID] {
+        sent.compactMap { if case .syncNow = $0.message { $0.device } else { nil } }
+    }
+
+    /// 讓一支還沒同意過的手錶送來 HELLO，返回畫面上會顯示的內容
+    private func unapproved(_ id: UUID = UUID(), number: UInt32 = 8, from device: UUID) async throws -> WatchInfo {
+        await receive(hello(number, id: id), from: device)
+        return try XCTUnwrap(session.unapprovedWatch)
+    }
+
+    func testApprovingAsksOnlyThatWatch() async throws {
+        await receive(hello(pending: 0))
+        session.subscribed(other)
+        let watch = try await unapproved(from: other)
+        XCTAssertEqual(syncNows, [])
+        session.approve(watch)
+        XCTAssertEqual(syncNows, [other], "只請剛同意的那一支")
+        XCTAssertEqual(session.status, .waitingForWatch)
+        session.approve(watch)
+        XCTAssertEqual(syncNows, [other], "連按兩下只送一次")
+        timers.advance(74)
+        XCTAssertEqual(session.status, .waitingForWatch)
+        await receive(hello(9, id: watch.id, pending: 5), from: other)
+        XCTAssertEqual(helloResults, [.ok, .watchNotApproved, .ok])
+        XCTAssertEqual(session.status, .syncing(remaining: 5))
+        XCTAssertNil(session.unapprovedWatch)
+    }
+
+    func testApprovedWatchThatNeverAnswers() async throws {
+        session.approve(try await unapproved(from: phone))
+        timers.advance(75)
+        XCTAssertEqual(session.status, .noResponse)
+    }
+
+    /// 前一支已經同步完，剛同意的這一支失敗時，不能一直顯示正在等它
+    func testFailureAfterApprovingIsShown() async throws {
+        await receive(hello(pending: 0))
+        session.subscribed(other)
+        let watch = try await unapproved(from: other)
+        session.approve(watch)
+        await receive(hello(9, id: watch.id, time: 0), from: other)
+        XCTAssertEqual(session.status, .incomplete)
+    }
+
+    func testApprovingADisconnectedWatchWaitsForTheNextConnection() async throws {
+        let watch = try await unapproved(from: phone)
+        session.unsubscribed(phone)
+        session.approve(watch)
+        XCTAssertEqual(settings.approvedWatches, [watchId, watch.id])
+        XCTAssertEqual(syncNows, [])
+        XCTAssertEqual(session.status, .nextConnection)
+    }
+
+    /// 別支手錶連著，不代表同意的這一支會回應
+    func testApprovingADisconnectedWatchWhileAnotherIsConnected() async throws {
+        await receive(hello(pending: 0))
+        session.subscribed(other)
+        let watch = try await unapproved(from: other)
+        session.unsubscribed(other)
+        session.approve(watch)
+        XCTAssertEqual(syncNows, [])
+        XCTAssertEqual(session.status, .nextConnection)
+        timers.advance(1000)
+        XCTAssertEqual(session.status, .nextConnection)
+        session.subscribed(other)
+        XCTAssertNil(session.status)
+        await receive(hello(9, id: watch.id), from: other)
+        XCTAssertEqual(session.status, .syncing(remaining: 100))
+    }
+
+    /// 連回來了，但還沒送新的 HELLO：它已經連著，不能說要等下次連線
+    func testApprovingAWatchThatCameBack() async throws {
+        session.subscribed(other)
+        let watch = try await unapproved(from: other)
+        for reconnect in [{ self.session.unsubscribed(self.other) }, { self.session.disconnectAll() }] {
+            settings.approvedWatches = [watchId]
+            sent = []
+            reconnect()
+            session.subscribed(other)
+            session.approve(watch)
+            XCTAssertEqual(syncNows, [other])
+            XCTAssertEqual(session.status, .waitingForWatch)
+        }
+    }
+
+    /// 訂閱已經取消、HELLO 才送達：它收不到我們的回覆，等於沒有連線
+    func testApprovingAWatchThatNeverSubscribed() async throws {
+        session.approve(try await unapproved(from: other))
+        XCTAssertEqual(syncNows, [])
+        XCTAssertEqual(session.status, .nextConnection)
+    }
+
+    func testDisconnectingAfterApprovingStopsWaiting() async throws {
+        session.subscribed(other)
+        session.approve(try await unapproved(from: other))
+        XCTAssertEqual(session.status, .waitingForWatch)
+        session.unsubscribed(phone)
+        XCTAssertEqual(session.status, .waitingForWatch, "與另一支無關")
+        session.subscribed(phone)
+        session.unsubscribed(other)
+        XCTAssertEqual(session.status, .nextConnection)
+    }
+
+    /// 一次只處理一支。請另一支開始，會取代正在進行的工作階段
+    func testApprovingNeverInterruptsAnotherSync() async throws {
+        session.subscribed(other)
+        await receive(hello(pending: 10))
+        let first = try await unapproved(from: other)
+        timers.advance(70)
+        session.approve(first)
+        XCTAssertEqual(session.status, .syncing(remaining: 10))
+        timers.advance(5)
+        XCTAssertEqual(session.status, .noResponse, "也不能延長等待")
+
+        await receive(hello(pending: 10))
+        await receive(batch(1, remaining: 7))
+        let second = try await unapproved(from: other)
+        session.approve(second)
+        XCTAssertEqual(session.status, .syncing(remaining: 10), "正在寫入")
+        // 寫入期間又收到格式錯誤的一批，狀態變了，但寫入還沒有結束
+        await receive(broken(batch(2, remaining: 7)))
+        XCTAssertEqual(session.status, .incomplete)
+        let third = try await unapproved(from: other)
+        session.approve(third)
+        XCTAssertEqual(session.status, .incomplete)
+
+        XCTAssertEqual(syncNows, [])
+        XCTAssertEqual(settings.approvedWatches, [watchId, first.id, second.id, third.id])
+        await writer.finish()
+        XCTAssertEqual(commits.last, .init(sequence: 1, session: 7, result: .ok, rejected: []))
+        XCTAssertEqual(session.status, .syncing(remaining: 7))
+        XCTAssertEqual(sent.last?.device, phone)
+    }
+
+    /// 沒有連線的那一支也一樣，不能蓋掉另一支的進度
+    func testApprovingADisconnectedWatchKeepsAnotherWatchsProgress() async throws {
+        session.subscribed(other)
+        let watch = try await unapproved(from: other)
+        session.unsubscribed(other)
+        await receive(hello(pending: 10))
+        session.approve(watch)
+        XCTAssertEqual(session.status, .syncing(remaining: 10))
+        XCTAssertEqual(syncNows, [])
+    }
+
+    /// 沒有真的送出，就不能顯示正在等
+    func testApprovingWithoutBeingAbleToSend() async throws {
+        let watch = try await unapproved(from: phone)
+        session.send = { _, _ in false }
+        session.approve(watch)
+        XCTAssertNil(session.status)
+        XCTAssertEqual(settings.approvedWatches, [watchId, watch.id])
     }
 
     // MARK: - 立即同步與狀態
@@ -506,6 +662,14 @@ final class SyncSessionTests: XCTestCase {
         XCTAssertEqual(session.status, .waitingForWatch)
         timers.advance(1)
         XCTAssertEqual(session.status, .noResponse)
+    }
+
+    /// 送給全部時，其中一支離開不影響等待
+    func testSyncNowKeepsWaitingWhenOneWatchLeaves() async {
+        session.syncNow()
+        session.subscribed(other)
+        session.unsubscribed(phone)
+        XCTAssertEqual(session.status, .waitingForWatch)
     }
 
     func testStatusFollowsTheSync() async {

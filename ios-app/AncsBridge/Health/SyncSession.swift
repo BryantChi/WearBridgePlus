@@ -65,6 +65,11 @@ final class SyncSession: ObservableObject {
     private let schedule: Schedule
 
     private var subscribers: Set<UUID> = []
+    /// 目前的狀態說的是哪一個裝置。nil 代表不屬於特定的一支，例如「立即同步」會送給全部
+    private var statusDevice: UUID?
+    /// 每個裝置最近一次送來、還沒同意的手錶識別碼。同意後才知道要請哪個裝置開始。
+    /// 斷線時不清掉：連回來時裝置的識別碼不變，可能在送出新的 HELLO 之前就按了「同意」
+    private var unapprovedDevices: [UUID: UUID] = [:]
     private var current: Session?
     /// 同時只有一個。剛開機時一次寫入可能要 30 秒，手錶 10 秒就會重送
     private var writing: Upload?
@@ -90,22 +95,21 @@ final class SyncSession: ObservableObject {
     func unsubscribed(_ device: UUID) {
         subscribers.remove(device)
         if current?.device == device { replaceSession(with: nil) }
-        clearProgressIfDisconnected()
+        if subscribers.isEmpty { return show(nil) }
+        guard statusDevice == device else { return }
+        switch status {
+        // 別支手錶還連著，但要等的是這一支
+        case .waitingForWatch: show(.nextConnection, for: device)
+        case .syncing: show(nil)
+        default: break
+        }
     }
 
     /// 藍牙關閉，或使用者關閉了開關
     func disconnectAll() {
         subscribers = []
         replaceSession(with: nil)
-        clearProgressIfDisconnected()
-    }
-
-    private func clearProgressIfDisconnected() {
-        if subscribers.isEmpty {
-            show(nil)
-        } else if current == nil, case .syncing = status {
-            show(nil)
-        }
+        show(nil)
     }
 
     /// 等待中的那一批屬於舊的工作階段，不再寫入。已經開始的會寫完，但結果不送出
@@ -123,21 +127,26 @@ final class SyncSession: ObservableObject {
         case .message(.heartRateBatch(let batch)): receive(batch, bytes, from: device)
         case .malformed(let header?) where header.type == .heartRateBatch:
             commit(header.sequence, header.session, .init(result: .badMessage), to: device)
-            if !isAnotherWatchSyncing(device) { show(.incomplete) }
+            if !isAnotherWatchSyncing(device) { show(.incomplete, for: device) }
         default:
             // 不認得的類型來自較新的版本；其他的不該由手錶送來
             Self.logger.info("Ignored a message, \(bytes.count) bytes")
         }
     }
 
-    /// 另一支手錶的失敗，不能蓋掉正在同步的那一支的狀態
-    private func isAnotherWatchSyncing(_ device: UUID) -> Bool {
-        current.map { $0.device != device } ?? false
+    /// 另一支手錶的狀態，不能蓋掉正在同步的那一支。已經同步完的不算，雖然它的工作階段還在
+    /// - Parameter device: nil 代表要問的那一支沒有連線
+    private func isAnotherWatchSyncing(_ device: UUID?) -> Bool {
+        if let current, current.device == device { return false }
+        if case .syncing = status, statusDevice != device { return true }
+        // 寫入期間收到格式錯誤的訊息時，狀態已經不是正在同步，但還欠它一次確認
+        return current != nil && (writing?.session === current || waiting != nil)
     }
 
     /// - Parameter hello: 格式錯誤時是 nil
     private func answer(_ hello: SyncMessage.Hello?, number: UInt32, from device: UUID) {
         let result = hello.map(check) ?? .badMessage
+        if result == .watchNotApproved { unapprovedDevices[device] = hello?.watchId }
         // 手錶 10 秒沒有收到回覆就會重送。不能當成新的同步，否則正在寫入的那一批就得不到確認
         let isRepeated = current?.device == device && current?.number == number
         if !isRepeated {
@@ -156,12 +165,12 @@ final class SyncSession: ObservableObject {
             permissions: result == .ok ? [permission] : [])).encoded(), device)
 
         guard !isAnotherWatchSyncing(device) else { return }
-        guard result == .ok, permission == .writable, let hello else { return show(.incomplete) }
+        guard result == .ok, permission == .writable, let hello else { return show(.incomplete, for: device) }
         switch status {
         // 重送的 HELLO 帶著當初的筆數，進度不能往回
         case .syncing where isRepeated: restartTimeout()
         case .upToDate where isRepeated: break
-        default: show(hello.pending == 0 ? .upToDate : .syncing(remaining: Int(hello.pending)))
+        default: show(hello.pending == 0 ? .upToDate : .syncing(remaining: Int(hello.pending)), for: device)
         }
     }
 
@@ -196,7 +205,7 @@ final class SyncSession: ObservableObject {
         guard let current, current.device == device, current.number == batch.session else {
             commit(batch.sequence, batch.session, .init(result: .sessionUnknown), to: device)
             // 手錶會自己重新 HELLO，所以仍然算是正在同步
-            if !isAnotherWatchSyncing(device) { show(progress) }
+            if !isAnotherWatchSyncing(device) { show(progress, for: device) }
             return
         }
         if let writing, writing.session === current, writing.bytes == bytes {
@@ -206,7 +215,7 @@ final class SyncSession: ObservableObject {
         }
         // 只留最新的一批：手錶會重送沒有得到確認的
         waiting = Upload(session: current, bytes: bytes, batch: batch)
-        show(progress)
+        show(progress, for: device)
         writeNext()
     }
 
@@ -235,7 +244,9 @@ final class SyncSession: ObservableObject {
                 commit(upload.batch.sequence, upload.session.number, outcome, to: upload.session.device)
                 let remaining = Int(upload.batch.remaining)
                 // 還有一批在等的話，已經顯示它的進度了
-                if waiting == nil { show(!isStored ? .incomplete : remaining == 0 ? .upToDate : .syncing(remaining: remaining)) }
+                if waiting == nil {
+                    show(!isStored ? .incomplete : remaining == 0 ? .upToDate : .syncing(remaining: remaining), for: upload.session.device)
+                }
             }
         }
         writeNext()
@@ -248,29 +259,45 @@ final class SyncSession: ObservableObject {
 
     // MARK: - 使用者的操作
 
-    /// 只同意畫面上顯示的那一支。不自動開始同步
+    /// 只同意畫面上顯示的那一支，也只請那一支開始同步
     func approve(_ watch: WatchInfo) {
-        settings.approvedWatches.insert(watch.id)
         if unapprovedWatch?.id == watch.id { unapprovedWatch = nil }
+        // 連按兩下時，第二次不用再送
+        guard settings.approvedWatches.insert(watch.id).inserted else { return }
+        let device = subscribers.first { unapprovedDevices[$0] == watch.id }
+        // 一次只處理一支，現在請它開始會打斷另一支。等它下次自己同步，或使用者按「立即同步」
+        guard !isAnotherWatchSyncing(device) else { return }
+        guard let device else { return show(.nextConnection) }
+        // 沒有送出時，原本的「沒有完成」已經不對了
+        if !requestSync(from: [device], for: device) { show(nil) }
     }
 
-    func syncNow() {
+    func syncNow() { requestSync(from: subscribers) }
+
+    /// - Parameter device: 等待的狀態說的是哪一個裝置，見 `statusDevice`
+    /// - Returns: 是否至少送出一則
+    @discardableResult
+    private func requestSync(from devices: Set<UUID>, for device: UUID? = nil) -> Bool {
         let message = SyncMessage.syncNow(.init()).encoded()
-        let sent = subscribers.filter { send(message, $0) }.count
-        Self.logger.info("Sync now: sent to \(sent) of \(self.subscribers.count)")
-        guard sent > 0 else { return }
+        let sent = devices.filter { send(message, $0) }.count
+        Self.logger.info("Sync now: sent to \(sent) of \(devices.count)")
+        guard sent > 0 else { return false }
         if case .syncing = status {
             // 手錶正在同步時會忽略 SYNC_NOW，不會重新 HELLO
             restartTimeout()
         } else {
-            show(.waitingForWatch)
+            show(.waitingForWatch, for: device)
         }
+        return true
     }
 
     // MARK: - 狀態
 
-    private func show(_ new: Status?) {
-        status = subscribers.isEmpty ? .nextConnection : new
+    /// - Parameter device: 狀態說的是哪一個裝置。它沒有連線時，不管別支有沒有連著，都要等下次連線
+    private func show(_ new: Status?, for device: UUID? = nil) {
+        let isConnected = device.map(subscribers.contains) ?? !subscribers.isEmpty
+        status = isConnected ? new : .nextConnection
+        statusDevice = device
         restartTimeout()
     }
 
@@ -279,10 +306,12 @@ final class SyncSession: ObservableObject {
         timeout = nil
         guard writing == nil else { return }
         switch status {
-        case .waitingForWatch, .syncing: timeout = schedule(Self.responseTimeout) { [weak self] in self?.show(.noResponse) }
+        case .waitingForWatch, .syncing: timeout = schedule(Self.responseTimeout) { [weak self] in self?.timedOut() }
         default: break
         }
     }
+
+    private func timedOut() { show(.noResponse, for: statusDevice) }
 
     nonisolated static func after(_ delay: Duration, _ action: @escaping @MainActor () -> Void) -> AnyCancellable {
         let task = Task { @MainActor in
