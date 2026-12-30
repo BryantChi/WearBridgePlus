@@ -36,6 +36,9 @@ sealed interface SyncStatus {
     data object Off : SyncStatus
     data object NotConnected : SyncStatus
 
+    /** 上次沒有清除完成，資料可能還在。再清除一次成功之前，不能開啟同步。 */
+    data object NotCleared : SyncStatus
+
     /** 已連線，等下一次觸發。 */
     data object Waiting : SyncStatus
 
@@ -99,6 +102,7 @@ class HealthSync(
     val status: StateFlow<SyncStatus> = _status.asStateFlow()
 
     private fun idleStatus() = when {
+        settings.isNotCleared && clearing == 0 -> SyncStatus.NotCleared
         !settings.isEnabled -> SyncStatus.Off
         connection == null -> SyncStatus.NotConnected
         else -> SyncStatus.Waiting
@@ -140,7 +144,7 @@ class HealthSync(
 
     /** @return 是否已開啟。正在清除時不會開啟，否則清除完又會無聲變回關閉 */
     fun enable(): Boolean {
-        if (clearing > 0) return false
+        if (clearing > 0 || settings.isNotCleared) return false
         settings.enable()
         // 新的同步可能要等舊的寫入有結果，開關要馬上顯示已開啟；已經在同步時不能蓋掉狀態
         if (_status.value == SyncStatus.Off) _status.value = idleStatus()
@@ -171,14 +175,20 @@ class HealthSync(
      *
      * @param deleteData 在 [io] 執行。要放在這裡面刪除，返回後才刪的話，中間又開啟同步就會送出使用者剛要求清除的資料
      */
-    suspend fun clear(deleteData: () -> Unit = {}) {
+    suspend fun clear(deleteData: () -> Boolean): Boolean {
         clearing++
+        // 等待時可能被取消，App 也可能被系統結束，所以一開始就當成沒有完成
+        settings.startClearing()
         try {
             disable()
-            turn.withLock {
+            // 舊的寫入可能要等很久，先寫進檔案。不用等的話，下面刪除之前就會寫
+            if (turn.isLocked) withContext(io) { settings.save() }
+            return turn.withLock {
                 withContext(io) {
-                    settings.clear()
-                    deleteData()
+                    // 重疊的另一次清除可能剛清掉記號，但這一次還沒有刪除。寫不進檔案也要繼續，資料能刪掉最重要
+                    settings.startClearing()
+                    settings.save()
+                    deleteData() && settings.clear()
                 }
             }
         } finally {

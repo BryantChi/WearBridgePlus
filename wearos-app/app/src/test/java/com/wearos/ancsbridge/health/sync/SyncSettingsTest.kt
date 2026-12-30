@@ -13,6 +13,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -83,5 +84,51 @@ class SyncSettingsTest {
 
         settings.enable()
         assertNotEquals(id, settings.watchId)
+    }
+
+    /** 清除沒有完成時留下的記號，見 [HealthSync.clear]。 */
+    @Test
+    fun `while clearing is not complete nothing else can be stored`() {
+        settings.enable()
+        settings.lastSuccess = 1_234
+        settings.addExpired(2)
+        val other = SyncSettings(context)
+        settings.startClearing()
+        assertTrue(other.isNotCleared)
+        assertFalse(other.isEnabled)
+        assertNull(other.watchId)
+
+        // 還沒結束的同步與背景服務，可能剛好在這時寫入
+        other.lastSuccess = 5_678
+        other.addExpired(3)
+        assertEquals(setOf("not_cleared"), stored.keys)
+
+        assertTrue(settings.clear())
+        assertFalse(other.isNotCleared)
+        assertInitial()
+    }
+
+    @Test
+    fun `sync does not count as on while clearing is not complete`() {
+        settings.startClearing()
+        settings.enable()
+        assertFalse(settings.isEnabled)
+    }
+
+    /** 記憶體裡的內容與檔案不一致時，重新啟動後才會發現沒有清除。 */
+    @Test
+    fun `settings that cannot be deleted from the file are not cleared`() {
+        settings.startClearing()
+        assertTrue(settings.save())
+        val folder = File(context.dataDir, "shared_prefs")
+        assertTrue(folder.setWritable(false))
+        try {
+            assertFalse(settings.clear())
+            assertTrue(settings.isNotCleared)
+        } finally {
+            folder.setWritable(true)
+        }
+        assertTrue(settings.clear())
+        assertInitial()
     }
 }

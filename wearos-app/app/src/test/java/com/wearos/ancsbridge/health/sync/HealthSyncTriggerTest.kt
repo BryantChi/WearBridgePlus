@@ -368,7 +368,7 @@ class HealthSyncTriggerTest {
         val watch = enabledWatch()
         val link = connected(watch)
         halfway(watch, link)
-        watch.sync.clear()
+        watch.sync.clear { true }
         assertFalse(watch.settings.isEnabled)
         assertNull(watch.settings.watchId)
         link.reply(stored(link.batches.last()))
@@ -382,7 +382,7 @@ class HealthSyncTriggerTest {
 
     /** 背景執行緒的工作做到一半時清除。UNDISPATCHED 讓清除當場開始，等同另一個執行緒同時在做。 */
     private fun TestScope.clearWhile(watch: FakeWatch): Job =
-        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { watch.sync.clear() }
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { watch.sync.clear { true } }
 
     @Test
     fun `clearing at any step leaves no settings and sends nothing more`() = runTest {
@@ -459,7 +459,7 @@ class HealthSyncTriggerTest {
         link.afterWrite = { writeThatCannotBeCancelled() }
         watch.sync.syncNow()
         wait(1_000)
-        val clearing = backgroundScope.launch { watch.sync.clear() }
+        val clearing = backgroundScope.launch { watch.sync.clear { true } }
         wait(3_999)
         assertFalse(clearing.isCompleted)
         wait(1)

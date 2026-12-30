@@ -13,6 +13,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -68,7 +69,7 @@ class HealthSyncClearTest {
     private fun TestScope.connected(watch: FakeWatch) = watch.connect().also { runCurrent() }
 
     /** 當場開始清除，與使用者按下的那一刻相同。 */
-    private fun TestScope.clear(watch: FakeWatch, deleteData: () -> Unit = {}): Job =
+    private fun TestScope.clear(watch: FakeWatch, deleteData: () -> Boolean = { true }): Job =
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { watch.sync.clear(deleteData) }
 
     private fun assertOff(watch: FakeWatch) {
@@ -123,8 +124,25 @@ class HealthSyncClearTest {
         }
     }
 
+    /** 沒有清除完成時不能開啟，再清除一次成功之後才可以。 */
+    private fun TestScope.refusedUntilCleared(watch: FakeWatch) {
+        assertFalse(watch.sync.enable())
+        assertEquals(SyncStatus.NotCleared, watch.status)
+        wait(10_000)
+        assertEquals("nothing was sent", 3, watch.times(SyncState.PENDING).size)
+
+        clear(watch) { database.clear() }
+        wait(1_000)
+        assertOff(watch)
+        assertTrue(watch.sync.enable())
+        watch.store(2)
+        watch.sync.syncNow()
+        wait(10_000)
+        assertEquals(2, watch.times(SyncState.CONFIRMED).size)
+    }
+
     @Test
-    fun `sync can be turned on after clearing was cancelled`() = runTest {
+    fun `after clearing was cancelled sync can only be turned on once clearing succeeds`() = runTest {
         val watch = enabledWatch()
         connected(watch)
         watch.store(3)
@@ -133,13 +151,11 @@ class HealthSyncClearTest {
         wait(100)
         clearing.cancel()
         wait(1_000)
-        assertTrue(watch.sync.enable())
-        wait(10_000)
-        assertEquals(3, watch.times(SyncState.CONFIRMED).size)
+        refusedUntilCleared(watch)
     }
 
     @Test
-    fun `sync can be turned on after deleting the data failed`() = runTest {
+    fun `after deleting the data failed sync can only be turned on once clearing succeeds`() = runTest {
         val watch = enabledWatch()
         connected(watch)
         watch.store(3)
@@ -149,10 +165,7 @@ class HealthSyncClearTest {
         }
         wait(1_000)
         assertTrue("$error", error is IOException)
-        assertOff(watch)
-        assertTrue(watch.sync.enable())
-        wait(10_000)
-        assertEquals(3, watch.times(SyncState.CONFIRMED).size)
+        refusedUntilCleared(watch)
     }
 
     /** 兩次清除重疊時，第一次做完，第二次還在等。這時開啟的話，會被第二次無聲關掉。 */
@@ -272,7 +285,7 @@ class HealthSyncClearTest {
             sync.enable()
             until("sending") { link.written.isNotEmpty() }
             val before = settings.watchId
-            val clearing = scope.launch { sync.clear() }
+            val clearing = scope.launch { sync.clear { true } }
             if (sync.enable()) kept++
             until("cleared") { clearing.isCompleted }
             repeat(20) {
@@ -296,38 +309,104 @@ class HealthSyncClearTest {
         link.afterWrite = { writeThatCannotBeCancelled(random.nextLong(6_000)) }
     }
 
-    /** 一組隨機的操作。清除返回後，直到再次開啟為止，不能有寫入，也不能有設定。 */
-    private fun randomOrder(seed: Int, log: MutableList<String>) = runTest {
-        val random = Random(seed)
-        val watch = enabledWatch()
+    /**
+     * 清除完成後，直到再次開啟為止，不能有寫入，也不能有設定。
+     * 不論清除有沒有完成，要求清除時已經存在的心率，之後都不能送出。
+     */
+    private inner class Rules(private val test: TestScope, private val watch: FakeWatch) {
         val links = mutableListOf<FakeHealthLink>()
-        var clearedAt: Int? = null
-        fun written() = links.sumOf { it.written.size }
+        private val checked = mutableMapOf<FakeHealthLink, Int>()
+        private val forbidden = mutableSetOf<Long>()
+        private val mark = mapOf<String, Any>("not_cleared" to true)
+        private var clearedAt: Int? = null
+        private var requests = 0
+        private var clearedRequest = 0 // 最後成功的是第幾次。之後又要求過或有一次失敗的話，設定裡可能有記號
+
+        private fun written() = links.sumOf { it.written.size }
+
+        private fun checkSamples() = links.forEach { link ->
+            val new = link.written.drop(checked[link] ?: 0).map { (decodeSyncMessage(it) as DecodedSyncMessage.Message).message }
+            checked[link] = link.written.size
+            val sent = new.filterIsInstance<HeartRateBatch>().flatMap { it.samples }.map { it.time }
+            assertEquals("the user wanted these deleted", emptyList<Long>(), sent.filter { it in forbidden })
+        }
+
         fun check() {
             assertTrue("${Sending.most} messages at the same time", Sending.most <= 1)
+            checkSamples()
+            if (watch.status == SyncStatus.NotCleared) assertEquals("only the mark is left", mark, prefs.all)
             val expected = clearedAt ?: return
             assertEquals("sent after clearing", expected, written())
             assertEquals("in flight after clearing", 0, Sending.now)
-            assertEquals("settings after clearing", emptyMap<String, Any>(), prefs.all)
+            val isMarkAllowed = requests > clearedRequest && prefs.all.isNotEmpty()
+            assertEquals("settings after clearing", if (isMarkAllowed) mark else emptyMap<String, Any>(), prefs.all)
         }
-        links += unreliableLink(watch, random)
+
+        fun enable() {
+            val isRefused = watch.status == SyncStatus.NotCleared
+            if (!watch.sync.enable()) return
+            assertFalse("not cleared", isRefused)
+            clearedAt = null
+        }
+
+        fun clear(delete: () -> Boolean): Job = test.backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            checkSamples()
+            forbidden += watch.times(SyncState.PENDING)
+            val request = ++requests
+            val isCleared = try {
+                watch.sync.clear(delete)
+            } catch (_: IOException) {
+                false
+            }
+            if (isCleared) {
+                clearedAt = written()
+                clearedRequest = request
+            } else {
+                assertEquals("not cleared", mark, prefs.all)
+                clearedRequest = 0
+            }
+            check()
+        }
+    }
+
+    /** 一半的清除會失敗，或在等待、刪除時被取消。 */
+    private fun TestScope.randomClear(rules: Rules, random: Random): String {
+        val kind = listOf("clear", "clear", "clear", "clearFails", "clearThrows", "clearCancelled").random(random)
+        val clearing = rules.clear {
+            when (kind) {
+                "clearFails" -> false
+                "clearThrows" -> throw IOException()
+                else -> database.clear()
+            }
+        }
+        if (kind == "clearCancelled") {
+            val after = listOf(0L, 0, 100, 250, 3_000).random(random)
+            backgroundScope.launch {
+                delay(after)
+                clearing.cancel()
+            }
+        }
+        return kind
+    }
+
+    private fun randomOrder(seed: Int, log: MutableList<String>) = runTest {
+        val random = Random(seed)
+        val watch = enabledWatch()
+        val rules = Rules(this, watch)
+        rules.links += unreliableLink(watch, random)
         repeat(25) { step ->
-            val action = listOf("enable", "enable", "disable", "clear", "sync", "sync", "link", "gone", "data").random(random)
+            val action = listOf("enable", "enable", "disable", "clear", "clear", "sync", "sync", "link", "gone", "data").random(random)
             val pause = listOf(0L, 0, 10, 300, 5_000, 61_000).random(random)
             watch.ioBusy = listOf(0L, 0, 200).random(random)
             log += "$action+$pause"
             when (action) {
-                "enable" -> if (watch.sync.enable()) clearedAt = null
+                "enable" -> rules.enable()
                 "disable" -> watch.sync.disable()
-                "clear" -> backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    watch.sync.clear { database.clear() }
-                    clearedAt = written()
-                    check()
-                }
+                "clear" -> log += randomClear(rules, random)
                 "sync" -> watch.sync.syncNow()
-                "link" -> links += unreliableLink(watch, random)
+                "link" -> rules.links += unreliableLink(watch, random)
                 "gone" -> {
-                    links.last().end()
+                    rules.links.last().end()
                     watch.link.value = null
                 }
                 "data" -> {
@@ -335,12 +414,12 @@ class HealthSyncClearTest {
                     watch.sync.onNewData()
                 }
             }
-            check()
+            rules.check()
             wait(pause)
-            check()
+            rules.check()
         }
         wait(2 * MINUTE)
-        check()
+        rules.check()
     }
 
     @Test

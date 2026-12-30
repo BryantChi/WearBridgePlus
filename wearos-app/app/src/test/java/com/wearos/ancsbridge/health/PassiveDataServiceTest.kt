@@ -103,4 +103,18 @@ class PassiveDataServiceTest {
         assertEquals("deleted after 30 days", listOf(20, 32), storedAfter(32))
         assertEquals("not counted", 0, SyncSettings(app).expiredCount)
     }
+
+    /** 使用者已經要求刪除，不能因為沒有成功反而多留 60 天。 */
+    @Test
+    fun `after clearing failed heart rates are still recorded and kept for 30 days`() {
+        assertTrue(runBlocking { app.backgroundRecording.enable(Recording.HEART_RATE) })
+        val settings = SyncSettings(app)
+        settings.enable()
+        storedAfter(1)
+        settings.startClearing()
+        storedAfter(20)
+        assertEquals("deleted after 30 days", listOf(20, 32), storedAfter(32))
+        assertEquals("not counted", 0, settings.expiredCount)
+        assertTrue(settings.isNotCleared)
+    }
 }

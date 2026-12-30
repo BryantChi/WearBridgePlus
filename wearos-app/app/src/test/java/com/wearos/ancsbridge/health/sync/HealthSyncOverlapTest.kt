@@ -65,7 +65,7 @@ class HealthSyncOverlapTest {
     private fun TestScope.clearAndCheck(watch: FakeWatch, vararg links: FakeHealthLink) {
         var inFlight = -1
         val clearing = backgroundScope.launch {
-            watch.sync.clear()
+            watch.sync.clear { true }
             inFlight = Sending.now
         }
         wait(1_000)
