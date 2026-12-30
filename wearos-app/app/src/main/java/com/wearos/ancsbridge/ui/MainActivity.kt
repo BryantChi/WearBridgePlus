@@ -1,7 +1,6 @@
 package com.wearos.ancsbridge.ui
 
 import android.Manifest
-import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -36,10 +35,6 @@ internal val STARTUP_REQUIRED_PERMISSIONS = listOf(
 /** 沒有通知權限仍然可以連線（來電畫面照常運作），只有缺少藍牙權限時才不能啟動。 */
 internal fun canStartService(missing: List<String>): Boolean =
     missing.all { it == Manifest.permission.POST_NOTIFICATIONS }
-
-@Suppress("DEPRECATION") // 只查得到自己的服務，正好夠用
-private fun Context.isServiceRunning() = getSystemService(ActivityManager::class.java).getRunningServices(Int.MAX_VALUE)
-    .any { it.service.className == AncsService::class.java.name }
 
 class MainActivity : ComponentActivity() {
 
@@ -96,11 +91,11 @@ class MainActivity : ComponentActivity() {
      * App 已經開著時，點通知或從清單打開會進到這裡，不會執行 onCreate。
      *
      * 按過「中斷連線」後，兩種都會重新連線一次。沒按過時服務本來就在等 iPhone，每多要求一次就多主動連
-     * 一次，小米 Watch 5 連續太多次沒有回應，藍牙會卡住；所以只有服務沒有在執行，而且是點通知時才要求。
+     * 一次，小米 Watch 5 連續太多次沒有回應，藍牙會卡住；所以只有服務沒有在等，而且是點通知時才要求。
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (disconnected || intent.has(EXTRA_FROM_NOTIFICATION) && !isServiceRunning()) requestPermissionsIfNeeded()
+        if (disconnected || intent.has(EXTRA_FROM_NOTIFICATION) && AncsService.isPaused) requestPermissionsIfNeeded()
         if (intent.has(EXTRA_SHOW_UPDATE)) updateRequested = true
     }
 

@@ -1,7 +1,6 @@
 package com.wearos.ancsbridge.ui
 
 import android.Manifest
-import android.app.ActivityManager
 import android.app.NotificationManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
@@ -18,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.wearos.ancsbridge.AncsApplication
+import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ancs.AncsService
 import com.wearos.ancsbridge.ancs.FakeIPhone
 import com.wearos.ancsbridge.ancs.TrackingBluetoothManager
@@ -47,7 +47,7 @@ import java.time.Duration
 
 /**
  * App 的畫面還留著時，按過「中斷連線」後，點通知或從 App 清單打開都會重新連線一次，和當初怎麼打開、
- * 怎麼離開無關。沒按過就只回到畫面，除非服務沒有在執行，這時點通知會啟動它。
+ * 怎麼離開無關。沒按過就只回到畫面，除非服務沒有在等 iPhone，這時點通知會讓它恢復。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = WATCH, shadows = [TrackingBluetoothManager::class])
@@ -74,7 +74,6 @@ class NotificationReconnectTest {
         iPhone = FakeIPhone(app)
         ReconnectMode.set(app, ReconnectMode.ADVERTISE)
         service.create()
-        serviceIsRunning()
         markDisconnected(false) // 標記屬於整個行程，不能留給下一項測試
     }
 
@@ -95,7 +94,6 @@ class NotificationReconnectTest {
         if (starts.isNotEmpty() && isServiceStopped) {
             isServiceStopped = false
             service.create()
-            serviceIsRunning()
         }
         starts.forEach { service.get().onStartCommand(it, 0, 0) }
         idle()
@@ -135,12 +133,6 @@ class NotificationReconnectTest {
             "運動" to shadowOf(shadowOf(workout).lastForegroundNotification.contentIntent).savedIntent,
             "有新版本" to tapOn(Updater.NOTIFICATION_ID)
         )
-    }
-
-    /** 讓 App 以為服務正在執行；模擬環境不會自己列出來。 */
-    private fun serviceIsRunning(running: Boolean = true) {
-        val info = ActivityManager.RunningServiceInfo().apply { service = ComponentName(app, AncsService::class.java) }
-        shadowOf(app.getSystemService(ActivityManager::class.java)).setServices(listOf(info).filter { running })
     }
 
     private fun ActivityScenario<MainActivity>.tapEvery20Seconds(times: Int) = repeat(times) {
@@ -627,6 +619,84 @@ class NotificationReconnectTest {
         }
     }
 
+    // region 沒按過「中斷連線」，但服務在執行卻沒有在等 iPhone
+
+    // 由通知打開的畫面，1.0.12 點通知不會連。這裡刻意多連 1 次，理由和服務沒在執行時一樣：不連就收不到通知。
+
+    /** 只有第一次要連：之後服務就在等 iPhone 了，再要求會多連。 */
+    private fun ActivityScenario<MainActivity>.assertTapRecovers(name: String) {
+        assertEquals("$name，從清單打開", 0, receive(fromList))
+        val attempts = iPhone.connectionAttempts
+        assertEquals(name, 1, receive(fromNotification))
+        val now = this@NotificationReconnectTest.state
+        assertTrue("$name：$now", now is ConnectionState.Connecting)
+        assertEquals(name, attempts + 1, iPhone.connectionAttempts)
+        assertEquals("$name，再點一次", 0, receive(fromNotification))
+    }
+
+    /** 小米 Watch 5 配對失敗後會自己繼續等，其他手錶不會。 */
+    @Test
+    fun `a tap recovers after pairing again failed on other watches`() = open { scenario ->
+        pairAgain()
+        iPhone.refusePairing()
+        assertTrue("$state", state is ConnectionState.Error)
+        iPhone.pairAgain() // 原本那支的配對還在
+        idleFor(Duration.ofMinutes(5))
+        scenario.assertTapRecovers("配對失敗")
+    }
+
+    /** 清除後 App 忘了 iPhone，但手錶系統還留著配對。 */
+    @Test
+    fun `a tap recovers after all data was cleared`() = open { scenario ->
+        app.clearAllData()
+        deliverStarts()
+        assertEquals(ConnectionState.Idle, state)
+        scenario.assertTapRecovers("清除所有資料")
+    }
+
+    /** 關過藍牙後，連線狀態就看不出服務沒有在等。 */
+    @Test
+    fun `a tap recovers after all data was cleared and Bluetooth was off in between`() = open { scenario ->
+        app.clearAllData()
+        deliverStarts()
+        turnBluetooth(on = false)
+        turnBluetooth(on = true)
+        assertTrue("$state", state is ConnectionState.Disconnected)
+        scenario.assertTapRecovers("關過藍牙")
+    }
+
+    /** 用 iPhone App 配對後看不到通知服務，重試 2 次就放棄。這時點通知不會恢復（見 KNOWN_ISSUES），按鈕要能恢復。 */
+    @Test
+    fun `Reconnect recovers after giving up on an iPhone without the notification service`() = open { _ ->
+        press("中斷連線")
+        ReconnectMode.set(app, ReconnectMode.AUTO_CONNECT)
+        iPhone.notPairedYet()
+        iPhone.offersAncs = false
+        service.get().onStartCommand(
+            Intent(AncsService.ACTION_CONNECT).putExtra(AncsService.EXTRA_DEVICE_ADDRESS, iPhone.device.address), 0, 0
+        )
+        idle()
+        iPhone.accept()
+        iPhone.acceptPairing()
+        repeat(2) {
+            iPhone.dropLink()
+            idleFor(Duration.ofSeconds(10))
+            iPhone.accept()
+        }
+        assertEquals(ConnectionState.Error(app.getString(R.string.error_not_an_iphone)), state)
+        val attempts = iPhone.connectionAttempts
+        idleFor(Duration.ofMinutes(5))
+        assertEquals(attempts, iPhone.connectionAttempts)
+
+        iPhone.offersAncs = true
+        press("重新連線")
+        assertEquals(attempts + 1, iPhone.connectionAttempts)
+        iPhone.accept()
+        assertConnected()
+    }
+
+    // endregion
+
     // region 按「中斷連線」後，改用「配對新裝置」
 
     /** 照使用者的操作走：在配對頁選「不裝 App 直接配對」，iPhone 連進來，手錶提出配對要求。 */
@@ -697,7 +767,6 @@ class NotificationReconnectTest {
         idle()
         service = Robolectric.buildService(AncsService::class.java)
         isServiceStopped = true
-        serviceIsRunning(false)
     }
 
     /** 沒有藍牙權限時啟動服務會閃退。和打開新的畫面一樣，再問一次權限。 */
