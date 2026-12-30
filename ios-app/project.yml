@@ -17,6 +17,7 @@ targets:
         LSRequiresIPhoneOS: true
         NSBluetoothAlwaysUsageDescription: "WearBridge needs Bluetooth to connect to your watch and forward notifications."
         NSBluetoothPeripheralUsageDescription: "WearBridge needs Bluetooth to be discoverable by your watch."
+        NSHealthUpdateUsageDescription: "WearBridge writes the heart rate measured by your watch to Apple Health so you can see it in the Health app."
         UIBackgroundModes:
           - bluetooth-peripheral
         UILaunchScreen: {}
