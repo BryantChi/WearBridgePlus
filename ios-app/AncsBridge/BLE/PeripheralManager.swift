@@ -22,7 +22,10 @@ class PeripheralManager: NSObject, ObservableObject {
     @Published var bluetoothState: CBManagerState = .unknown
     @Published var discoveredWatches: [DiscoveredWatch] = []
 
-    let settingsStore = SettingsStore()
+    let settingsStore: SettingsStore
+
+    /// 健康同步的服務與訊息，與 companion 服務互不影響
+    let healthLink: HealthSyncLink
 
     /// 已註冊到系統的服務；nil 表示尚未註冊
     private var companion: CompanionService?
@@ -52,15 +55,19 @@ class PeripheralManager: NSObject, ObservableObject {
         return watchNamePatterns.contains { lower.contains($0) }
     }
 
-    override init() {
+    /// - Parameter peripheralManager: 測試用。nil 時建立真正的
+    init(settingsStore: SettingsStore = SettingsStore(), peripheralManager: CBPeripheralManager? = nil) {
+        self.settingsStore = settingsStore
+        healthLink = MainActor.assumeIsolated { HealthSyncLink(settings: settingsStore) }
         super.init()
-        peripheralManager = CBPeripheralManager(
+        self.peripheralManager = peripheralManager ?? CBPeripheralManager(
             delegate: self,
             queue: nil,
             options: [
                 CBPeripheralManagerOptionRestoreIdentifierKey: BLEConstants.restoreIdentifier
             ]
         )
+        MainActor.assumeIsolated { healthLink.server = self.peripheralManager }
         centralManager = CBCentralManager(
             delegate: self,
             queue: nil,
@@ -244,10 +251,17 @@ extension PeripheralManager: CBPeripheralManagerDelegate {
     func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
         bluetoothState = peripheral.state
         logger.info("Peripheral Bluetooth state: \(peripheral.state.rawValue)")
+        if peripheral.state != .poweredOn {
+            let removesServices = peripheral.state.rawValue < CBManagerState.poweredOff.rawValue
+            MainActor.assumeIsolated { healthLink.bluetoothOff(servicesRemoved: removesServices) }
+        }
 
         switch peripheral.state {
         case .poweredOn:
+            // setupServices() 可能移除所有服務，所以健康服務要在它之後加入
+            let removesAllServices = companion == nil
             setupServices()
+            MainActor.assumeIsolated { healthLink.bluetoothOn(servicesRemoved: removesAllServices) }
             if settingsStore.autoAdvertise {
                 startAdvertising()
             }
@@ -269,11 +283,21 @@ extension PeripheralManager: CBPeripheralManagerDelegate {
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didSubscribeTo characteristic: CBCharacteristic) {
+        if MainActor.assumeIsolated({ healthLink.subscribed(central, to: characteristic) }) { return }
         logger.info("Central subscribed: \(central.identifier)")
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didUnsubscribeFrom characteristic: CBCharacteristic) {
+        if MainActor.assumeIsolated({ healthLink.unsubscribed(central, from: characteristic) }) { return }
         logger.info("Central unsubscribed: \(central.identifier)")
+    }
+
+    func peripheralManagerIsReady(toUpdateSubscribers peripheral: CBPeripheralManager) {
+        MainActor.assumeIsolated { healthLink.readyToSend() }
+    }
+
+    func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
+        if let error { logger.error("Failed to add a service: \((error as NSError).code)") }
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveRead request: CBATTRequest) {
@@ -289,6 +313,11 @@ extension PeripheralManager: CBPeripheralManagerDelegate {
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
+        let isHealth = MainActor.assumeIsolated {
+            healthLink.receive(requests) { peripheral.respond(to: $0, withResult: $1) }
+        }
+        // 整組都不能處理，或已經回應過
+        if isHealth == false { return }
         for request in requests {
             if request.characteristic.uuid == BLEConstants.quickReplyCharacteristicUUID,
                let data = request.value,
@@ -296,7 +325,7 @@ extension PeripheralManager: CBPeripheralManagerDelegate {
                 logger.info("Quick reply received")
                 handleQuickReply(payload)
             }
-            peripheral.respond(to: request, withResult: .success)
+            if isHealth == nil { peripheral.respond(to: request, withResult: .success) }
         }
     }
 
@@ -310,6 +339,7 @@ extension PeripheralManager: CBPeripheralManagerDelegate {
         logger.info("Restoring peripheral manager state")
         if let services = dict[CBPeripheralManagerRestoredStateServicesKey] as? [CBMutableService] {
             companion = CompanionService(restoring: services)
+            MainActor.assumeIsolated { healthLink.restore(services) }
         }
         if peripheral.isAdvertising {
             isAdvertising = true
