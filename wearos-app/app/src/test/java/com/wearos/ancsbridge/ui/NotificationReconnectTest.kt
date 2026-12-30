@@ -627,6 +627,70 @@ class NotificationReconnectTest {
         }
     }
 
+    // region 按「中斷連線」後，改用「配對新裝置」
+
+    /** 照使用者的操作走：在配對頁選「不裝 App 直接配對」，iPhone 連進來，手錶提出配對要求。 */
+    private fun pairAgain() {
+        if (state is ConnectionState.Connected) {
+            service.get().onStartCommand(Intent(AncsService.ACTION_DISCONNECT), 0, 0)
+            idle()
+        }
+        startPairing()
+        iPhone.notPairedYet()
+        iPhone.linkIn()
+        deliverStarts()
+        iPhone.accept()
+        assertTrue("$state", state is ConnectionState.Bonding)
+    }
+
+    private fun startPairing() {
+        press("配對新裝置")
+        press("不裝 App 直接配對")
+    }
+
+    private fun goHome(scenario: ActivityScenario<MainActivity>) {
+        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    /** 連上就等於取消「中斷連線」；標記留著的話，之後點通知會多連一次。 */
+    @Test
+    fun `after pairing again a tap does not call`() = open { scenario ->
+        press("中斷連線")
+        pairAgain()
+        iPhone.acceptPairing()
+        assertConnected()
+        iPhone.dropLink()
+        idleFor(Duration.ofMinutes(5))
+        for (intent in listOf(fromNotification, fromList)) {
+            scenario.leave(Leave.CROWN)
+            assertEquals(0, scenario.returnWith(intent))
+        }
+    }
+
+    /** 配對沒有完成，就還是使用者中斷的狀態。 */
+    @Test
+    fun `after a failed or cancelled pairing the app list still reconnects`() = open { scenario ->
+        press("中斷連線")
+        startPairing()
+        press("停止搜尋")
+        goHome(scenario)
+        scenario.leave(Leave.DARK)
+        assertEquals("取消", 1, scenario.returnWith(fromList))
+        iPhone.accept()
+        assertConnected()
+
+        press("中斷連線")
+        pairAgain()
+        iPhone.refusePairing()
+        assertTrue("$state", state is ConnectionState.Error)
+        iPhone.pairAgain()
+        scenario.leave(Leave.DARK)
+        assertEquals("失敗", 1, scenario.returnWith(fromList))
+    }
+
+    // endregion
+
     /** 服務停掉，行程還在。之後有人要求啟動時才會有新的服務，和系統一樣。 */
     private fun stopService() {
         service.destroy()

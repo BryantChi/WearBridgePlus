@@ -20,6 +20,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.ancs.AncsService
 import com.wearos.ancsbridge.health.WorkoutService
+import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.ui.theme.AncsBridgeTheme
 import com.wearos.ancsbridge.viewmodel.MainViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -68,6 +69,7 @@ class MainActivity : ComponentActivity() {
 
         requestPermissionsIfNeeded()
         keepWorkoutInForeground()
+        forgetDisconnectOnceConnected()
 
         setContent {
             AncsBridgeTheme {
@@ -116,6 +118,16 @@ class MainActivity : ComponentActivity() {
                     if (running) WorkoutService.start(this@MainActivity)
                 }
             }
+        }
+    }
+
+    /**
+     * 按過「中斷連線」後，也可能改用「配對新裝置」連上。要等到真的連上：配對取消或失敗時，
+     * 仍然是使用者中斷的狀態。
+     */
+    private fun forgetDisconnectOnceConnected() {
+        lifecycleScope.launch {
+            viewModel.connectionState.collect { if (it is ConnectionState.Connected) disconnected = false }
         }
     }
 
@@ -175,7 +187,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         /**
-         * 使用者按了「中斷連線」，之後還沒有要求重新連線。連線狀態看不出來：關過藍牙就不是 Idle 了。
+         * 使用者按了「中斷連線」，之後還沒有要求重新連線，也沒有連上。連線狀態看不出來：關過藍牙就不是 Idle 了。
          * 不必存檔：行程結束後，服務重新啟動時本來就會自己重新連線。
          */
         private var disconnected = false
