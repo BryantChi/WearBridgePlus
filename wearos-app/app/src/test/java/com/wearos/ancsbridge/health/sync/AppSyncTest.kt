@@ -35,6 +35,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 
 /** 支援背景心率與每日活動的手錶。 */
@@ -258,7 +259,7 @@ class AppSyncTest {
         waitUntil("goes on afterwards") { link.received.size == 1 }
     }
 
-    /** 沒有在記錄心率時，不必叫醒健康服務。 */
+    /** 沒有在記錄心率時，不必叫醒健康服務，只開每日活動也一樣。 */
     @Test
     fun `accumulated data is only requested while heart rate is recorded`() {
         settings.enable()
@@ -267,9 +268,24 @@ class AppSyncTest {
         waitUntil("first sync") { app.healthSync.status.value is SyncStatus.Completed }
         assertEquals(0, app.refreshes)
 
+        record(Recording.ACTIVITY)
+        app.healthSync.syncNow()
+        waitUntil("sync with steps only") { link.received.size == 2 && app.healthSync.status.value is SyncStatus.Completed }
+        assertEquals("steps are not synced", 0, app.refreshes)
+
         record(Recording.HEART_RATE)
         app.healthSync.syncNow()
-        waitUntil("second sync") { app.refreshes == 1 && app.healthSync.status.value is SyncStatus.Completed }
+        waitUntil("third sync") { app.refreshes == 1 && app.healthSync.status.value is SyncStatus.Completed }
+    }
+
+    /** 同步只能在主執行緒呼叫，否則兩次觸發可能同時改到它的狀態。也要等存好了才通知。 */
+    @Test
+    fun `the sync is told on the main thread after the data is stored`() {
+        val steps = Collections.synchronizedList(mutableListOf<Pair<String, Boolean>>())
+        val isMain = { Looper.myLooper() == Looper.getMainLooper() }
+        app.onHealthThread(then = { steps += "told" to isMain() }) { steps += "stored" to isMain() }
+        waitUntil("both are done") { steps.size == 2 }
+        assertEquals(listOf("stored" to false, "told" to true), steps)
     }
 
     @Test

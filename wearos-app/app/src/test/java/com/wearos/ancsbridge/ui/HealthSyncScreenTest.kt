@@ -835,6 +835,61 @@ class HealthSyncRouteTest {
         waitFor("找不到 iPhone App")
     }
 
+    /** 還沒連上時，打開 iPhone App 沒有用，不能叫使用者去做。 */
+    @Test
+    fun `only a finished connection asks to open the app on the iPhone`() {
+        app.healthSync.enable()
+        open("health/sync")
+        val notConnected = listOf(
+            ConnectionState.Idle, ConnectionState.Scanning, ConnectionState.Connecting("iPhone"), ConnectionState.Bonding("iPhone"),
+            ConnectionState.Disconnected(), ConnectionState.Error("")
+        )
+        for (state in notConnected) {
+            sharedConnection.value = ConnectionState.Connected("iPhone")
+            waitFor("找不到 iPhone App")
+            sharedConnection.value = state
+            waitFor("還沒連上 iPhone")
+            assertFalse("$state", "找不到 iPhone App" in texts())
+        }
+    }
+
+    /** 只開每日活動時，同樣不會有新的心率。 */
+    @Test
+    fun `the page knows whether heart rate is recorded`() {
+        val notice = "背景心率沒有開啟，不會有新的資料。"
+        app.healthSync.enable()
+        runBlocking { assertTrue(app.backgroundRecording.enable(Recording.ACTIVITY)) }
+        open("health/sync")
+        waitFor(notice)
+        runBlocking { assertTrue(app.backgroundRecording.enable(Recording.HEART_RATE)) }
+        compose.waitUntil(10_000) { notice !in texts() }
+    }
+
+    @Test
+    fun `the page shows how many were deleted before they were sent`() {
+        app.healthSync.enable()
+        SyncSettings(app).addExpired(1_024)
+        open("health/sync")
+        waitFor("有 1,024 筆太久沒有同步，已經刪除。")
+    }
+
+    /** 傳完之後新的資料存不進去，筆數仍然是 0，不能說「已是最新」。 */
+    @Test
+    fun `the page is not up to date when new data cannot be saved`() {
+        val now = System.currentTimeMillis()
+        store(now - 60_000)
+        app.healthDatabase.writableDatabase.rawQuery("PRAGMA journal_mode = DELETE", null).use { it.moveToFirst() }
+        sharedLink.value = AnsweringLink()
+        app.healthSync.enable()
+        open("health/sync")
+        waitFor("已是最新")
+        assertTrue(app.getDatabasePath("health.db").parentFile!!.setWritable(false))
+        store(now)
+        waitFor("已連線")
+        waitFor("0 筆")
+        assertFalse("已是最新" in texts())
+    }
+
     /** 真的打不開資料庫。這時顯示 0 筆的話，使用者會以為都傳完了。 */
     @Test
     fun `a database that cannot be opened is not shown as nothing to send`() {
