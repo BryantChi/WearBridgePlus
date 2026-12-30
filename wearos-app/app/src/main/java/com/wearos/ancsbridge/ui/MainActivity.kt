@@ -1,18 +1,25 @@
 package com.wearos.ancsbridge.ui
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.wearos.ancsbridge.AncsApplication
+import com.wearos.ancsbridge.ancs.AncsService
 import com.wearos.ancsbridge.health.WorkoutService
+import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.ui.theme.AncsBridgeTheme
 import com.wearos.ancsbridge.viewmodel.MainViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -46,23 +53,53 @@ class MainActivity : ComponentActivity() {
         else viewModel.showPairWithoutAppPermissionDenied()
     }
 
+    /** 點了「有新版本」，還沒切換到更新頁。 */
+    private var updateRequested by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // 畫面因語言等設定改變而重建時，拿到的還是同一個 Intent，不能又跳回更新頁
+        updateRequested = savedInstanceState == null && intent.has(EXTRA_SHOW_UPDATE)
+
         requestPermissionsIfNeeded()
         keepWorkoutInForeground()
+        forgetDisconnectOnceConnected()
 
         setContent {
             AncsBridgeTheme {
                 MainScreen(
                     viewModel = viewModel,
-                    startRoute = UPDATE_ROUTE.takeIf { intent.action == ACTION_SHOW_UPDATE && savedInstanceState == null },
+                    updateRequested = updateRequested,
+                    onUpdateShown = { updateRequested = false },
+                    onDisconnect = {
+                        disconnected = true
+                        viewModel.disconnect()
+                    },
+                    onReconnect = {
+                        disconnected = false
+                        viewModel.reconnect()
+                    },
                     onPairWithoutApp = ::requestAdvertisePermissionAndPair,
                     onFixPermissions = ::openAppSettings
                 )
             }
         }
     }
+
+    /**
+     * App 已經開著時，點通知或從清單打開會進到這裡，不會執行 onCreate。
+     *
+     * 按過「中斷連線」後，兩種都會重新連線一次。沒按過時服務本來就在等 iPhone，每多要求一次就多主動連
+     * 一次，小米 Watch 5 連續太多次沒有回應，藍牙會卡住；所以只有服務沒有在等，而且是點通知時才要求。
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (disconnected || intent.has(EXTRA_FROM_NOTIFICATION) && AncsService.isPaused) requestPermissionsIfNeeded()
+        if (intent.has(EXTRA_SHOW_UPDATE)) updateRequested = true
+    }
+
+    private fun Intent.has(extra: String) = getBooleanExtra(extra, false)
 
     /**
      * 運動進行中要有前景服務，關掉螢幕後才收得到資料。系統只允許畫面看得到時啟動它，所以由畫面負責；
@@ -76,6 +113,16 @@ class MainActivity : ComponentActivity() {
                     if (running) WorkoutService.start(this@MainActivity)
                 }
             }
+        }
+    }
+
+    /**
+     * 按過「中斷連線」後，也可能改用「配對新裝置」連上。要等到真的連上：配對取消或失敗時，
+     * 仍然是使用者中斷的狀態。
+     */
+    private fun forgetDisconnectOnceConnected() {
+        lifecycleScope.launch {
+            viewModel.connectionState.collect { if (it is ConnectionState.Connected) disconnected = false }
         }
     }
 
@@ -110,7 +157,10 @@ class MainActivity : ComponentActivity() {
     private fun startIfPossible() {
         val missing = missingPermissions()
         viewModel.setMissingPermissions(missing)
-        if (canStartService(missing)) viewModel.startService()
+        if (canStartService(missing)) {
+            disconnected = false
+            viewModel.startService()
+        }
     }
 
     /** 拒絕過兩次之後系統不會再跳出授權視窗，所以直接帶到這個 App 的系統設定頁。 */
@@ -131,7 +181,26 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        /** 點「有新版本」通知時直接打開更新頁。 */
-        const val ACTION_SHOW_UPDATE = "com.wearos.ancsbridge.SHOW_UPDATE"
+        /**
+         * 使用者按了「中斷連線」，之後還沒有要求重新連線，也沒有連上。連線狀態看不出來：關過藍牙就不是 Idle 了。
+         * 不必存檔：行程結束後，服務重新啟動時本來就會自己重新連線。
+         */
+        private var disconnected = false
+
+        private const val EXTRA_FROM_NOTIFICATION = "from_notification"
+        private const val EXTRA_SHOW_UPDATE = "show_update"
+
+        /**
+         * 通知用來打開 App 的 Intent，內容和 App 清單用的相同，系統才會回到原本的畫面。
+         * 不同的話，權限視窗蓋在上面時會再疊一個畫面。
+         *
+         * @param showUpdate 直接打開更新頁。系統比對時不看附加資料，所以這種 PendingIntent 要用自己的編號
+         */
+        fun openIntent(context: Context, showUpdate: Boolean = false): Intent =
+            Intent(context, MainActivity::class.java)
+                .setAction(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .putExtra(EXTRA_FROM_NOTIFICATION, true)
+                .apply { if (showUpdate) putExtra(EXTRA_SHOW_UPDATE, true) }
     }
 }

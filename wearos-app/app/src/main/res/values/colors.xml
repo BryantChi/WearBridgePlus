@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#1A1A2E</color>
+    <!-- 不能用純白 #FFFFFF：Android 14～16 的啟動畫面遇到灰階的單色背景（紅、綠、藍相同）
+         只畫前景，白底圓形會不見。少 1 的綠色肉眼看不出來，但不算灰階。 -->
+    <color name="ic_launcher_background">#FFFEFF</color>
 </resources>

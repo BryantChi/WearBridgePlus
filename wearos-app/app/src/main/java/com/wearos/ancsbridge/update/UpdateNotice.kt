@@ -4,7 +4,6 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.wearos.ancsbridge.AncsApplication
@@ -26,7 +25,7 @@ internal class UpdateNotice(private val context: Context, private val prefs: Sha
         val open = PendingIntent.getActivity(
             context,
             Updater.NOTIFICATION_ID,
-            Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_SHOW_UPDATE),
+            MainActivity.openIntent(context, showUpdate = true),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         manager.notify(

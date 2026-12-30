@@ -381,8 +381,9 @@ class BleConnectionManager(
         },
         onMtuChanged = { mtu, status ->
             Log.i(TAG, "MTU negotiated: $mtu (status=$status)")
-            // After MTU negotiation, discover services
-            gatt?.discoverServices()
+            // After MTU negotiation, discover services.
+            // 同一次連線可能收到不只一次回報。找到 ANCS 後不能再找：尋找期間系統會丟掉送來的通知
+            if (notificationSourceChar == null) gatt?.discoverServices()
         },
         onCharacteristicReadCallback = { characteristic, value ->
             onCharacteristicRead(characteristic.uuid, value)

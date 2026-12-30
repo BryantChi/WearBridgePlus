@@ -53,9 +53,21 @@ private object Routes {
 }
 
 @Composable
-fun MainScreen(viewModel: MainViewModel, startRoute: String?, onPairWithoutApp: () -> Unit, onFixPermissions: () -> Unit) {
+fun MainScreen(
+    viewModel: MainViewModel,
+    updateRequested: Boolean,
+    onUpdateShown: () -> Unit,
+    onDisconnect: () -> Unit,
+    onReconnect: () -> Unit,
+    onPairWithoutApp: () -> Unit,
+    onFixPermissions: () -> Unit
+) {
     val navController = rememberSwipeDismissableNavController()
-    LaunchedEffect(Unit) { startRoute?.let(navController::navigate) }
+    LaunchedEffect(updateRequested) {
+        if (!updateRequested) return@LaunchedEffect
+        navController.navigate(UPDATE_ROUTE) { launchSingleTop = true } // 已經在更新頁時不再疊一頁
+        onUpdateShown()
+    }
     val connectionState by viewModel.connectionState.collectAsState()
     val missingPermissions by viewModel.missingPermissions.collectAsState()
     val liveWorkout by app().workouts.live.collectAsState()
@@ -70,8 +82,8 @@ fun MainScreen(viewModel: MainViewModel, startRoute: String?, onPairWithoutApp: 
                     missingPermissions = missingPermissions,
                     onFixPermissions = onFixPermissions,
                     onClearNotifications = viewModel::clearAllNotifications,
-                    onDisconnect = viewModel::disconnect,
-                    onReconnect = viewModel::reconnect,
+                    onDisconnect = onDisconnect,
+                    onReconnect = onReconnect,
                     onPairNewDevice = { navController.navigate(Routes.PAIR) },
                     workoutRunning = liveWorkout != null,
                     onOpenHealth = { navController.navigate(if (liveWorkout != null) LIVE_WORKOUT_ROUTE else HEALTH_ROUTE) },

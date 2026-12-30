@@ -588,6 +588,7 @@ class FakeIPhone(private val app: Application) {
     val lastCommand: Int? get() = link.latestWrittenBytes?.firstOrNull()?.toInt()
 
     private fun change(characteristic: BluetoothGattCharacteristic, value: ByteArray) {
+        if ((link as? StepwiseGatt)?.isSearching == true) return // 系統找不到特徵值，直接丟掉
         link.gattCallback.onCharacteristicChanged(gatt, characteristic, value)
         idle()
     }
