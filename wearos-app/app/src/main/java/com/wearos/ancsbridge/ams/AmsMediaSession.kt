@@ -107,6 +107,9 @@ class AmsMediaSession(
     private var player: AmsPlayer? = null
     private var session: MediaSession? = null
 
+    /** 最近一次貼出的內容：標題、文字、是否播放中。 */
+    private var posted: Triple<String, String, Boolean>? = null
+
     /** Must be called on the main thread. */
     fun update(state: AmsState?) {
         // Nothing to control: AMS is gone, or no track is loaded on the iPhone.
@@ -134,10 +137,16 @@ class AmsMediaSession(
             Log.i(TAG, "Extra actions offered: ${offered.map { it.action }}")
         }
 
+        // 進度與音量由 session 直接告訴系統，通知上看不到。iPhone 一秒可能送來幾十次，
+        // 每次都重貼會用光系統給整個 App 的更新次數（每秒約 5 次），連該更新的也會被丟掉
+        val content = Triple(displayTitle(state), state.artist.ifBlank { state.playerName }, state.isPlaying)
+        if (content == posted && isListed) return
+        posted = content
+
         val notification = Notification.Builder(context, AncsApplication.CHANNEL_MEDIA)
             .setSmallIcon(R.drawable.ic_music)
-            .setContentTitle(displayTitle(state))
-            .setContentText(state.artist.ifBlank { state.playerName })
+            .setContentTitle(content.first)
+            .setContentText(content.second)
             .setStyle(Notification.MediaStyle().setMediaSession(session.platformToken))
             .setCategory(Notification.CATEGORY_TRANSPORT)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -150,6 +159,7 @@ class AmsMediaSession(
     fun release() {
         val current = session ?: return
         session = null
+        posted = null // 下一則要帶新的 session，內容相同也要貼
         current.release()
         player?.release()
         player = null
@@ -157,6 +167,9 @@ class AmsMediaSession(
         notificationManager.cancel(NOTIFICATION_ID)
         Log.i(TAG, "Media session released")
     }
+
+    /** 使用者滑掉或系統移除時，App 不會收到通知。不在清單上就要再貼，否則內容沒變時不會回來。 */
+    private val isListed get() = notificationManager.activeNotifications.any { it.id == NOTIFICATION_ID }
 
     private fun displayTitle(state: AmsState): String =
         state.title.ifBlank { state.playerName.ifBlank { "iPhone" } }
