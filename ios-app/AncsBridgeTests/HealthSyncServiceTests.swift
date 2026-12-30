@@ -552,8 +552,66 @@ final class HealthSyncServiceTests: XCTestCase {
         change(manager, to: .poweredOn)
         change(manager, to: .resetting)
         change(manager, to: .poweredOn)
-        // companion 沒有重新加入是既有行為
-        XCTAssertEqual(system.actions, ["remove all", "add companion", "add health", "advertise", "add health", "advertise"])
+        XCTAssertEqual(system.actions, ["remove all", "add companion", "add health", "advertise",
+                                        "remove all", "add companion", "add health", "advertise"])
+    }
+
+    /// 低於 `.poweredOff` 的狀態都會清空系統裡的服務（CBPeripheralManager.h）
+    private let clearingStates: [CBManagerState] = [.unknown, .resetting, .unsupported, .unauthorized]
+
+    func testEveryClearingStateAddsBothServicesOnceInOrder() {
+        let manager = manager(enabled: true)
+        let added = ["remove all", "add companion", "add health", "advertise"]
+        change(manager, to: .poweredOn)
+        for state in clearingStates {
+            change(manager, to: state)
+            change(manager, to: .poweredOn)
+        }
+        XCTAssertEqual(system.actions, Array(repeating: added, count: 5).flatMap { $0 })
+        // 連續幾次，中間也關閉過，結果相同
+        (clearingStates + [.poweredOff, .resetting, .poweredOff]).forEach { change(manager, to: $0) }
+        change(manager, to: .poweredOn)
+        XCTAssertEqual(system.actions, Array(repeating: added, count: 6).flatMap { $0 })
+    }
+
+    func testBluetoothResetAddsOnlyTheCompanionServiceWhileTheSwitchIsOff() {
+        let manager = manager(enabled: false)
+        change(manager, to: .poweredOn)
+        change(manager, to: .resetting)
+        change(manager, to: .poweredOn)
+        XCTAssertEqual(system.actions, ["remove all", "add companion", "advertise", "remove all", "add companion", "advertise"])
+    }
+
+    func testTurningBluetoothOffAndOnKeepsBothServices() {
+        let manager = manager(enabled: true)
+        change(manager, to: .poweredOn)
+        change(manager, to: .poweredOff)
+        change(manager, to: .poweredOn)
+        XCTAssertEqual(system.actions, ["remove all", "add companion", "add health", "advertise", "advertise"])
+    }
+
+    func testRestoredServicesClearedBeforeBluetoothTurnsOnAreAddedAgain() {
+        let manager = manager(enabled: true)
+        manager.peripheralManager(system, willRestoreState: [
+            CBPeripheralManagerRestoredStateServicesKey: [HealthSyncService().service, CompanionService().service]])
+        change(manager, to: .resetting)
+        change(manager, to: .poweredOn)
+        XCTAssertEqual(system.actions, ["remove all", "add companion", "add health", "advertise"])
+    }
+
+    func testCallStateIsNotSentUntilTheCompanionServiceIsBack() throws {
+        let manager = manager(enabled: true)
+        let callStateChanged = try XCTUnwrap(manager.callStateObserver.onCallStateChanged)
+        change(manager, to: .poweredOn)
+        callStateChanged(BLEConstants.callStateRinging)
+        XCTAssertEqual(system.updates.count, 1)
+        change(manager, to: .resetting)
+        callStateChanged(BLEConstants.callStateActive)
+        XCTAssertEqual(system.updates.count, 1, "特徵值已經不在系統裡")
+        change(manager, to: .poweredOn)
+        callStateChanged(BLEConstants.callStateEnded)
+        XCTAssertEqual(system.updates.map(\.characteristic.uuid), Array(repeating: BLEConstants.callStateCharacteristicUUID, count: 2))
+        XCTAssertFalse(system.updates.first?.characteristic === system.updates.last?.characteristic, "要送到重新加入的那一個")
     }
 
     private func restore(_ manager: PeripheralManager, _ services: [CBMutableService]) {
