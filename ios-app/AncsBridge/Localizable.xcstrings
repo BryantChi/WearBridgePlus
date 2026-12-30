@@ -121,12 +121,42 @@
         }
       }
     },
+    "Allowed": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已允許"
+          }
+        }
+      }
+    },
     "Apple ANCS over BLE GATT": {
       "localizations": {
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
             "value": "Apple ANCS（藍牙低功耗）"
+          }
+        }
+      }
+    },
+    "Apple Health": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple 健康"
+          }
+        }
+      }
+    },
+    "Authorization not finished": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "還沒完成授權"
           }
         }
       }
@@ -231,6 +261,16 @@
         }
       }
     },
+    "Choose whether to write the heart rate measured by your watch": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇是否寫入手錶量測的心率"
+          }
+        }
+      }
+    },
     "Connect Your Watch": {
       "localizations": {
         "zh-Hant": {
@@ -331,6 +371,16 @@
         }
       }
     },
+    "Finish Authorization": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成授權"
+          }
+        }
+      }
+    },
     "Follow these steps to pair your Wear OS watch with this iPhone.": {
       "localizations": {
         "zh-Hant": {
@@ -371,6 +421,16 @@
         }
       }
     },
+    "Heart Rate": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "心率"
+          }
+        }
+      }
+    },
     "How WearBridge Works": {
       "localizations": {
         "zh-Hant": {
@@ -387,6 +447,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "運作方式"
+          }
+        }
+      }
+    },
+    "If you sync Health with iCloud, Apple also syncs this data to your other devices.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果你開啟了 iCloud 的健康同步，Apple 會把這些資料同步到你的其他裝置。"
           }
         }
       }
@@ -417,6 +487,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "用 ADB 將 APK 安裝到手錶，詳細步驟請看安裝指南。"
+          }
+        }
+      }
+    },
+    "Last Sync": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次同步"
           }
         }
       }
@@ -511,6 +591,46 @@
         }
       }
     },
+    "Not allowed to write": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未允許寫入"
+          }
+        }
+      }
+    },
+    "Not completed. Please try again.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有完成，請再試一次"
+          }
+        }
+      }
+    },
+    "Not supported on this device": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這台裝置不支援"
+          }
+        }
+      }
+    },
+    "Not synced yet": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未同步"
+          }
+        }
+      }
+    },
     "Not verified": {
       "localizations": {
         "zh-Hant": {
@@ -537,6 +657,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "只需配對一次"
+          }
+        }
+      }
+    },
+    "Only the heart rate measured by your watch is written.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只會寫入手錶量測的心率。"
           }
         }
       }
@@ -851,6 +981,16 @@
         }
       }
     },
+    "To allow it, go to Settings → Privacy & Security → Health → WearBridge.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請到「設定 → 隱私權與安全性 → 健康 → WearBridge」開啟。"
+          }
+        }
+      }
+    },
     "To auto-send replies, create an iOS Shortcut named **\"WearBridge Reply\"** with these steps:": {
       "localizations": {
         "zh-Hant": {
@@ -877,6 +1017,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "開啟藍牙才能轉送通知"
+          }
+        }
+      }
+    },
+    "Turning this off doesn't delete data already written to Apple Health.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉後，已經寫入 Apple 健康的資料不會刪除。"
           }
         }
       }
@@ -1007,6 +1157,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在手錶上接聽來電或清除通知時，指令會透過藍牙傳回 iPhone，由 iPhone 執行。"
+          }
+        }
+      }
+    },
+    "Write to Apple Health": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "寫入 Apple 健康"
           }
         }
       }

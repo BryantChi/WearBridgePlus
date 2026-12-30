@@ -26,6 +26,8 @@
 	<string>WearBridge needs Bluetooth to connect to your watch and forward notifications.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>WearBridge needs Bluetooth to be discoverable by your watch.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>WearBridge writes the heart rate measured by your watch to Apple Health so you can see it in the Health app.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>bluetooth-peripheral</string>

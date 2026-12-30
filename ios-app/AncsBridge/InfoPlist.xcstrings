@@ -34,6 +34,23 @@
           }
         }
       }
+    },
+    "NSHealthUpdateUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WearBridge writes the heart rate measured by your watch to Apple Health so you can see it in the Health app."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WearBridge 會把手錶量測的心率寫入 Apple 健康，讓你在健康 App 中查看。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

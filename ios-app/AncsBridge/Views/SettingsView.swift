@@ -25,6 +25,22 @@ struct SettingsView: View {
                         }
                     }
 
+                    NavigationLink {
+                        HealthSettingsView(settings: viewModel.peripheralManager.settingsStore)
+                    } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Apple Health")
+                                Text("Choose whether to write the heart rate measured by your watch")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "heart")
+                                .foregroundColor(.red)
+                        }
+                    }
+
                     Toggle(isOn: $liveCallStatusEnabled) {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {

@@ -2,12 +2,15 @@ import Foundation
 
 /// UserDefaults-backed settings storage.
 class SettingsStore: ObservableObject {
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
 
     private enum Keys {
         static let autoAdvertise = "autoAdvertise"
         static let pairedDevices = "pairedDevices"
         static let liveCallStatus = "liveCallStatus"
+        static let writeToHealth = "writeToHealth"
+        static let lastHealthSync = "lastHealthSync"
+        static let approvedWatches = "approvedWatches"
     }
 
     @Published var autoAdvertise: Bool {
@@ -21,9 +24,28 @@ class SettingsStore: ObservableObject {
         didSet { defaults.set(liveCallStatus, forKey: Keys.liveCallStatus) }
     }
 
-    init() {
+    /// 使用者選擇的開關，預設關閉。打開不代表 Apple 健康已經允許寫入，那要看 `HealthAuthorization`
+    @Published var writeToHealth: Bool {
+        didSet { defaults.set(writeToHealth, forKey: Keys.writeToHealth) }
+    }
+
+    /// 上次成功寫入 Apple 健康的時間，nil 代表還沒有同步過
+    @Published var lastHealthSync: Date? {
+        didSet { defaults.set(lastHealthSync, forKey: Keys.lastHealthSync) }
+    }
+
+    /// 使用者同意接收健康資料的手錶。識別碼由手錶自己產生，不是密碼，只能擋掉誤送的資料
+    @Published var approvedWatches: Set<UUID> {
+        didSet { defaults.set(approvedWatches.map(\.uuidString), forKey: Keys.approvedWatches) }
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         self.autoAdvertise = defaults.bool(forKey: Keys.autoAdvertise)
         self.liveCallStatus = defaults.bool(forKey: Keys.liveCallStatus)
+        self.writeToHealth = defaults.bool(forKey: Keys.writeToHealth)
+        self.lastHealthSync = defaults.object(forKey: Keys.lastHealthSync) as? Date
+        self.approvedWatches = Set((defaults.stringArray(forKey: Keys.approvedWatches) ?? []).compactMap(UUID.init(uuidString:)))
         // Default to false — discoverability only via Add New Watch flow
         if !defaults.contains(key: Keys.autoAdvertise) {
             self.autoAdvertise = false
