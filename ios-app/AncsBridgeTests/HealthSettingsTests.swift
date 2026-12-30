@@ -1,0 +1,213 @@
+import HealthKit
+import XCTest
+@testable import AncsBridge
+
+@MainActor
+final class HealthSettingsTests: XCTestCase {
+
+    private final class FakeStore: HealthAuthorizing {
+        var isAvailable = true
+        var status = HKAuthorizationStatus.notDetermined
+        /// 使用者在授權畫面做了什麼：改變 `status`，或丟出錯誤
+        var answer: (FakeStore) throws -> Void = { _ in }
+        private(set) var requests: [(share: Set<HKSampleType>, read: Set<HKObjectType>)] = []
+
+        func authorizationStatus(for type: HKObjectType) -> HKAuthorizationStatus {
+            XCTAssertEqual(type, HKQuantityType(.heartRate))
+            return status
+        }
+
+        func requestAuthorization(toShare typesToShare: Set<HKSampleType>, read typesToRead: Set<HKObjectType>) async throws {
+            requests.append((typesToShare, typesToRead))
+            await Task.yield()
+            try answer(self)
+        }
+    }
+
+    private struct TimedOut: Error {}
+
+    private var suite: String!
+    private var defaults: UserDefaults!
+    private let store = FakeStore()
+    private let notifications = NotificationCenter()
+
+    override func setUp() async throws {
+        suite = "HealthSettingsTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
+    }
+
+    override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }
+
+    private func page(enabled: Bool = false) -> (settings: SettingsStore, authorization: HealthAuthorization) {
+        let settings = SettingsStore(defaults: defaults)
+        settings.writeToHealth = enabled
+        return (settings, HealthAuthorization(settings: settings, store: store, notifications: notifications))
+    }
+
+    private func returnToForeground() {
+        notifications.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    // MARK: - 儲存
+
+    func testEverythingIsOffAndEmptyByDefault() {
+        let settings = SettingsStore(defaults: defaults)
+        XCTAssertFalse(settings.writeToHealth)
+        XCTAssertNil(settings.lastHealthSync)
+        XCTAssertEqual(settings.approvedWatches, [])
+    }
+
+    func testSettingsSurviveARestart() {
+        let watch = UUID(), other = UUID()
+        let time = Date(timeIntervalSince1970: 1_800_000_000)
+        let settings = SettingsStore(defaults: defaults)
+        settings.writeToHealth = true
+        settings.lastHealthSync = time
+        settings.approvedWatches = [watch, other]
+
+        let reopened = SettingsStore(defaults: defaults)
+        XCTAssertTrue(reopened.writeToHealth)
+        XCTAssertEqual(reopened.lastHealthSync, time)
+        XCTAssertEqual(reopened.approvedWatches, [watch, other])
+
+        reopened.writeToHealth = false
+        reopened.approvedWatches.remove(watch)
+        let again = SettingsStore(defaults: defaults)
+        XCTAssertFalse(again.writeToHealth)
+        XCTAssertEqual(again.approvedWatches, [other])
+    }
+
+    // MARK: - 何時要求授權
+
+    func testNothingIsRequestedWhileTheSwitchIsOff() async {
+        let (settings, authorization) = page()
+        authorization.refresh()
+        returnToForeground()
+        authorization.request()
+        authorization.setEnabled(false)
+        await authorization.pendingRequest?.value
+        XCTAssertTrue(store.requests.isEmpty)
+        XCTAssertFalse(settings.writeToHealth)
+        XCTAssertEqual(authorization.status, .notAsked)
+    }
+
+    /// 重新安裝後可能是「開關已開啟、尚未詢問」，也要等使用者按下按鈕
+    func testOpeningThePageNeverRequestsEvenIfTheSwitchIsOn() async {
+        let (_, authorization) = page(enabled: true)
+        authorization.refresh()
+        returnToForeground()
+        await authorization.pendingRequest?.value
+        XCTAssertTrue(store.requests.isEmpty)
+        XCTAssertEqual(authorization.status, .notAsked)
+        XCTAssertFalse(authorization.requestFailed)
+    }
+
+    func testTurningOnRequestsOnlyWritingTheHeartRateOnce() async {
+        store.answer = { $0.status = .sharingAuthorized }
+        let (settings, authorization) = page()
+        authorization.setEnabled(true)
+        XCTAssertTrue(settings.writeToHealth)
+        // 授權畫面還開著時再按一次
+        authorization.request()
+        await authorization.pendingRequest?.value
+        XCTAssertEqual(store.requests.count, 1)
+        XCTAssertEqual(store.requests.first?.share, [HKQuantityType(.heartRate)])
+        XCTAssertEqual(store.requests.first?.read, [])
+        XCTAssertEqual(authorization.status, .allowed)
+        XCTAssertNil(authorization.pendingRequest)
+    }
+
+    func testUnavailableDeviceCannotTurnOn() async {
+        store.isAvailable = false
+        let (settings, authorization) = page()
+        XCTAssertEqual(authorization.status, .unavailable)
+        authorization.setEnabled(true)
+        await authorization.pendingRequest?.value
+        XCTAssertFalse(settings.writeToHealth)
+        XCTAssertTrue(store.requests.isEmpty)
+    }
+
+    // MARK: - 授權狀態
+
+    /// 使用者拒絕時，`requestAuthorization` 一樣回報成功
+    func testDenialIsShownEvenThoughTheRequestSucceeds() async {
+        store.answer = { $0.status = .sharingDenied }
+        let (settings, authorization) = page()
+        authorization.setEnabled(true)
+        await authorization.pendingRequest?.value
+        XCTAssertEqual(authorization.status, .denied)
+        XCTAssertFalse(authorization.requestFailed)
+        // 開關留在使用者選的位置
+        XCTAssertTrue(settings.writeToHealth)
+    }
+
+    /// 已被拒絕時系統不會再跳出畫面，卻會回報成功
+    func testDeniedIsNeverRequestedAgain() async {
+        store.status = .sharingDenied
+        let (_, authorization) = page()
+        authorization.setEnabled(true)
+        authorization.request()
+        await authorization.pendingRequest?.value
+        XCTAssertTrue(store.requests.isEmpty)
+        XCTAssertEqual(authorization.status, .denied)
+    }
+
+    /// 例如授權畫面逾時：不是被拒絕，可以再試一次
+    func testFailedRequestCanBeTriedAgain() async {
+        store.answer = { _ in throw TimedOut() }
+        let (_, authorization) = page()
+        authorization.setEnabled(true)
+        await authorization.pendingRequest?.value
+        XCTAssertEqual(authorization.status, .notAsked)
+        XCTAssertTrue(authorization.requestFailed)
+
+        store.answer = { $0.status = .sharingAuthorized }
+        authorization.request()
+        XCTAssertFalse(authorization.requestFailed)
+        await authorization.pendingRequest?.value
+        XCTAssertEqual(store.requests.count, 2)
+        XCTAssertEqual(authorization.status, .allowed)
+        XCTAssertFalse(authorization.requestFailed)
+    }
+
+    func testStatusWinsOverAFailedRequest() async {
+        store.answer = { $0.status = .sharingAuthorized; throw TimedOut() }
+        let (_, authorization) = page()
+        authorization.setEnabled(true)
+        await authorization.pendingRequest?.value
+        XCTAssertEqual(authorization.status, .allowed)
+        XCTAssertFalse(authorization.requestFailed)
+    }
+
+    func testReturningToTheForegroundReadsTheStatusAgain() {
+        store.status = .sharingAuthorized
+        let (_, authorization) = page(enabled: true)
+        XCTAssertEqual(authorization.status, .allowed)
+        // 使用者到「設定」關掉
+        store.status = .sharingDenied
+        returnToForeground()
+        XCTAssertEqual(authorization.status, .denied)
+        // 重新安裝後，授權可能一分多鐘才重設
+        store.status = .notDetermined
+        returnToForeground()
+        XCTAssertEqual(authorization.status, .notAsked)
+        XCTAssertTrue(store.requests.isEmpty)
+    }
+
+    // MARK: - 文字
+
+    /// 漏掉翻譯時不會有編譯錯誤，中文畫面會直接出現英文
+    func testEveryTextOnTheSettingsPagesHasATranslation() throws {
+        let path = try XCTUnwrap(Bundle.main.path(forResource: "zh-Hant", ofType: "lproj"))
+        let chinese = try XCTUnwrap(Bundle(path: path))
+        let views = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "AncsBridge/Views")
+        for file in ["HealthSettingsView.swift", "SettingsView.swift"] {
+            let source = try String(contentsOf: views.appending(path: file), encoding: .utf8)
+            let texts = source.matches(of: /(?:Text|Label|LabeledContent|Button|Toggle|navigationTitle)\("([^"]+)"/).map { String($0.output.1) }
+            XCTAssertGreaterThan(texts.count, 5, file)
+            for text in texts {
+                XCTAssertNotEqual(chinese.localizedString(forKey: text, value: "missing", table: nil), "missing", text)
+            }
+        }
+    }
+}
