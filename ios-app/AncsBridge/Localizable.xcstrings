@@ -401,16 +401,6 @@
         }
       }
     },
-    "Everything stays between your iPhone and watch over a direct Bluetooth connection. No data is sent to any server, cloud, or third party. The companion app is optional — ANCS works at the iOS system level once devices are bonded.": {
-      "localizations": {
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "所有資料只透過藍牙在 iPhone 和手錶之間傳送，不會傳到任何伺服器、雲端或第三方。這個 App 可以不裝：裝置配對後，通知由 iOS 系統直接傳送。"
-          }
-        }
-      }
-    },
     "Finish Authorization": {
       "localizations": {
         "zh-Hant": {
@@ -727,6 +717,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "通知直接傳送，不經過伺服器或雲端"
+          }
+        }
+      }
+    },
+    "Notifications go straight from your iPhone to your watch over a direct Bluetooth connection. They are not sent to any server, cloud, or third party. The companion app is optional — ANCS works at the iOS system level once devices are bonded.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知只透過藍牙在 iPhone 和手錶之間傳送，不會傳到任何伺服器、雲端或第三方。這個 App 可以不裝：裝置配對後，通知由 iOS 系統直接傳送。"
           }
         }
       }

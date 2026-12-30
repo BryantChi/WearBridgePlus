@@ -221,16 +221,18 @@ final class HealthSettingsTests: XCTestCase {
             "StatusView.swift": [
                 "Never miss a call, message, or alert while your phone is across the room. WearBridge mirrors your iPhone notifications to your Wear OS watch in real time — directly over Bluetooth, and their content never leaves your devices.",
                 "Notifications go direct — no servers, no cloud",
-                "No cloud, no server, no account. Direct Bluetooth Low Energy only. Notification content never leaves your devices."]] {
+                "No cloud, no server, no account. Direct Bluetooth Low Energy only. Notification content never leaves your devices."],
+            "HowItWorksView.swift": ["Notifications go straight from your iPhone to your watch over a direct Bluetooth connection. They are not sent to any server, cloud, or third party. The companion app is optional — ANCS works at the iOS system level once devices are bonded."]] {
             let source = try String(contentsOf: views.appending(path: file), encoding: .utf8)
-            for claim in ["All data stays local", "nothing leaving your devices", "End-to-end local", "Your data never leaves"] {
+            for claim in ["All data stays local", "nothing leaving your devices", "End-to-end local", "Your data never leaves",
+                          "Everything stays between", "No data is sent"] {
                 XCTAssertFalse(source.contains(claim), "\(file)：\(claim)")
             }
             for text in texts {
                 XCTAssertTrue(source.contains(text), text)
                 let translated = chinese.localizedString(forKey: text, value: "missing", table: nil)
                 XCTAssertNotEqual(translated, "missing", text)
-                XCTAssertFalse(translated.contains("資料不會離開") || translated.contains("本機"), translated)
+                for claim in ["資料不會離開", "本機", "所有資料"] { XCTAssertFalse(translated.contains(claim), translated) }
             }
         }
     }

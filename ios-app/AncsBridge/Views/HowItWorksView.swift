@@ -60,7 +60,7 @@ struct HowItWorksView: View {
                         .font(.headline)
                         .foregroundColor(.green)
 
-                    Text("Everything stays between your iPhone and watch over a direct Bluetooth connection. No data is sent to any server, cloud, or third party. The companion app is optional — ANCS works at the iOS system level once devices are bonded.")
+                    Text("Notifications go straight from your iPhone to your watch over a direct Bluetooth connection. They are not sent to any server, cloud, or third party. The companion app is optional — ANCS works at the iOS system level once devices are bonded.")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                 }
