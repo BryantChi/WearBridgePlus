@@ -235,6 +235,11 @@
     <string name="sensors_other">廠商提供的其他感測器</string>
     <string name="sensors_other_note">只列出名稱，App 不會讀取。有些要授權後才會出現。</string>
     <string name="health_waiting">正在等第一筆資料，可能需要幾分鐘。</string>
+    <string name="health_not_synced">已經 %1$d 天沒有同步成功，還有 %2$,d 筆沒有傳。iPhone App 可能已到期，請重新安裝後開啟。</string>
+    <string name="health_unreadable">目前讀不到健康紀錄，也無法記錄新的資料。請確認手錶還有儲存空間。</string>
+    <string name="health_not_writable">目前無法儲存新的健康資料。請確認手錶還有儲存空間。</string>
+    <string name="health_damaged">有健康紀錄損毀，舊紀錄暫時看不到。檔案還保留在手錶上。</string>
+    <string name="health_damaged_full">損毀的紀錄已保留 3 份，不能再多。之後再損毀的檔案會直接刪除。</string>
     <string name="health_unavailable">這支手錶沒有提供健康資料，或服務沒有回應。請稍後再試。</string>
     <string name="health_permission">需要先授權。請到這個 App 的設定頁允許。</string>
     <string name="health_updated">更新於 %1$s</string>

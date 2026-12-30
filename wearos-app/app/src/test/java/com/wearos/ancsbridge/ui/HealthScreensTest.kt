@@ -7,20 +7,26 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.health.services.client.data.DataType
 import androidx.lifecycle.Lifecycle
 import androidx.wear.compose.material3.AppScaffold
+import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.health.DailyMetric
 import com.wearos.ancsbridge.health.DailyTotal
+import com.wearos.ancsbridge.health.DatabaseCondition
 import com.wearos.ancsbridge.health.HealthCapabilities
 import com.wearos.ancsbridge.health.HealthUnavailableException
 import com.wearos.ancsbridge.health.HeartRateReading
@@ -29,9 +35,11 @@ import com.wearos.ancsbridge.health.LiveWorkout
 import com.wearos.ancsbridge.health.Recording
 import com.wearos.ancsbridge.health.SleepNight
 import com.wearos.ancsbridge.health.SleepSegment
+import com.wearos.ancsbridge.health.SyncState
 import com.wearos.ancsbridge.health.Workout
 import com.wearos.ancsbridge.health.WorkoutPhase
 import com.wearos.ancsbridge.health.WorkoutType
+import com.wearos.ancsbridge.health.sync.SyncSettings
 import com.wearos.ancsbridge.ui.theme.AncsBridgeTheme
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
@@ -124,6 +132,103 @@ class HealthScreensTest {
         show { HealthScreen(setOf(Recording.ACTIVITY), emptyList(), emptyList(), null, onOpen = {}) }
         scrollTo("正在等第一筆資料，可能需要幾分鐘。")
         gone("0")
+    }
+
+    private val notSynced = "已經 7 天沒有同步成功，還有 1,240 筆沒有傳。iPhone App 可能已到期，請重新安裝後開啟。"
+    private val unreadable = "目前讀不到健康紀錄，也無法記錄新的資料。請確認手錶還有儲存空間。"
+    private val notWritable = "目前無法儲存新的健康資料。請確認手錶還有儲存空間。"
+    private val damaged = "有健康紀錄損毀，舊紀錄暫時看不到。檔案還保留在手錶上。"
+    private val damagedFull = "損毀的紀錄已保留 3 份，不能再多。之後再損毀的檔案會直接刪除。"
+    private val waiting = "正在等第一筆資料，可能需要幾分鐘。"
+    private val steps = listOf(DailyTotal(LocalDate.of(2026, 12, 28), DailyMetric.STEPS, 8432.0, 0))
+
+    private var notices by mutableStateOf(HealthNotices())
+
+    private fun showNotices(first: HealthNotices, totals: List<DailyTotal> = steps) {
+        notices = first
+        show { HealthScreen(setOf(Recording.ACTIVITY), totals, emptyList(), null, notices, onOpen = {}) }
+    }
+
+    /** 整頁都沒有出現。[gone] 只看目前的畫面，捲到別處時也會通過。 */
+    private fun nowhere(text: String) = assertFalse(text, text in compose.pageTexts())
+
+    private fun assertOrder(vararg expected: String) =
+        assertEquals(expected.toList(), compose.pageTexts().filter { it in expected })
+
+    /** 使用者不會每天打開同步頁，iPhone App 到期之後，要在這裡才會發現。 */
+    @Test
+    fun `after 7 days without a sync it says so above the numbers`() {
+        showNotices(HealthNotices(pending = 1_240, daysWithoutSync = 7))
+        assertOrder("健康與運動", notSynced, "步數")
+        listOf(
+            HealthNotices(pending = 1_240, daysWithoutSync = 6),
+            HealthNotices(pending = 0, daysWithoutSync = 30),
+            HealthNotices(pending = null, daysWithoutSync = 30),
+            HealthNotices(pending = 1_240, daysWithoutSync = null)
+        ).forEach {
+            notices = it
+            assertEquals("$it", emptyList<String>(), compose.pageTexts().filter { text -> "沒有同步成功" in text })
+        }
+    }
+
+    /** 資料存不進去時，「正在等第一筆資料」會讓使用者一直等下去。 */
+    @Test
+    fun `a database that does not work is not described as waiting`() {
+        showNotices(HealthNotices(condition = DatabaseCondition.UNREADABLE), totals = emptyList())
+        scrollTo(unreadable)
+        nowhere(waiting)
+        notices = HealthNotices(condition = DatabaseCondition.NOT_WRITABLE)
+        scrollTo(notWritable)
+        nowhere(waiting)
+        nowhere(unreadable)
+        notices = HealthNotices()
+        scrollTo(waiting)
+        nowhere(notWritable)
+    }
+
+    @Test
+    fun `damaged records are mentioned at the bottom, and at the top once no more can be kept`() {
+        showNotices(HealthNotices(damagedFiles = 1))
+        assertEquals(damaged, compose.pageTexts().last())
+        nowhere(damagedFull)
+        notices = HealthNotices(damagedFiles = 2)
+        scrollTo(damaged)
+        notices = HealthNotices(damagedFiles = 3, pending = 1_240, daysWithoutSync = 7)
+        assertOrder("健康與運動", damagedFull, notSynced, "步數")
+        nowhere(damaged)
+        notices = HealthNotices()
+        nowhere(damagedFull)
+        nowhere(damaged)
+    }
+
+    /** 真的從設定與資料庫讀出來。心率是假的。 */
+    @Test
+    @Config(application = AncsApplication::class)
+    fun `the page finds out by itself that nothing was sent for 8 days`() {
+        val app = compose.activity.application as AncsApplication
+        val now = System.currentTimeMillis()
+        SyncSettings(app).enable(now - 8 * 24 * hour - 60_000)
+        app.healthDatabase.addBackgroundHeartRates(listOf(HeartRateSample(now, 70.0)), "Asia/Taipei")
+        show { HealthRoute(onOpen = {}) }
+        waitFor("已經 8 天沒有同步成功，還有 1 筆沒有傳。iPhone App 可能已到期，請重新安裝後開啟。")
+
+        app.healthDatabase.markHeartRates(listOf(now), SyncState.CONFIRMED)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("沒有同步成功", substring = true).fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** 讀取時才發現損毀，檔案移開之後要自己再讀一次，不能停在「讀不到」。 */
+    @Test
+    @Config(application = AncsApplication::class)
+    fun `the page recovers from a damaged file and says so`() {
+        val app = compose.activity.application as AncsApplication
+        app.getDatabasePath(app.healthDatabase.databaseName).apply { parentFile!!.mkdirs() }.writeText("not a database ".repeat(100))
+        show { HealthRoute(onOpen = {}) }
+        waitFor(damaged)
+        nowhere(unreadable)
+    }
+
+    private fun waitFor(text: String) {
+        compose.waitUntil(10_000) { runCatching { scrollTo(text) }.isSuccess }
     }
 
     @Test

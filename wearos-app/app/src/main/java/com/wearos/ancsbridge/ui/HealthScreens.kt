@@ -45,12 +45,14 @@ import androidx.wear.compose.navigation.composable
 import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.health.DailyMetric
 import com.wearos.ancsbridge.health.DailyTotal
+import com.wearos.ancsbridge.health.DatabaseCondition
 import com.wearos.ancsbridge.health.HealthCapabilities
 import com.wearos.ancsbridge.health.HealthDatabase
 import com.wearos.ancsbridge.health.HealthUnavailableException
 import com.wearos.ancsbridge.health.HeartRateReading
 import com.wearos.ancsbridge.health.HeartRateSample
 import com.wearos.ancsbridge.health.LiveWorkout
+import com.wearos.ancsbridge.health.MAX_DAMAGED
 import com.wearos.ancsbridge.health.Recording
 import com.wearos.ancsbridge.health.SleepNight
 import com.wearos.ancsbridge.health.StartResult
@@ -59,6 +61,7 @@ import com.wearos.ancsbridge.health.WorkoutPhase
 import com.wearos.ancsbridge.health.WorkoutService
 import com.wearos.ancsbridge.health.WorkoutType
 import com.wearos.ancsbridge.health.sleepNights
+import com.wearos.ancsbridge.health.sync.SyncSettings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -162,12 +165,13 @@ internal fun NavGraphBuilder.healthScreens(nav: NavHostController) {
     }
 }
 
-/** 資料庫有變動時重新讀取。第一次讀完之前是 null。 */
+/** 資料庫有變動，或發現讀不到、恢復正常時重新讀取。第一次讀完之前是 null。 */
 @Composable
 private fun <T> fromHealthDatabase(read: HealthDatabase.() -> T): T? {
     val app = app()
     val version by app.healthDatabase.changes.collectAsState()
-    val value by produceState<T?>(null, version) {
+    val condition by app.healthDatabase.condition.collectAsState()
+    val value by produceState<T?>(null, version, condition) {
         value = withContext(app.healthDispatcher) { app.healthDatabase.read() }
     }
     return value
@@ -195,7 +199,7 @@ private fun ScalingLazyListScope.permissionNotice(context: Context) {
 }
 
 @Composable
-private fun HealthRoute(onOpen: (String) -> Unit) {
+internal fun HealthRoute(onOpen: (String) -> Unit) {
     val app = app()
     val enabled by app.backgroundRecording.enabled.collectAsState()
     val zone = ZoneId.systemDefault()
@@ -204,6 +208,14 @@ private fun HealthRoute(onOpen: (String) -> Unit) {
     val totals = fromHealthDatabase { daily(today) }.orEmpty()
     val beats = fromHealthDatabase { backgroundHeartRates(midnight, Long.MAX_VALUE) }.orEmpty()
     val lastNight = fromHealthDatabase { sleepNights(from = today, zone) }?.maxByOrNull { it.asleepMillis }
+    val notices = fromHealthDatabase {
+        HealthNotices(
+            pending = pendingHeartRateCount(),
+            daysWithoutSync = SyncSettings(app).daysWithoutSuccess(System.currentTimeMillis()),
+            condition = condition.value,
+            damagedFiles = damagedFiles()
+        )
+    } ?: HealthNotices()
     LaunchedEffect(enabled) {
         if (enabled.isEmpty()) return@LaunchedEffect
         try {
@@ -212,8 +224,22 @@ private fun HealthRoute(onOpen: (String) -> Unit) {
             // 沒有新資料時，畫面仍會顯示已經存下的數值與更新時間
         }
     }
-    HealthScreen(enabled, totals, beats, lastNight, onOpen)
+    HealthScreen(enabled, totals, beats, lastNight, notices, onOpen)
 }
+
+/**
+ * 健康頁上需要使用者注意的事。
+ *
+ * @param pending 還沒傳到 iPhone 的筆數，null 代表讀不到
+ * @param daysWithoutSync 連續幾天沒有同步成功，null 代表沒有開啟同步或算不出來
+ * @param damagedFiles 保留了幾份損毀的紀錄
+ */
+data class HealthNotices(
+    val pending: Int? = 0,
+    val daysWithoutSync: Int? = null,
+    val condition: DatabaseCondition = DatabaseCondition.OK,
+    val damagedFiles: Int = 0
+)
 
 /** @param lastNight 今天醒來的睡眠中最長的一次 */
 @Composable
@@ -222,14 +248,18 @@ fun HealthScreen(
     totals: List<DailyTotal>,
     heartRates: List<HeartRateSample>,
     lastNight: SleepNight?,
+    notices: HealthNotices = HealthNotices(),
     onOpen: (String) -> Unit
 ) {
     val timeFormat = DateFormat.getTimeFormat(LocalContext.current)
     WearList(stringResource(R.string.health_title)) {
+        attention(notices)
         val measuresToday = Recording.ACTIVITY in enabled || Recording.HEART_RATE in enabled
         when {
             enabled.isEmpty() -> message(R.string.health_nothing_enabled)
-            measuresToday && totals.isEmpty() && heartRates.isEmpty() -> message(R.string.health_waiting)
+            // 資料庫有問題時，再等也不會有資料
+            measuresToday && totals.isEmpty() && heartRates.isEmpty() && notices.condition == DatabaseCondition.OK ->
+                message(R.string.health_waiting)
         }
         items(totals) { ValueRow(stringResource(it.metric.label), it.text()) }
         if (heartRates.isNotEmpty()) {
@@ -258,8 +288,25 @@ fun HealthScreen(
                 label = { Text(stringResource(label)) }
             )
         }
+        if (notices.damagedFiles in 1 until MAX_DAMAGED) message(R.string.health_damaged)
     }
 }
+
+/** 之後會遺失資料的事放在最上面。 */
+private fun ScalingLazyListScope.attention(notices: HealthNotices) {
+    if (notices.damagedFiles >= MAX_DAMAGED) message(R.string.health_damaged_full)
+    when (notices.condition) {
+        DatabaseCondition.OK -> Unit
+        DatabaseCondition.UNREADABLE -> message(R.string.health_unreadable)
+        DatabaseCondition.NOT_WRITABLE -> message(R.string.health_not_writable)
+    }
+    val days = notices.daysWithoutSync ?: return
+    val pending = notices.pending ?: return
+    if (days >= DAYS_BEFORE_NOTICE && pending > 0) message { stringResource(R.string.health_not_synced, days, pending) }
+}
+
+/** iPhone App 每 7 天要重新安裝，滿 7 天沒有成功就很可能是到期了。 */
+private const val DAYS_BEFORE_NOTICE = 7
 
 @Composable
 private fun RecordingRoute() {

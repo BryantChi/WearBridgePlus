@@ -236,6 +236,11 @@
     <string name="sensors_other">Other sensors from the manufacturer</string>
     <string name="sensors_other_note">Names only. The app does not read them. Some may stay hidden until a permission is granted.</string>
     <string name="health_waiting">Waiting for the first reading. This can take a few minutes.</string>
+    <string name="health_not_synced">No successful sync for %1$d days. Not sent yet: %2$,d. The iPhone app may have expired: reinstall and open it.</string>
+    <string name="health_unreadable">Health records cannot be read or saved right now. Check that the watch has free storage.</string>
+    <string name="health_not_writable">New health data cannot be saved right now. Check that the watch has free storage.</string>
+    <string name="health_damaged">Some health records are damaged and cannot be shown. The files are kept on the watch.</string>
+    <string name="health_damaged_full">3 damaged record files are kept, the most possible. Files damaged from now on are deleted.</string>
     <string name="health_unavailable">This watch does not provide health data, or the service is not responding. Try again later.</string>
     <string name="health_permission">Permission is needed first. Allow it in the app\'s settings.</string>
     <string name="health_updated">Updated %1$s</string>

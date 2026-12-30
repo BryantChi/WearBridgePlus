@@ -173,4 +173,39 @@ class SyncSettingsTest {
         assertTrue(settings.clear())
         assertInitial()
     }
+
+    private val day = 24 * 3_600_000L
+
+    @Test
+    fun `days without success count from the last success`() {
+        assertNull("off", settings.daysWithoutSuccess(100 * day))
+        settings.enable(now = 10 * day)
+        assertEquals("never synced: since it was turned on", 6, settings.daysWithoutSuccess(17 * day - 1))
+        assertEquals(7, settings.daysWithoutSuccess(17 * day))
+        settings.lastSuccess = 15 * day
+        assertEquals(2, settings.daysWithoutSuccess(17 * day))
+        settings.disable()
+        assertNull("off again", settings.daysWithoutSuccess(100 * day))
+    }
+
+    /** 上次成功是很久以前，但中間是使用者自己關閉的，不是同步壞了。 */
+    @Test
+    fun `days while sync was off do not count`() {
+        settings.enable(now = 0)
+        settings.lastSuccess = day
+        settings.disable()
+        settings.enable(now = 41 * day)
+        assertEquals(0, settings.daysWithoutSuccess(41 * day))
+        assertEquals(6, settings.daysWithoutSuccess(48 * day - 1))
+        assertEquals(7, settings.daysWithoutSuccess(48 * day))
+    }
+
+    /** 使用者把手錶的時間往前調過。 */
+    @Test
+    fun `a time in the future counts as unknown`() {
+        settings.enable(now = 10 * day)
+        assertNull("turned on later than now", settings.daysWithoutSuccess(9 * day))
+        settings.lastSuccess = 30 * day
+        assertNull("succeeded later than now", settings.daysWithoutSuccess(20 * day))
+    }
 }

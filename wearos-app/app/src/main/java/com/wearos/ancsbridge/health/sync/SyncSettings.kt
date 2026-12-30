@@ -59,6 +59,17 @@ class SyncSettings(context: Context) {
         remove(LAST_STOP)
     }
 
+    /**
+     * 已經連續幾天沒有同步成功。從上次成功和這次開啟中較晚的那個算起，否則關閉很久之後再開啟，會馬上說好幾天沒有成功。
+     *
+     * @return 沒有開啟，或手錶的時間被往前調過而算不出來時是 null
+     */
+    fun daysWithoutSuccess(now: Long): Int? {
+        val enabled = enabledAt ?: return null
+        val since = maxOf(enabled, lastSuccess ?: enabled)
+        return if (since > now) null else ((now - since) / DAY_MS).toInt()
+    }
+
     private fun time(key: String): Long? = if (prefs.contains(key)) prefs.getLong(key, 0) else null
 
     /** 先讀再寫，所以只在健康資料的執行緒呼叫，才不會漏算。 */
@@ -103,6 +114,7 @@ class SyncSettings(context: Context) {
         /** 開啟同步時，待傳的心率保留多久。iPhone App 每 7 天要重新安裝，可能很久沒有開啟。 */
         const val KEEP_PENDING_MS = 90 * 24 * 3_600_000L
 
+        private const val DAY_MS = 24 * 3_600_000L
         private const val ENABLED = "enabled"
         private const val ENABLED_AT = "enabled_at"
         private const val WATCH_ID = "watch_id"

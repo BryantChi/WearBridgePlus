@@ -25,6 +25,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -32,7 +33,10 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.wear.compose.material3.AppScaffold
+import com.wearos.ancsbridge.health.DailyMetric
+import com.wearos.ancsbridge.health.DailyTotal
 import com.wearos.ancsbridge.health.DatabaseCondition
+import com.wearos.ancsbridge.health.Recording
 import com.wearos.ancsbridge.health.sync.StopReason
 import com.wearos.ancsbridge.health.sync.SyncStatus
 import com.wearos.ancsbridge.ui.theme.AncsBridgeTheme
@@ -47,12 +51,35 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
 private const val ENGLISH_WATCH = "en-rUS-w240dp-h240dp-small-notlong-round-watch-xhdpi-keyshidden-nonav"
 private const val SMALL_WATCH = "zh-rTW-w192dp-h192dp-small-notlong-round-watch-xhdpi-keyshidden-nonav"
 private const val SMALL_ENGLISH_WATCH = "en-rUS-w192dp-h192dp-small-notlong-round-watch-xhdpi-keyshidden-nonav"
+
+/** 整頁由上到下每一段文字。看不到的項目不在畫面裡，所以要一邊捲一邊收集。 */
+internal fun AndroidComposeTestRule<*, ComponentActivity>.pageTexts(onStep: () -> Unit = {}): List<String> {
+    // 文字與位置。最後一段比螢幕還高時，捲動前後看得到的文字相同，要靠位置才知道有沒有到底
+    fun visible() = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes()
+        .sortedBy { it.boundsInRoot.top }
+        .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text to node.boundsInRoot.top } }
+
+    val list = onNode(hasScrollToIndexAction())
+    list.performScrollToIndex(0)
+    val seen = LinkedHashSet<String>()
+    do {
+        waitForIdle()
+        val before = visible()
+        seen += before.map { it.first }
+        onStep()
+        val step = 0.55f * activity.resources.displayMetrics.heightPixels
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, step) }
+        waitForIdle()
+    } while (visible() != before)
+    return seen.toList()
+}
 
 /** 所有筆數與時間都是假的。 */
 @RunWith(RobolectricTestRunner::class)
@@ -98,27 +125,7 @@ class HealthSyncScreenTest {
         compose.waitForIdle()
     }
 
-    /** 由上到下每一段文字。看不到的項目不在畫面裡，所以要一邊捲一邊收集。 */
-    private fun texts(onStep: () -> Unit = {}): List<String> {
-        val list = compose.onNode(hasScrollToIndexAction())
-        list.performScrollToIndex(0)
-        val seen = LinkedHashSet<String>()
-        do {
-            compose.waitForIdle()
-            val before = visible()
-            seen += before.map { it.first }
-            onStep()
-            val step = 0.55f * compose.activity.resources.displayMetrics.heightPixels
-            list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, step) }
-            compose.waitForIdle()
-        } while (visible() != before)
-        return seen.toList()
-    }
-
-    /** 文字與位置。最後一段比螢幕還高時，捲動前後看得到的文字相同，要靠位置才知道有沒有到底。 */
-    private fun visible() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes()
-        .sortedBy { it.boundsInRoot.top }
-        .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text to node.boundsInRoot.top } }
+    private fun texts(onStep: () -> Unit = {}) = compose.pageTexts(onStep)
 
     private fun gone(text: String) = assertFalse("$text in ${texts()}", texts().any { text in it })
 
@@ -412,9 +419,19 @@ class HealthSyncScreenTest {
             "03b_turn_on_nothing" to @Composable { TurnOnScreen(on(SyncStatus.Off), {}, {}) },
             "03c_turn_on_unreadable" to @Composable { TurnOnScreen(on(SyncStatus.Off).copy(pending = null), {}, {}) },
             "11_turn_off" to @Composable { TurnOffScreen(36, {}, {}) },
-            "11b_turn_off_unreadable" to @Composable { TurnOffScreen(null, {}, {}) }
+            "11b_turn_off_unreadable" to @Composable { TurnOffScreen(null, {}, {}) },
+            "12_health_not_synced" to health(HealthNotices(pending = 1_240, daysWithoutSync = 8)),
+            "12b_health_unreadable" to health(HealthNotices(condition = DatabaseCondition.UNREADABLE), totals = emptyList()),
+            "12c_health_not_writable" to health(HealthNotices(condition = DatabaseCondition.NOT_WRITABLE)),
+            "12d_health_damaged" to health(HealthNotices(damagedFiles = 1)),
+            "12e_health_damaged_full" to health(HealthNotices(damagedFiles = 3))
         )
     }
+
+    private val steps = DailyTotal(LocalDate.of(2026, 12, 30), DailyMetric.STEPS, 8432.0, time(12, 30))
+
+    private fun health(notices: HealthNotices, totals: List<DailyTotal> = listOf(steps)): @Composable () -> Unit =
+        { HealthScreen(setOf(Recording.ACTIVITY), totals, emptyList(), null, notices, onOpen = {}) }
 
     /** 寫不下而省略，或在單字中間換行的文字。 */
     private fun cutOff() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
