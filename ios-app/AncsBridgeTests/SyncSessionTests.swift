@@ -565,6 +565,18 @@ final class SyncSessionTests: XCTestCase {
         XCTAssertEqual(session.status, .syncing(remaining: 100))
     }
 
+    /// 這時畫面說的是另一支，不能讓人以為剛同意的這一支也同步完了
+    func testApprovingADisconnectedWatchAfterAnotherFinished() async throws {
+        session.subscribed(other)
+        let watch = try await unapproved(from: other)
+        session.unsubscribed(other)
+        await receive(hello(pending: 0))
+        XCTAssertEqual(session.status, .upToDate)
+        session.approve(watch)
+        XCTAssertEqual(session.status, .nextConnection)
+        XCTAssertEqual(syncNows, [])
+    }
+
     /// 連回來了，但還沒送新的 HELLO：它已經連著，不能說要等下次連線
     func testApprovingAWatchThatCameBack() async throws {
         session.subscribed(other)
