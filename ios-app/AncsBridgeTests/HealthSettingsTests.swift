@@ -210,4 +210,28 @@ final class HealthSettingsTests: XCTestCase {
             }
         }
     }
+
+    /// 心率寫進 Apple 健康後，可能經由 iCloud 離開這支 iPhone，所以只能保證通知，不能說「所有資料」
+    func testPrivacyTextsOnlyPromiseWhatIsTrue() throws {
+        let path = try XCTUnwrap(Bundle.main.path(forResource: "zh-Hant", ofType: "lproj"))
+        let chinese = try XCTUnwrap(Bundle(path: path))
+        let views = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "AncsBridge/Views")
+        for (file, texts) in [
+            "SettingsView.swift": ["WearBridge uses Apple's ANCS to forward notifications over Bluetooth. It never sends your data to a server of ours."],
+            "StatusView.swift": [
+                "Never miss a call, message, or alert while your phone is across the room. WearBridge mirrors your iPhone notifications to your Wear OS watch in real time — directly over Bluetooth, and their content never leaves your devices.",
+                "Notifications go direct — no servers, no cloud",
+                "No cloud, no server, no account. Direct Bluetooth Low Energy only. Notification content never leaves your devices."]] {
+            let source = try String(contentsOf: views.appending(path: file), encoding: .utf8)
+            for claim in ["All data stays local", "nothing leaving your devices", "End-to-end local", "Your data never leaves"] {
+                XCTAssertFalse(source.contains(claim), "\(file)：\(claim)")
+            }
+            for text in texts {
+                XCTAssertTrue(source.contains(text), text)
+                let translated = chinese.localizedString(forKey: text, value: "missing", table: nil)
+                XCTAssertNotEqual(translated, "missing", text)
+                XCTAssertFalse(translated.contains("資料不會離開") || translated.contains("本機"), translated)
+            }
+        }
+    }
 }

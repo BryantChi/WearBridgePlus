@@ -401,16 +401,6 @@
         }
       }
     },
-    "End-to-end local — no servers, no cloud": {
-      "localizations": {
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "全程在本機，不經過伺服器或雲端"
-          }
-        }
-      }
-    },
     "Everything stays between your iPhone and watch over a direct Bluetooth connection. No data is sent to any server, cloud, or third party. The companion app is optional — ANCS works at the iOS system level once devices are bonded.": {
       "localizations": {
         "zh-Hant": {
@@ -621,22 +611,22 @@
         }
       }
     },
-    "Never miss a call, message, or alert while your phone is across the room. WearBridge mirrors your iPhone notifications to your Wear OS watch in real time — directly over Bluetooth, with nothing leaving your devices.": {
+    "Never miss a call, message, or alert while your phone is across the room. WearBridge mirrors your iPhone notifications to your Wear OS watch in real time — directly over Bluetooth, and their content never leaves your devices.": {
       "localizations": {
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "手機不在身邊，也不會錯過來電和訊息。WearBridge 透過藍牙將 iPhone 的通知直接傳到 Wear OS 手錶，資料不會離開你的裝置。"
+            "value": "手機不在身邊，也不會錯過來電和訊息。WearBridge 透過藍牙將 iPhone 的通知直接傳到 Wear OS 手錶，通知內容不會離開你的裝置。"
           }
         }
       }
     },
-    "No cloud, no server, no account. Direct Bluetooth Low Energy only. Your data never leaves your devices.": {
+    "No cloud, no server, no account. Direct Bluetooth Low Energy only. Notification content never leaves your devices.": {
       "localizations": {
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "沒有雲端、伺服器，也不用註冊帳號，只使用藍牙直接連線。資料不會離開你的裝置。"
+            "value": "沒有雲端、伺服器，也不用註冊帳號，只使用藍牙直接連線。通知內容不會離開你的裝置。"
           }
         }
       }
@@ -727,6 +717,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "通知"
+          }
+        }
+      }
+    },
+    "Notifications go direct — no servers, no cloud": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知直接傳送，不經過伺服器或雲端"
           }
         }
       }
@@ -1341,12 +1341,12 @@
         }
       }
     },
-    "WearBridge uses Apple's ANCS to forward notifications over Bluetooth. All data stays local.": {
+    "WearBridge uses Apple's ANCS to forward notifications over Bluetooth. It never sends your data to a server of ours.": {
       "localizations": {
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "WearBridge 使用 Apple 的 ANCS，透過藍牙轉送通知。所有資料都留在本機。"
+            "value": "WearBridge 使用 Apple 的 ANCS，透過藍牙轉送通知，不會把資料傳到我們的伺服器。"
           }
         }
       }
