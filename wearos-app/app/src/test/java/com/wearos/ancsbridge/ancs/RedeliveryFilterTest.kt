@@ -1,5 +1,6 @@
 package com.wearos.ancsbridge.ancs
 
+import com.wearos.ancsbridge.ble.AncsConstants.CATEGORY_SOCIAL
 import com.wearos.ancsbridge.model.AncsNotification
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,7 +12,8 @@ class RedeliveryFilterTest {
         uid: Long,
         title: String = "Missed Call",
         message: String = "Someone",
-        date: String? = "20261203T145000"
+        date: String? = "20261203T145000",
+        category: Int = 2
     ) = AncsNotification(
         uid = uid,
         appIdentifier = "com.apple.mobilephone",
@@ -20,7 +22,7 @@ class RedeliveryFilterTest {
         subtitle = null,
         message = message,
         date = date,
-        categoryId = 2,
+        categoryId = category,
         eventFlags = 0x18,
         positiveActionLabel = "Dial",
         negativeActionLabel = "Clear"
@@ -70,6 +72,32 @@ class RedeliveryFilterTest {
 
         assertFalse(filter.isRedelivery(notification(uid = 4, message = "a")))
         assertTrue(filter.isRedelivery(notification(uid = 5, message = "c")))
+    }
+
+    /**
+     * 3 秒是取捨：太短會漏掉一次傳來的照片，太長會讓整批重送又全部提醒。
+     * 要改就得先在手錶上量過照片的間隔（TEST_PLAN B23），所以兩邊都固定住。
+     */
+    @Test
+    fun `equal messages count as several only up to three seconds apart`() {
+        val filter = RedeliveryFilter()
+        filter.remember(notification(uid = 1, category = CATEGORY_SOCIAL), receivedAt = 10_000)
+
+        fun isShown(receivedAt: Long) = !filter.isRedelivery(notification(uid = 2, category = CATEGORY_SOCIAL), receivedAt)
+        assertTrue("剛好 3 秒", isShown(13_000))
+        assertFalse("超過 3 秒", isShown(13_001))
+    }
+
+    /** 讀取失敗的那張照片會排到後面重讀，所以先收到的可能比較晚讀到。它仍然是另一張，不是重送。 */
+    @Test
+    fun `one received earlier but read later is not a redelivery`() {
+        val filter = RedeliveryFilter()
+        filter.remember(notification(uid = 2, category = CATEGORY_SOCIAL), receivedAt = 10_000)
+
+        fun isShown(receivedAt: Long) = !filter.isRedelivery(notification(uid = 1, category = CATEGORY_SOCIAL), receivedAt)
+        assertTrue("早 1 秒收到", isShown(9_000))
+        assertTrue("剛好早 3 秒", isShown(7_000))
+        assertFalse("早超過 3 秒", isShown(6_999))
     }
 
     /** 記得越多，越不能把新的當成看過的。 */

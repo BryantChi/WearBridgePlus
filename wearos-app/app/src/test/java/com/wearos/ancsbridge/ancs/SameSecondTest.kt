@@ -44,6 +44,15 @@ class SameSecondTest : BurstHarness() {
         assertEquals(fiveAlerts, shown())
     }
 
+    /** 第一則也停住很久才讀到。記下的若是讀到的時間，後面幾則就像早了十幾秒，會被當成重送而不顯示。 */
+    @Test
+    fun `they are all shown when even the first is read much later`() {
+        connectForAWhile()
+        sendFivePhotos(from = 1)
+        pass(14)
+        assertEquals(fiveAlerts, shown())
+    }
+
     /** 上傳照片需要時間，五則不一定同時到。每一則都和前一則相隔不久就好。 */
     @Test
     fun `they are all shown when they arrive one after another`() {

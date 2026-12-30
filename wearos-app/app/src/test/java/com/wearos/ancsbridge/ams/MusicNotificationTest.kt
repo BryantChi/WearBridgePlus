@@ -6,6 +6,8 @@ import android.media.session.MediaSession
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import androidx.media3.common.Player
+import com.wearos.ancsbridge.AncsApplication
+import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ams.AmsConstants.ENTITY_PLAYER
 import com.wearos.ancsbridge.ams.AmsConstants.ENTITY_TRACK
 import com.wearos.ancsbridge.ams.AmsConstants.PLAYER_ATTR_NAME
@@ -234,6 +236,19 @@ class MusicNotificationTest {
         volume("0.6")
         assertNotNull(shown)
         assertNotEquals(old, token)
+    }
+
+    /** 手錶上平常都還有訊息和連線狀態的通知。要看的是音樂那一則還在不在，不是清單空了沒有。 */
+    @Test
+    fun `other notifications do not stand in for the one that was removed`() {
+        playSong()
+        pause()
+        val other = Notification.Builder(app, AncsApplication.CHANNEL_MEDIA)
+            .setSmallIcon(R.drawable.ic_music).setContentTitle("歌曲").setContentText("歌手").build()
+        manager.notify(1000, other)
+        system.remove()
+        volume("0.5")
+        assertEquals("歌曲", title)
     }
 
     /** 系統晚一點才處理移除時，清單上還看得到舊的那一則，但它的播放控制已經失效。 */

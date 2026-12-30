@@ -26,6 +26,33 @@ class RepeatedBacklogTest : BurstHarness() {
         assertEquals("只有真的新訊息，而且要提醒", listOf(Post("新的", alerts = true)), shown())
     }
 
+    /** iPhone 不一定會標成舊通知，這時是看時間略過的。同樣從來沒有顯示過，一樣要記得，否則再送來就全部提醒。 */
+    @Test
+    fun `old ones skipped without a mark stay hidden when they come again`() {
+        connect()
+        sendOldOnes(from = 1000)
+        assertEquals(emptyList<Post>(), shown())
+        pass(170)
+        sendOldOnes(from = 2000)
+        send(3000, "新的")
+        assertEquals(listOf(Post("新的", alerts = true)), shown())
+    }
+
+    /**
+     * 3 秒內的例外只給內容完全相同的幾則。剛好有新訊息時整批重送的話，
+     * 只看時間接近就放行，上百則舊通知會跟著那一則全部提醒。
+     */
+    @Test
+    fun `a new message just before does not let the old ones through`() {
+        connect()
+        sendOldOnes(from = 1000, flags = OLD)
+        assertEquals(emptyList<Post>(), shown())
+        pass(170)
+        send(3000, "新的")
+        sendOldOnes(from = 2000)
+        assertEquals(listOf(Post("新的", alerts = true)), shown())
+    }
+
     /** 略過的從來沒有列出來過。隔多短再送來都是重送，不能當成連續幾則相同的訊息。 */
     @Test
     fun `old ones that come again at once stay hidden too`() {
