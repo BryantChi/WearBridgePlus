@@ -24,6 +24,7 @@ import com.wearos.ancsbridge.health.Recording
 import com.wearos.ancsbridge.health.WorkoutController
 import com.wearos.ancsbridge.health.sync.HealthSync
 import com.wearos.ancsbridge.health.sync.SyncSettings
+import com.wearos.ancsbridge.health.sync.SyncStatus
 import com.wearos.ancsbridge.health.sync.WatchInfo
 import com.wearos.ancsbridge.notification.NotificationHistory
 import com.wearos.ancsbridge.notification.NotificationSettings
@@ -39,6 +40,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -97,6 +101,11 @@ open class AncsApplication : Application() {
             newSession = { Random.nextLong(1L shl 32) }
         )
     }
+
+    private val _isClearing = MutableStateFlow(false)
+
+    /** 正在清除所有資料。結束後，沒有完成的話同步狀態會是 [SyncStatus.NotCleared]，App 重新啟動後仍然知道。 */
+    val isClearing: StateFlow<Boolean> = _isClearing.asStateFlow()
 
     val updater by lazy {
         Updater(
@@ -184,8 +193,13 @@ open class AncsApplication : Application() {
         if (hidesMore || !changed.keepHistory) history.clear()
     }
 
-    /** 刪除這個 App 存下的所有資料，包括記住的 iPhone 位址。系統的藍牙配對要由使用者自己解除。 */
+    /**
+     * 刪除這個 App 存下的所有資料，包括記住的 iPhone 位址。系統的藍牙配對要由使用者自己解除。
+     * 健康資料要等一下才會刪完，畫面關掉也會繼續，結果見 [isClearing]。還在清除時再呼叫沒有作用。
+     */
     fun clearAllData() {
+        if (_isClearing.value) return
+        _isClearing.value = true
         // 先中斷連線：還連著的話，服務會馬上把 iPhone 位址存回去。
         // 沒有藍牙權限時服務不可能連著，而且系統不允許它啟動，硬要啟動會閃退
         if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
@@ -197,11 +211,19 @@ open class AncsApplication : Application() {
         PairedIPhone.forget(this)
         updater.clear()
         UpdateJob.sync(this, updater.mode.value)
+        // 停止記錄要等系統回應，這段時間 App 可能被結束，所以先記下還沒完成；同步也要現在就停，不能等到要刪除時
+        SyncSettings(this).startClearing()
+        healthSync.disable()
         scope.launch {
-            // 先停止量測再刪除，否則剛刪完又寫進新的一筆
-            backgroundRecording.disable(Recording.entries.toSet())
-            workouts.discard()
-            withContext(healthDispatcher) { healthDatabase.clear() }
+            try {
+                // 先停止量測再刪除，否則剛刪完又寫進新的一筆
+                backgroundRecording.disable(Recording.entries.toSet())
+                workouts.discard()
+                // 一定要在裡面刪除，見 HealthSync.clear
+                healthSync.clear { healthDatabase.clear() }
+            } finally {
+                _isClearing.value = false
+            }
         }
         createNotificationChannels()
         messageGroup.checkLater() // 理由同 setVibration：震動方式回到預設，原本的頻道會被刪除

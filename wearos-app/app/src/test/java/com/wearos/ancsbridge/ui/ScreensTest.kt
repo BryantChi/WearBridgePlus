@@ -8,9 +8,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -409,6 +413,41 @@ class ScreensTest {
         compose.onNodeWithText("再按一次確認清除").performClick()
         assertEquals(1, cleared)
         compose.onNodeWithText("已清除").assertIsDisplayed()
+    }
+
+    /** 按下後不能馬上說已經清除：可能要等約 10 秒，也可能沒有成功。 */
+    @Test
+    fun `clearing says cleared only when it is done`() {
+        val failed = "沒有清除完成，資料可能還在。請再清除一次，之後新記錄的也會一起刪除。"
+        var cleared = 0
+        var isClearing by mutableStateOf(false)
+        var isNotCleared by mutableStateOf(false)
+        show { PrivacyScreen({ cleared++; isClearing = true }, {}, {}, isClearing, isNotCleared) }
+        fun clear() {
+            scrollTo("清除所有資料")
+            compose.onNodeWithText("清除所有資料").performClick()
+            compose.onNodeWithText("再按一次確認清除").performClick()
+            scrollTo("清除中…")
+            compose.onNodeWithText("清除中…").assertIsNotEnabled()
+            compose.onNodeWithText("已清除").assertDoesNotExist()
+        }
+        clear()
+        // App 會先記下還沒完成，這時還在清除，不能說已經失敗
+        isNotCleared = true
+        compose.waitForIdle()
+        compose.onNodeWithText(failed).assertDoesNotExist()
+
+        isClearing = false
+        scrollTo(failed)
+        compose.onNodeWithText("已清除").assertDoesNotExist()
+        clear()
+        assertEquals("can be tried again", 2, cleared)
+
+        isNotCleared = false
+        isClearing = false
+        scrollTo("已清除")
+        compose.onNodeWithText("已清除").assertIsNotEnabled()
+        compose.onNodeWithText(failed).assertDoesNotExist()
     }
 
     @Test

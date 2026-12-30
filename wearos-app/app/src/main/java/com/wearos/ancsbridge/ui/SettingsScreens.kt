@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +57,7 @@ import com.wearos.ancsbridge.diagnostics.clockChangedBefore
 import com.wearos.ancsbridge.diagnostics.runSystemChecks
 import com.wearos.ancsbridge.diagnostics.sleptBefore
 import com.wearos.ancsbridge.diagnostics.sleptBetween
+import com.wearos.ancsbridge.health.sync.SyncStatus
 import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.notification.AppRule
 import com.wearos.ancsbridge.notification.ContentPrivacy
@@ -158,10 +160,14 @@ internal fun NavGraphBuilder.settingsScreens(nav: NavHostController) {
     composable(PRIVACY) {
         val app = app()
         val context = LocalContext.current
+        val isClearing by app.isClearing.collectAsState()
+        val status by app.healthSync.status.collectAsState()
         PrivacyScreen(
             onClearData = app::clearAllData,
             onUnpair = { context.openSettings(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
-            onPermissions = { context.openSettings(appDetailsIntent(context)) }
+            onPermissions = { context.openSettings(appDetailsIntent(context)) },
+            isClearing = isClearing,
+            isNotCleared = status == SyncStatus.NotCleared
         )
     }
     composable(DIAGNOSTICS) {
@@ -532,23 +538,37 @@ internal fun appDetailsIntent(context: Context) =
 
 private enum class ClearStep { IDLE, CONFIRM, DONE }
 
+/** @param isNotCleared 上次沒有清除完成，資料可能還在 */
 @Composable
-fun PrivacyScreen(onClearData: () -> Unit, onUnpair: () -> Unit, onPermissions: () -> Unit) {
+fun PrivacyScreen(
+    onClearData: () -> Unit,
+    onUnpair: () -> Unit,
+    onPermissions: () -> Unit,
+    isClearing: Boolean = false,
+    isNotCleared: Boolean = false
+) {
     var step by remember { mutableStateOf(ClearStep.IDLE) }
+    // 清除途中離開再回來，結束時一樣要說已清除
+    LaunchedEffect(isClearing) { if (isClearing) step = ClearStep.DONE }
+    val hasFailed = isNotCleared && !isClearing
+    // 沒有完成時可以再試一次，仍然要按兩下
+    val shown = if (hasFailed && step == ClearStep.DONE) ClearStep.IDLE else step
     WearList(stringResource(R.string.settings_privacy)) {
+        if (hasFailed) message(R.string.clear_data_failed)
         message(R.string.about_privacy)
         item {
-            val label = when (step) {
-                ClearStep.IDLE -> R.string.clear_data
-                ClearStep.CONFIRM -> R.string.clear_data_confirm
-                ClearStep.DONE -> R.string.clear_data_done
+            val label = when {
+                isClearing -> R.string.clear_data_running
+                shown == ClearStep.IDLE -> R.string.clear_data
+                shown == ClearStep.CONFIRM -> R.string.clear_data_confirm
+                else -> R.string.clear_data_done
             }
             Button(
                 onClick = {
-                    if (step == ClearStep.CONFIRM) onClearData()
-                    step = if (step == ClearStep.IDLE) ClearStep.CONFIRM else ClearStep.DONE
+                    if (shown == ClearStep.CONFIRM) onClearData()
+                    step = if (shown == ClearStep.IDLE) ClearStep.CONFIRM else ClearStep.DONE
                 },
-                enabled = step != ClearStep.DONE,
+                enabled = !isClearing && shown != ClearStep.DONE,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer,

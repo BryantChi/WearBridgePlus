@@ -142,7 +142,9 @@
     <string name="settings_privacy">隱私與資料</string>
     <string name="clear_data">清除所有資料</string>
     <string name="clear_data_confirm">再按一次確認清除</string>
+    <string name="clear_data_running">清除中…</string>
     <string name="clear_data_done">已清除</string>
+    <string name="clear_data_failed">沒有清除完成，資料可能還在。請再清除一次，之後新記錄的也會一起刪除。</string>
     <string name="clear_data_desc">會中斷連線，並刪除設定、App 清單、最近的通知、健康與運動紀錄、連線紀錄，以及記住的 iPhone。已經寫入 Apple 健康的不會刪除。</string>
     <string name="unpair">到藍牙設定解除配對</string>
     <string name="manage_permissions">管理權限</string>

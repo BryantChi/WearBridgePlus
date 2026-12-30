@@ -143,7 +143,9 @@
     <string name="settings_privacy">Privacy and data</string>
     <string name="clear_data">Clear all data</string>
     <string name="clear_data_confirm">Tap again to clear</string>
+    <string name="clear_data_running">Clearing…</string>
     <string name="clear_data_done">Cleared</string>
+    <string name="clear_data_failed">Clearing did not finish and data may remain. Clear again. Anything recorded since then is deleted too.</string>
     <string name="clear_data_desc">Disconnects and deletes settings, the app list, recent notifications, health and workout records, the connection log and the saved iPhone. Anything already written to Apple Health is not deleted.</string>
     <string name="unpair">Unpair in Bluetooth settings</string>
     <string name="manage_permissions">Manage permissions</string>

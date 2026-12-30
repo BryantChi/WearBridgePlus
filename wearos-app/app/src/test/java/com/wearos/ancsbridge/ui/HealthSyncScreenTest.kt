@@ -2,15 +2,18 @@ package com.wearos.ancsbridge.ui
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,14 +35,26 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.lifecycle.Lifecycle
+import androidx.navigation.NavHostController
 import androidx.wear.compose.material3.AppScaffold
+import androidx.wear.compose.material3.Text
+import androidx.wear.compose.navigation.SwipeDismissableNavHost
+import androidx.wear.compose.navigation.composable
+import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import com.wearos.ancsbridge.health.DailyMetric
 import com.wearos.ancsbridge.health.DailyTotal
 import com.wearos.ancsbridge.health.DatabaseCondition
+import com.wearos.ancsbridge.health.HeartRateSample
 import com.wearos.ancsbridge.health.Recording
 import com.wearos.ancsbridge.health.sync.StopReason
+import com.wearos.ancsbridge.health.sync.SyncApp
 import com.wearos.ancsbridge.health.sync.SyncStatus
+import com.wearos.ancsbridge.health.sync.waitUntil
 import com.wearos.ancsbridge.ui.theme.AncsBridgeTheme
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,6 +63,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -426,6 +443,13 @@ class HealthSyncScreenTest {
             "12d_health_damaged" to health(HealthNotices(damagedFiles = 1)),
             "12e_health_damaged_full" to health(HealthNotices(damagedFiles = 3)),
             "15_recording" to @Composable { RecordingScreen(emptySet(), notice = null) { _, _ -> } },
+            "13_clear_failed" to @Composable { PrivacyScreen({}, {}, {}, isNotCleared = true) },
+            "13b_clearing" to @Composable { PrivacyScreen({}, {}, {}, isClearing = true) },
+            "13c_cleared" to @Composable {
+                var isClearing by remember { mutableStateOf(true) }
+                LaunchedEffect(Unit) { isClearing = false }
+                PrivacyScreen({}, {}, {}, isClearing)
+            },
             "15b_privacy" to @Composable { PrivacyScreen(onClearData = {}, onUnpair = {}, onPermissions = {}) },
             "15c_about" to @Composable { AboutScreen("1.0") }
         )
@@ -514,4 +538,130 @@ class HealthSyncScreenTest {
     @Test
     @Config(qualifiers = SMALL_ENGLISH_WATCH, fontScale = 1.3f)
     fun `pictures in English on a small watch with large text`() = gallery("en_192_large")
+}
+
+/** 畫面接上 App 真正的同步與清除。資料都是假的。 */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = WATCH, application = SyncApp::class)
+class HealthSyncRouteTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val app = RuntimeEnvironment.getApplication() as SyncApp
+    private val recordingStopped = CompletableDeferred<Unit>()
+    private lateinit var nav: NavHostController
+
+    @After
+    fun stop() {
+        app.getDatabasePath("health.db").parentFile!!.setWritable(true)
+        app.healthDatabase.close()
+    }
+
+    private fun open(route: String) {
+        compose.setContent {
+            nav = rememberSwipeDismissableNavController()
+            AncsBridgeTheme {
+                AppScaffold {
+                    SwipeDismissableNavHost(nav, startDestination = "start") {
+                        composable("start") { Text("start") }
+                        settingsScreens(nav)
+                        healthScreens(nav)
+                    }
+                }
+            }
+        }
+        go(route)
+    }
+
+    private fun go(route: String) {
+        compose.runOnUiThread { nav.navigate(route) }
+        compose.waitForIdle()
+    }
+
+    private fun back() {
+        compose.runOnUiThread { nav.popBackStack() }
+        compose.waitForIdle()
+    }
+
+    /** 資料庫在另一個執行緒，畫面可能要等一下才會改變。 */
+    private fun waitFor(text: String) = compose.waitUntil(10_000) {
+        shadowOf(Looper.getMainLooper()).idle()
+        runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text)) }.isSuccess
+    }
+
+    private fun press(text: String) {
+        waitFor(text)
+        compose.onNodeWithText(text).performClick()
+        compose.waitForIdle()
+    }
+
+    /** 背景記錄要等系統回應，所以清除會停在一半，直到 [recordingStopped]。 */
+    private fun clearButNotDone() {
+        runBlocking { assertTrue(app.backgroundRecording.enable(Recording.HEART_RATE)) }
+        app.onUnregister = { recordingStopped.await() }
+        app.healthDatabase.addBackgroundHeartRates(listOf(HeartRateSample(System.currentTimeMillis(), 70.0)), "Asia/Taipei")
+        open("settings/privacy")
+        press("清除所有資料")
+        press("再按一次確認清除")
+        waitFor("清除中…")
+    }
+
+    @Test
+    fun `clearing goes on after the screen is gone`() {
+        clearButNotDone()
+        back()
+        compose.activityRule.scenario.moveToState(Lifecycle.State.DESTROYED)
+        recordingStopped.complete(Unit)
+        waitUntil("clearing ended") { !app.isClearing.value }
+        assertEquals(0, app.healthDatabase.pendingHeartRateCount())
+        assertEquals(SyncStatus.Off, app.healthSync.status.value)
+    }
+
+    @Test
+    fun `leaving and coming back still shows that it is clearing`() {
+        clearButNotDone()
+        back()
+        go("settings/privacy")
+        waitFor("清除中…")
+        recordingStopped.complete(Unit)
+        waitFor("已清除")
+    }
+
+    @Test
+    fun `leaving and coming back still shows that it did not finish`() {
+        app.healthDatabase.addBackgroundHeartRates(listOf(HeartRateSample(System.currentTimeMillis(), 70.0)), "Asia/Taipei")
+        app.healthDatabase.writableDatabase.rawQuery("PRAGMA journal_mode = DELETE", null).use { it.moveToFirst() }
+        val folder = app.getDatabasePath("health.db").parentFile!!
+        assertTrue(folder.setWritable(false))
+        open("settings/privacy")
+        press("清除所有資料")
+        press("再按一次確認清除")
+        val failed = "沒有清除完成，資料可能還在。請再清除一次，之後新記錄的也會一起刪除。"
+        waitFor(failed)
+        back()
+        go("settings/privacy")
+        waitFor(failed)
+        compose.onNodeWithText("已清除").assertDoesNotExist()
+
+        assertTrue(folder.setWritable(true))
+        press("清除所有資料")
+        press("再按一次確認清除")
+        waitFor("已清除")
+        compose.onNodeWithText(failed).assertDoesNotExist()
+    }
+
+    /** 清除時，先前保留的損毀紀錄也會刪除，說明要跟著消失。 */
+    @Test
+    fun `the note about damaged records is gone after clearing`() {
+        app.getDatabasePath("health.db").apply { parentFile!!.mkdirs() }.writeText("not a database ".repeat(100))
+        open(HEALTH_ROUTE)
+        waitFor("有健康紀錄損毀，舊紀錄暫時看不到。檔案還保留在手錶上。")
+        go("settings/privacy")
+        press("清除所有資料")
+        press("再按一次確認清除")
+        waitFor("已清除")
+        back()
+        compose.waitUntil(10_000) { compose.pageTexts().none { "損毀" in it } }
+    }
 }
