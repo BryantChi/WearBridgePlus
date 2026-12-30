@@ -13,6 +13,8 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -105,6 +107,78 @@ class HealthSyncStatusTest {
         }
         wait(10_000)
         assertEquals(listOf(SyncStatus.Waiting, SyncStatus.Syncing(null), SyncStatus.Syncing(3), SyncStatus.Completed(0)), seen)
+    }
+
+    private fun TestScope.stoppedBy(watch: FakeWatch, result: SyncResult): FakeHealthLink {
+        val link = watch.link.value as FakeHealthLink
+        link.answer = { HelloOk(it.session, result, version = 1, minVersion = 1, maxVersion = 1, listOf(SyncPermission.WRITABLE)) }
+        watch.sync.syncNow()
+        wait(1_000)
+        return link
+    }
+
+    /** 「iPhone 還沒同意」不能因為下次連線時剛好沒有資料要傳，就無聲消失：那一次根本沒有問過 iPhone。 */
+    @Test
+    fun `the reason stays until everything has really arrived`() = runTest {
+        val watch = connectedWatch()
+        stoppedBy(watch, SyncResult.WATCH_NOT_APPROVED)
+        assertEquals(SyncStatus.Stopped(StopReason.WATCH_NOT_APPROVED), watch.status)
+        assertEquals(StopReason.WATCH_NOT_APPROVED, watch.settings.lastStop)
+
+        watch.link.value = null
+        runCurrent()
+        assertEquals(SyncStatus.NotConnected, watch.status)
+        assertEquals("after the link is lost", StopReason.WATCH_NOT_APPROVED, watch.settings.lastStop)
+
+        val link = watch.connect()
+        wait(2 * MINUTE)
+        assertEquals(SyncStatus.Waiting, watch.status)
+        assertEquals("nothing to send, so the iPhone was not asked", 0, link.written.size)
+        assertEquals(StopReason.WATCH_NOT_APPROVED, watch.settings.lastStop)
+        assertEquals("after a restart", StopReason.WATCH_NOT_APPROVED, FakeWatch(this, context, database).settings.lastStop)
+
+        watch.sync.syncNow()
+        wait(1_000)
+        assertEquals(SyncStatus.Completed(0), watch.status)
+        assertNull(watch.settings.lastStop)
+    }
+
+    /** 只有一部分送到時，還不知道原因是不是解決了。 */
+    @Test
+    fun `the newest reason replaces the old one and a partial sync does not clear it`() = runTest {
+        val watch = connectedWatch()
+        val link = stoppedBy(watch, SyncResult.HEALTH_UNAVAILABLE)
+        watch.store(100)
+        link.answer = {
+            when {
+                it is Hello -> writable(it)
+                it.sequence == 1 -> stored(it)
+                else -> noAnswer(watch)
+            }
+        }
+        watch.sync.syncNow()
+        wait(1_000)
+        assertEquals(StopReason.HEALTH_UNAVAILABLE, watch.settings.lastStop)
+        wait(45_000) // 4 次都沒有回覆；滿 1 分鐘的話，連線後的自動同步又會開始
+        assertEquals(StopReason.NO_RESPONSE, watch.settings.lastStop)
+    }
+
+    private fun noAnswer(watch: FakeWatch): SyncMessage? {
+        assertEquals("the first batch has arrived", 61, database.pendingHeartRateCount())
+        assertEquals(StopReason.HEALTH_UNAVAILABLE, watch.settings.lastStop)
+        return null
+    }
+
+    @Test
+    fun `turning sync off forgets the reason and turning it on starts a new time`() = runTest {
+        val watch = connectedWatch()
+        stoppedBy(watch, SyncResult.WATCH_NOT_APPROVED)
+        watch.sync.disable()
+        assertNull(watch.settings.lastStop)
+        assertNull(watch.settings.enabledAt)
+
+        watch.sync.enable()
+        assertNotNull(watch.settings.enabledAt)
     }
 
     /** 通道由 iPhone 那一端結束，手錶稍後才知道已經斷線。 */

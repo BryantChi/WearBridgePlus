@@ -24,20 +24,42 @@ class SyncSettings(context: Context) {
     /** 亂數，與手錶的序號無關。iPhone 用它避免重複寫入，所以產生後不能換。從沒開啟過同步時是 null。 */
     val watchId: UUID? get() = prefs.getString(WATCH_ID, null)?.let(UUID::fromString)
 
-    /** 上次把待傳資料全部傳完的時間。從來沒有過時是 null。 */
+    /** 上次把待傳資料全部傳完的時間。從來沒有過時是 null。全部傳完也代表先前停止的原因解決了，所以一起忘記 [lastStop]。 */
     var lastSuccess: Long?
-        get() = if (prefs.contains(LAST_SUCCESS)) prefs.getLong(LAST_SUCCESS, 0) else null
-        set(value) = editUnlessClearing { if (value == null) remove(LAST_SUCCESS) else putLong(LAST_SUCCESS, value) }
+        get() = time(LAST_SUCCESS)
+        set(value) = editUnlessClearing {
+            if (value == null) remove(LAST_SUCCESS) else putLong(LAST_SUCCESS, value)
+            remove(LAST_STOP)
+        }
+
+    /**
+     * 最近一次停止的原因，全部傳完或關閉同步後是 null。一斷線，狀態就只剩「沒有連線」，要靠這裡才能告訴使用者該怎麼辦。
+     * 不認得的名稱（由更新的版本寫入）當成沒有。
+     */
+    var lastStop: StopReason?
+        get() = prefs.getString(LAST_STOP, null)?.let { name -> StopReason.entries.firstOrNull { it.name == name } }
+        set(value) = editUnlessClearing { putString(LAST_STOP, value?.name) }
+
+    /** 這一次開啟同步的時間，關閉時是 null。 */
+    val enabledAt: Long? get() = time(ENABLED_AT)
 
     /** 還沒同步就因為超過保留期限而刪除的筆數，累計到清除為止。 */
     val expiredCount: Int get() = prefs.getInt(EXPIRED, 0)
 
-    fun enable() = prefs.edit {
+    /** 已經開啟時，[enabledAt] 不變。 */
+    fun enable(now: Long = System.currentTimeMillis()) = editUnlessClearing {
+        if (!isEnabled) putLong(ENABLED_AT, now)
         if (watchId == null) putString(WATCH_ID, UUID.randomUUID().toString())
         putBoolean(ENABLED, true)
     }
 
-    fun disable() = prefs.edit { remove(ENABLED) }
+    fun disable() = prefs.edit {
+        remove(ENABLED)
+        remove(ENABLED_AT)
+        remove(LAST_STOP)
+    }
+
+    private fun time(key: String): Long? = if (prefs.contains(key)) prefs.getLong(key, 0) else null
 
     /** 先讀再寫，所以只在健康資料的執行緒呼叫，才不會漏算。 */
     fun addExpired(count: Int) {
@@ -82,8 +104,10 @@ class SyncSettings(context: Context) {
         const val KEEP_PENDING_MS = 90 * 24 * 3_600_000L
 
         private const val ENABLED = "enabled"
+        private const val ENABLED_AT = "enabled_at"
         private const val WATCH_ID = "watch_id"
         private const val LAST_SUCCESS = "last_success"
+        private const val LAST_STOP = "last_stop"
         private const val EXPIRED = "expired"
         private const val NOT_CLEARED = "not_cleared"
     }

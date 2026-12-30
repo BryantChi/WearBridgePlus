@@ -27,6 +27,8 @@ class SyncSettingsTest {
         assertFalse(settings.isEnabled)
         assertNull(settings.watchId)
         assertNull(settings.lastSuccess)
+        assertNull(settings.lastStop)
+        assertNull(settings.enabledAt)
         assertEquals(0, settings.expiredCount)
         assertEquals("nothing is stored", emptyMap<String, Any>(), stored)
     }
@@ -78,6 +80,7 @@ class SyncSettingsTest {
         settings.enable()
         val id = settings.watchId
         settings.lastSuccess = 1_234
+        settings.lastStop = StopReason.PERMISSION_DENIED
         settings.addExpired(2)
         settings.clear()
         assertInitial()
@@ -86,11 +89,48 @@ class SyncSettingsTest {
         assertNotEquals(id, settings.watchId)
     }
 
+    /** 斷線後狀態只剩「沒有連線」，使用者晚一點才看手錶時，要靠這裡知道該怎麼辦。 */
+    @Test
+    fun `the last reason to stop is kept until everything has arrived or sync is turned off`() {
+        settings.enable()
+        StopReason.entries.forEach {
+            settings.lastStop = it
+            assertEquals("kept after a restart", it, SyncSettings(context).lastStop)
+        }
+        settings.lastSuccess = 1_234
+        assertNull(settings.lastStop)
+
+        settings.lastStop = StopReason.NO_RESPONSE
+        settings.disable()
+        assertNull(settings.lastStop)
+        assertEquals("only the reason is forgotten", 1_234L, settings.lastSuccess)
+    }
+
+    /** 由更新的版本寫入，之後又裝回這一版。 */
+    @Test
+    fun `an unknown reason counts as none`() {
+        context.getSharedPreferences("health_sync", Context.MODE_PRIVATE).edit().putString("last_stop", "FROM_THE_FUTURE").commit()
+        assertNull(settings.lastStop)
+    }
+
+    @Test
+    fun `the time sync was turned on belongs to this time only`() {
+        settings.enable(now = 1_000)
+        assertEquals(1_000L, settings.enabledAt)
+        settings.enable(now = 2_000)
+        assertEquals("it was on already", 1_000L, settings.enabledAt)
+        settings.disable()
+        assertNull(settings.enabledAt)
+        settings.enable(now = 3_000)
+        assertEquals(3_000L, SyncSettings(context).enabledAt)
+    }
+
     /** 清除沒有完成時留下的記號，見 [HealthSync.clear]。 */
     @Test
     fun `while clearing is not complete nothing else can be stored`() {
         settings.enable()
         settings.lastSuccess = 1_234
+        settings.lastStop = StopReason.PERMISSION_DENIED
         settings.addExpired(2)
         val other = SyncSettings(context)
         settings.startClearing()
@@ -100,7 +140,9 @@ class SyncSettingsTest {
 
         // 還沒結束的同步與背景服務，可能剛好在這時寫入
         other.lastSuccess = 5_678
+        other.lastStop = StopReason.DATABASE
         other.addExpired(3)
+        other.enable()
         assertEquals(setOf("not_cleared"), stored.keys)
 
         assertTrue(settings.clear())

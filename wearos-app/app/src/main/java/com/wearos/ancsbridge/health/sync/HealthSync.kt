@@ -181,6 +181,7 @@ class HealthSync(
      *
      * 刪除失敗、丟出例外或中途被取消，都是沒有完成，資料可能還在（取消時已經刪除成功的話除外）。這會記在設定檔裡，App 重新啟動後仍然有效：
      * 狀態是 [SyncStatus.NotCleared]，不會送出任何資料，也不能開啟，直到再呼叫一次並且成功為止。
+     * 設定檔寫不進去時除外：記號只留在記憶體裡，資料又沒有刪掉的話，App 重新啟動後會變回清除前的樣子，原本開啟的同步也會繼續。
      * 不會自動再刪一次，否則會連失敗之後新記錄的資料一起刪掉。
      *
      * @param deleteData 在 [io] 執行，返回資料是否真的都刪除了。要放在這裡面刪除，返回後才刪的話，
@@ -244,7 +245,7 @@ class HealthSync(
                     requestAccumulated()
                 }
                 if (withContext(io) { pendingCount() } == 0 && !isRequested) {
-                    // 沒有要傳的，先前停止的原因也就不重要了
+                    // 沒有問過 iPhone，所以不算成功，不能清掉 lastStop：「還沒同意」之類的原因可能還在
                     if (_status.value !is SyncStatus.Completed) _status.value = SyncStatus.Waiting
                     return
                 }
@@ -256,6 +257,8 @@ class HealthSync(
             }
             // 背景工作正常結束時，協程接續前會檢查取消；以例外結束時不會，所以剛被關閉也會走到這裡
             currentCoroutineContext().ensureActive()
+            // 先存再改狀態，畫面看到新狀態時才讀得到
+            if (outcome is SyncStatus.Stopped) settings.lastStop = outcome.reason
             _status.value = outcome
             val result = if (outcome is SyncStatus.Stopped) "stopped: ${outcome.reason}," else "completed:"
             Log.i(TAG, "Health sync $result $stored stored, $rejected rejected, ${uptime() - startedAt} ms")
