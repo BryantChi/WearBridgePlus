@@ -345,7 +345,7 @@
     <string name="sync_stop_temporary_desc">資料還在手錶上，稍後會再試。</string>
     <string name="sync_stop_limit">這次連線無法同步</string>
     <string name="sync_stop_limit_desc">一次能傳的資料太少。重新連線後會再試。</string>
-    <string name="sync_stop_database">讀不到手錶上的健康紀錄</string>
+    <string name="sync_stop_database">無法讀取或儲存手錶上的健康紀錄</string>
     <string name="sync_stop_database_desc">請確認手錶還有儲存空間，稍後再試。</string>
     <string name="sync_last_stop">上次沒有完成：%1$s。</string>
     <string name="sync_last_stop_with_advice">上次沒有完成：%1$s。%2$s</string>

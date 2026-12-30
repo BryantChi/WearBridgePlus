@@ -346,7 +346,7 @@
     <string name="sync_stop_temporary_desc">The data is still on the watch. It tries again later.</string>
     <string name="sync_stop_limit">Cannot sync over this connection</string>
     <string name="sync_stop_limit_desc">Too little data fits at a time. It tries again after reconnecting.</string>
-    <string name="sync_stop_database">Cannot read the health records on this watch</string>
+    <string name="sync_stop_database">Cannot read or save the health records on this watch</string>
     <string name="sync_stop_database_desc">Check that the watch has free storage and try again later.</string>
     <string name="sync_last_stop">Last time it did not finish: %1$s.</string>
     <string name="sync_last_stop_with_advice">Last time it did not finish: %1$s. %2$s</string>

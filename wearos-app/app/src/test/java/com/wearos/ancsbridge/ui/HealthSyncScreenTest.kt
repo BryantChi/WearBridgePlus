@@ -107,8 +107,9 @@ private const val SMALL_ENGLISH_WATCH = "en-rUS-w192dp-h192dp-small-notlong-roun
 internal fun AndroidComposeTestRule<*, ComponentActivity>.pageTexts(onStep: () -> Unit = {}): List<String> {
     // 文字與位置。最後一段比螢幕還高時，捲動前後看得到的文字相同，要靠位置才知道有沒有到底
     fun visible() = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes()
-        .sortedBy { it.boundsInRoot.top }
-        .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text to node.boundsInRoot.top } }
+        // boundsInRoot 會把螢幕外的項目裁成 0，排序時會跑到最前面
+        .sortedBy { it.positionInRoot.y }
+        .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text to node.positionInRoot.y } }
 
     val list = onNode(hasScrollToIndexAction())
     list.performScrollToIndex(0)
@@ -848,6 +849,21 @@ class HealthSyncRouteTest {
         assertFalse("0 筆" in texts())
         press("同步背景心率")
         waitFor("目前讀不到還有幾筆沒有傳。關閉後只保留 30 天，超過就會刪除，無法補回。")
+    }
+
+    /** 讀得到、也傳出去了，只是記不下「已經傳過」。說成「讀不到」的話，和頁面上看得到的筆數互相矛盾。 */
+    @Test
+    fun `a result that cannot be saved is not described as unreadable only`() {
+        store(System.currentTimeMillis())
+        app.healthDatabase.writableDatabase.rawQuery("PRAGMA journal_mode = DELETE", null).use { it.moveToFirst() }
+        assertTrue(app.getDatabasePath("health.db").parentFile!!.setWritable(false))
+        val link = AnsweringLink()
+        sharedLink.value = link
+        app.healthSync.enable()
+        open("health/sync")
+        waitFor("無法讀取或儲存手錶上的健康紀錄")
+        assertEquals(1, link.samples.size)
+        waitFor("1 筆")
     }
 
     @Test
