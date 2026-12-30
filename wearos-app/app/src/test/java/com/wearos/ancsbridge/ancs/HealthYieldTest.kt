@@ -322,6 +322,20 @@ class HealthYieldTest {
         assertResumes()
     }
 
+    /** 插撥：App 回報的只是其中一通，另一通還在。 */
+    @Test
+    fun `the iPhone app reporting the end of one call does not end the wait for another`() {
+        connect()
+        phoneCall(2)
+        phoneCall(3)
+        iPhone.reportCall(AncsConstants.CALL_STATE_ENDED)
+        assertYields()
+        seconds(10 * MINUTE)
+        assertYields()
+        iPhone.remove(2, CALL)
+        assertResumes()
+    }
+
     /** 每次連線的通知編號都從頭開始，前一次的來電不能算到新的通知上。 */
     @Test
     fun `calls from the previous connection are forgotten`() {

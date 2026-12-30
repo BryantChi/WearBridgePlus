@@ -37,6 +37,7 @@ import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
 import com.wearos.ancsbridge.diagnostics.lastExit
 import com.wearos.ancsbridge.diagnostics.readStartMarks
 import com.wearos.ancsbridge.diagnostics.startReason
+import com.wearos.ancsbridge.health.sync.HealthLink
 import com.wearos.ancsbridge.model.AncsEvent
 import com.wearos.ancsbridge.model.AncsNotification
 import com.wearos.ancsbridge.model.ConnectionState
@@ -100,6 +101,11 @@ class AncsService : Service() {
         /** Shared connection state observable by the ViewModel */
         private val _sharedConnectionState = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
         val sharedConnectionState: StateFlow<ConnectionState> = _sharedConnectionState.asStateFlow()
+
+        private val _sharedHealthLink = MutableStateFlow<HealthLink?>(null)
+
+        /** 可用的健康同步通道，沒有時是 null。服務停止後一定是 null。 */
+        val sharedHealthLink: StateFlow<HealthLink?> = _sharedHealthLink.asStateFlow()
 
         private var pausedCheck: () -> Boolean = { true }
 
@@ -213,6 +219,10 @@ class AncsService : Service() {
             connectionManager.callStateEvents.collect { data ->
                 handleCompanionCallState(data)
             }
+        }
+
+        scope.launch {
+            connectionManager.healthLink.collect { _sharedHealthLink.value = it }
         }
 
         // Update service notification and shared state based on connection state
@@ -381,6 +391,8 @@ class AncsService : Service() {
         connectionManager.destroy()
         advertiser.close()
         scope.cancel()
+        // 通道已經作廢，但收集也停了，那個 null 傳不過來。取消之後才設，就不會再有人改回舊的通道
+        _sharedHealthLink.value = null
     }
 
     /**
