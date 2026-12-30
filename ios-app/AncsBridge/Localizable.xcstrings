@@ -431,16 +431,6 @@
         }
       }
     },
-    "Fully Local": {
-      "localizations": {
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "完全在本機"
-          }
-        }
-      }
-    },
     "Go to Bluetooth Settings": {
       "localizations": {
         "zh-Hant": {
@@ -611,12 +601,12 @@
         }
       }
     },
-    "No cloud, no server, no account. Direct Bluetooth Low Energy only. Notification content never leaves your devices.": {
+    "No Cloud Relay": {
       "localizations": {
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "沒有雲端、伺服器，也不用註冊帳號，只使用藍牙直接連線。通知內容不會離開你的裝置。"
+            "value": "不經雲端轉送"
           }
         }
       }
@@ -1337,6 +1327,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "WearBridge"
+          }
+        }
+      }
+    },
+    "WearBridge has no cloud or server of its own, and no account is needed. Notifications go directly over Bluetooth, and their content never leaves your devices.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WearBridge 沒有自己的雲端或伺服器，也不用註冊帳號。通知只透過藍牙直接傳送，內容不會離開你的裝置。"
           }
         }
       }

@@ -432,8 +432,8 @@ struct FeatureDetailSheet: View {
                                       description: "Decline calls with a preset message sent via Siri Shortcuts.")
                         featureDetail(icon: "arrow.triangle.2.circlepath", color: .orange, title: "Auto Reconnect",
                                       description: "Stays connected with exponential backoff. Auto-starts on watch reboot.")
-                        featureDetail(icon: "lock.shield", color: .mint, title: "Fully Local",
-                                      description: "No cloud, no server, no account. Direct Bluetooth Low Energy only. Notification content never leaves your devices.")
+                        featureDetail(icon: "lock.shield", color: .mint, title: "No Cloud Relay",
+                                      description: "WearBridge has no cloud or server of its own, and no account is needed. Notifications go directly over Bluetooth, and their content never leaves your devices.")
                         featureDetail(icon: "waveform", color: .pink, title: "Vibration",
                                       description: "Vibrates for new notifications. The pattern can be changed on the watch.")
                     }

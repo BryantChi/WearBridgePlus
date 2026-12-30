@@ -211,7 +211,8 @@ final class HealthSettingsTests: XCTestCase {
         }
     }
 
-    /// 心率寫進 Apple 健康後，可能經由 iCloud 離開這支 iPhone，所以只能保證通知，不能說「所有資料」
+    /// 心率寫進 Apple 健康後，可能經由 iCloud 離開這支 iPhone，所以只能保證通知，不能說「所有資料」。
+    /// 手錶 App 也會用網路檢查更新，所以不能說「完全在本機」「只使用藍牙」
     func testPrivacyTextsOnlyPromiseWhatIsTrue() throws {
         let path = try XCTUnwrap(Bundle.main.path(forResource: "zh-Hant", ofType: "lproj"))
         let chinese = try XCTUnwrap(Bundle(path: path))
@@ -221,18 +222,19 @@ final class HealthSettingsTests: XCTestCase {
             "StatusView.swift": [
                 "Never miss a call, message, or alert while your phone is across the room. WearBridge mirrors your iPhone notifications to your Wear OS watch in real time — directly over Bluetooth, and their content never leaves your devices.",
                 "Notifications go direct — no servers, no cloud",
-                "No cloud, no server, no account. Direct Bluetooth Low Energy only. Notification content never leaves your devices."],
+                "No Cloud Relay",
+                "WearBridge has no cloud or server of its own, and no account is needed. Notifications go directly over Bluetooth, and their content never leaves your devices."],
             "HowItWorksView.swift": ["Notifications go straight from your iPhone to your watch over a direct Bluetooth connection. They are not sent to any server, cloud, or third party. The companion app is optional — ANCS works at the iOS system level once devices are bonded."]] {
             let source = try String(contentsOf: views.appending(path: file), encoding: .utf8)
             for claim in ["All data stays local", "nothing leaving your devices", "End-to-end local", "Your data never leaves",
-                          "Everything stays between", "No data is sent"] {
+                          "Everything stays between", "No data is sent", "Fully Local", "Direct Bluetooth Low Energy only"] {
                 XCTAssertFalse(source.contains(claim), "\(file)：\(claim)")
             }
             for text in texts {
                 XCTAssertTrue(source.contains(text), text)
                 let translated = chinese.localizedString(forKey: text, value: "missing", table: nil)
                 XCTAssertNotEqual(translated, "missing", text)
-                for claim in ["資料不會離開", "本機", "所有資料"] { XCTAssertFalse(translated.contains(claim), translated) }
+                for claim in ["資料不會離開", "完全在本機", "本機", "所有資料", "只使用藍牙"] { XCTAssertFalse(translated.contains(claim), translated) }
             }
         }
     }
