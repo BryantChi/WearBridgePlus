@@ -111,6 +111,16 @@
         }
       }
     },
+    "Allow": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同意"
+          }
+        }
+      }
+    },
     "Allow Bluetooth access in Settings": {
       "localizations": {
         "zh-Hant": {
@@ -257,6 +267,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "配對過的手錶會自動出現在這裡"
+          }
+        }
+      }
+    },
+    "Check your watch for the reason.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請查看手錶上的原因。"
           }
         }
       }
@@ -581,6 +601,16 @@
         }
       }
     },
+    "No response from your watch": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手錶沒有回應"
+          }
+        }
+      }
+    },
     "No watches detected": {
       "localizations": {
         "zh-Hant": {
@@ -597,6 +627,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "未允許寫入"
+          }
+        }
+      }
+    },
+    "Not completed": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有完成"
           }
         }
       }
@@ -801,6 +841,16 @@
         }
       }
     },
+    "Receive health data from this watch?": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要接收這支手錶的健康資料嗎？"
+          }
+        }
+      }
+    },
     "Reconnection": {
       "localizations": {
         "zh-Hant": {
@@ -901,6 +951,16 @@
         }
       }
     },
+    "Starts at the next connection": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下次連線後開始"
+          }
+        }
+      }
+    },
     "Stays connected with exponential backoff. Auto-starts on watch reboot.": {
       "localizations": {
         "zh-Hant": {
@@ -927,6 +987,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "裝置"
+          }
+        }
+      }
+    },
+    "Sync Now": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即同步"
+          }
+        }
+      }
+    },
+    "Sync Status": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步狀態"
+          }
+        }
+      }
+    },
+    "Sync may be turned off on your watch.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手錶上的同步開關可能沒有開。"
+          }
+        }
+      }
+    },
+    "Syncing starts the next time your watch connects.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手錶下次連線後就會開始同步。"
+          }
+        }
+      }
+    },
+    "Syncing, %lld left": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在同步，還有 %lld 筆"
           }
         }
       }
@@ -977,6 +1087,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "手錶收到通知事件後，會讀取標題、內容和 App 名稱，再以手錶的系統通知顯示，並附上對應的圖示。"
+          }
+        }
+      }
+    },
+    "This watch": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這支手錶"
           }
         }
       }
@@ -1051,6 +1171,16 @@
         }
       }
     },
+    "Up to date": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已是最新"
+          }
+        }
+      }
+    },
     "Version": {
       "localizations": {
         "zh-Hant": {
@@ -1087,6 +1217,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "等待手錶連線"
+          }
+        }
+      }
+    },
+    "Waiting for your watch": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等手錶回應"
           }
         }
       }

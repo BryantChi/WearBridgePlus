@@ -1,0 +1,197 @@
+import Combine
+import HealthKit
+import SwiftUI
+import Vision
+import XCTest
+@testable import AncsBridge
+
+/// 把真的頁面放進視窗，操作真的開關，再辨識畫面上的文字。
+/// 只測 `HealthAuthorization` 的話，畫面接錯（例如把「未允許」顯示成「已允許」）不會被發現。
+@MainActor
+final class HealthSettingsViewTests: XCTestCase {
+
+    private final class FakeStore: HealthAuthorizing {
+        var isAvailable = true
+        var status = HKAuthorizationStatus.notDetermined
+        private(set) var requests = 0
+        func authorizationStatus(for type: HKObjectType) -> HKAuthorizationStatus { status }
+        func requestAuthorization(toShare: Set<HKSampleType>, read: Set<HKObjectType>) async throws {
+            requests += 1
+            status = .sharingAuthorized
+        }
+    }
+
+    private let store = FakeStore()
+    private let watchId = UUID(), device = UUID()
+    private var suite: String!
+    private var settings: SettingsStore!
+    private var sync: SyncSession!
+    private var window: UIWindow?
+    private var sent = 0
+
+    override func setUp() async throws {
+        suite = "HealthSettingsViewTests-\(UUID().uuidString)"
+        settings = SettingsStore(defaults: UserDefaults(suiteName: suite)!)
+        sync = SyncSession(settings: settings, store: store, write: { _, _ in .init(result: .ok) }, schedule: { _, _ in AnyCancellable {} })
+        sync.send = { [unowned self] _, _ in sent += 1; return true }
+    }
+
+    override func tearDown() async throws {
+        window?.isHidden = true
+        window = nil
+        UserDefaults().removePersistentDomain(forName: suite)
+    }
+
+    private func open() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        // 固定用英文，辨識結果才不會隨模擬器的語言改變
+        window.rootViewController = UIHostingController(rootView: NavigationStack {
+            HealthSettingsView(settings: settings, sync: sync, store: self.store)
+        }.environment(\.locale, Locale(identifier: "en")))
+        window.makeKeyAndVisible()
+        self.window = window
+        await eventually { self.toggle != nil }
+        await redraw()
+    }
+
+    private func redraw() async {
+        for _ in 0..<10 {
+            window?.layoutIfNeeded()
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    private var toggle: UISwitch? {
+        var views: [UIView] = window.map { [$0] } ?? []
+        while let view = views.popLast() {
+            if let toggle = view as? UISwitch { return toggle }
+            views += view.subviews
+        }
+        return nil
+    }
+
+    /// 和使用者按下時一樣，由開關元件通知畫面
+    private func setSwitch(_ isOn: Bool) async throws {
+        let toggle = try XCTUnwrap(toggle)
+        toggle.setOn(isOn, animated: false)
+        toggle.sendActions(for: .valueChanged)
+        await settle()
+        await redraw()
+    }
+
+    private func texts() throws -> [String] {
+        let window = try XCTUnwrap(window)
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLanguages = ["en-US"]
+        try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+    }
+
+    // MARK: - 開關與授權
+
+    func testOpeningThePageNeverRequestsAuthorization() async throws {
+        settings.writeToHealth = true
+        try await open()
+        XCTAssertEqual(store.requests, 0)
+        XCTAssertEqual(toggle?.isOn, true)
+        XCTAssertTrue(try texts().contains("Finish Authorization"))
+    }
+
+    func testSwitchGoesThroughAuthorization() async throws {
+        try await open()
+        XCTAssertEqual(toggle?.isOn, false)
+        try await setSwitch(true)
+        XCTAssertEqual(store.requests, 1, "打開時要要求授權")
+        XCTAssertTrue(settings.writeToHealth)
+        try await setSwitch(false)
+        XCTAssertFalse(settings.writeToHealth)
+        XCTAssertEqual(store.requests, 1)
+    }
+
+    func testDeniedIsNeverShownAsAllowed() async throws {
+        settings.writeToHealth = true
+        store.status = .sharingDenied
+        try await open()
+        let denied = try texts()
+        XCTAssertTrue(denied.contains("Not allowed to write"), "\(denied)")
+        XCTAssertFalse(denied.contains("Allowed"))
+        store.status = .sharingAuthorized
+        try await open()
+        let allowed = try texts()
+        XCTAssertTrue(allowed.contains("Allowed"), "\(allowed)")
+    }
+
+    // MARK: - 確認手錶與同步狀態
+
+    private func hello(_ id: UUID, pending: UInt32 = 12) {
+        sync.receive(SyncMessage.hello(.init(session: .random(in: 1...9999), minVersion: 1, maxVersion: 1, kinds: 1, watchId: id,
+                                             watchTime: Int64(Date().timeIntervalSince1970 * 1000), pending: pending, manufacturer: "Example Maker",
+                                             model: "Example Watch", appVersion: "1.0.13")).encoded(), from: device)
+    }
+
+    func testSyncSectionsAppearOnlyWhileTheSwitchIsOn() async throws {
+        store.status = .sharingAuthorized
+        try await open()
+        sync.subscribed(device)
+        hello(watchId)
+        await redraw()
+        let off = try texts()
+        for text in ["Sync Now", "Sync Status", "Example Watch"] { XCTAssertFalse(off.contains(text), text) }
+
+        settings.writeToHealth = true
+        await redraw()
+        let on = try texts()
+        for text in ["Sync Now", "Not completed", "Example Watch", "Example Maker", "Receive health data from this watch?"] {
+            XCTAssertTrue(on.contains(text), "\(text)：\(on)")
+        }
+        XCTAssertFalse(on.joined().uppercased().contains(watchId.uuidString.prefix(8)), "不顯示識別碼")
+        XCTAssertEqual(settings.approvedWatches, [], "沒有按就不接收")
+
+        settings.approvedWatches = [watchId]
+        hello(watchId)
+        await redraw()
+        let syncing = try texts()
+        XCTAssertTrue(syncing.contains("Syncing, 12 left"), "\(syncing)")
+    }
+
+    // MARK: - 文字
+
+    private let authorizationTexts: [(HealthAuthorization.Status, Bool, String)] = [
+        (.allowed, false, "Allowed"), (.denied, false, "Not allowed to write"), (.notAsked, false, "Authorization not finished"),
+        (.notAsked, true, "Not completed. Please try again."), (.unavailable, false, "Not supported on this device")]
+
+    private let syncTexts: [(SyncSession.Status, String, String?)] = [
+        (.nextConnection, "Starts at the next connection", "Syncing starts the next time your watch connects."),
+        (.waitingForWatch, "Waiting for your watch", nil), (.syncing(remaining: 3), "Syncing, %lld left", nil), (.upToDate, "Up to date", nil),
+        (.noResponse, "No response from your watch", "Sync may be turned off on your watch."),
+        (.incomplete, "Not completed", "Check your watch for the reason.")]
+
+    func testEveryStatusHasItsOwnText() {
+        for (status, failed, text) in authorizationTexts {
+            XCTAssertEqual(HealthSettingsView.text(for: status, requestFailed: failed).key, text)
+        }
+        for (status, text, hint) in syncTexts {
+            XCTAssertEqual(HealthSettingsView.text(for: status).key, text)
+            XCTAssertEqual(HealthSettingsView.hint(for: status)?.key, hint)
+        }
+    }
+
+    /// 這些文字由函式提供，既有的翻譯測試只看得到直接寫在 `Text("…")` 裡的
+    func testEveryStatusIsTranslated() throws {
+        let path = try XCTUnwrap(Bundle.main.path(forResource: "zh-Hant", ofType: "lproj"))
+        let chinese = try XCTUnwrap(Bundle(path: path))
+        for key in authorizationTexts.map(\.2) + syncTexts.flatMap({ [$0.1, $0.2] }).compactMap({ $0 }) + ["This watch"] {
+            XCTAssertNotEqual(chinese.localizedString(forKey: key, value: "missing", table: nil), "missing", key)
+        }
+    }
+
+    func testWatchWithoutAModelStillHasAName() {
+        func name(_ model: String) -> String {
+            HealthSettingsView.name(of: .init(id: watchId, manufacturer: "Example Maker", model: model, appVersion: ""))
+        }
+        XCTAssertEqual(name("Example Watch"), "Example Watch")
+        for empty in ["", " \n"] { XCTAssertEqual(name(empty), String(localized: "This watch")) }
+    }
+}

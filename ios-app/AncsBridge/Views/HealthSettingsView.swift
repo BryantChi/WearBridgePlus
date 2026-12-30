@@ -1,12 +1,15 @@
+import HealthKit
 import SwiftUI
 
 struct HealthSettingsView: View {
     @ObservedObject private var settings: SettingsStore
     @StateObject private var authorization: HealthAuthorization
+    @ObservedObject private var sync: SyncSession
 
-    init(settings: SettingsStore) {
+    init(settings: SettingsStore, sync: SyncSession, store: @autoclosure @escaping () -> HealthAuthorizing = HKHealthStore()) {
         self.settings = settings
-        _authorization = StateObject(wrappedValue: HealthAuthorization(settings: settings))
+        self.sync = sync
+        _authorization = StateObject(wrappedValue: HealthAuthorization(settings: settings, store: store()))
     }
 
     var body: some View {
@@ -25,10 +28,30 @@ struct HealthSettingsView: View {
                 }
             }
 
+            if settings.writeToHealth, let watch = sync.unapprovedWatch {
+                Section {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: Self.name(of: watch))
+                        if !watch.manufacturer.isEmpty {
+                            Text(verbatim: watch.manufacturer)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    // 同意的是畫面上這一支，按下的瞬間可能已經換成別支
+                    Button("Allow") { sync.approve(watch) }
+                } header: {
+                    Text("Receive health data from this watch?")
+                        .textCase(nil)
+                }
+            }
+
             // 開關關閉而且還沒問過時，沒有狀態可以說明
             if settings.writeToHealth || authorization.status != .notAsked {
                 Section {
-                    LabeledContent("Heart Rate") { status }
+                    LabeledContent("Heart Rate") {
+                        Text(Self.text(for: authorization.status, requestFailed: authorization.requestFailed))
+                    }
 
                     if authorization.status == .notAsked {
                         Button("Finish Authorization") { authorization.request() }
@@ -49,6 +72,14 @@ struct HealthSettingsView: View {
                         Text("Not synced yet")
                     }
                 }
+                if settings.writeToHealth {
+                    if let status = sync.status {
+                        LabeledContent("Sync Status") { Text(Self.text(for: status)) }
+                    }
+                    Button("Sync Now") { sync.syncNow() }
+                }
+            } footer: {
+                if settings.writeToHealth, let hint = sync.status.flatMap(Self.hint) { Text(hint) }
             }
         }
         .navigationTitle("Apple Health")
@@ -56,13 +87,42 @@ struct HealthSettingsView: View {
         .onAppear { authorization.refresh() }
     }
 
-    @ViewBuilder private var status: some View {
-        switch authorization.status {
-        case .allowed: Text("Allowed")
-        case .denied: Text("Not allowed to write")
-        case .notAsked where authorization.requestFailed: Text("Not completed. Please try again.")
-        case .notAsked: Text("Authorization not finished")
-        case .unavailable: Text("Not supported on this device")
+    // MARK: - 狀態的文字
+
+    // 畫面只能用這裡的文字，測試才抓得到狀態與文字對錯
+
+    static func text(for status: HealthAuthorization.Status, requestFailed: Bool) -> LocalizedStringResource {
+        switch status {
+        case .allowed: "Allowed"
+        case .denied: "Not allowed to write"
+        case .notAsked where requestFailed: "Not completed. Please try again."
+        case .notAsked: "Authorization not finished"
+        case .unavailable: "Not supported on this device"
         }
+    }
+
+    static func text(for status: SyncSession.Status) -> LocalizedStringResource {
+        switch status {
+        case .nextConnection: "Starts at the next connection"
+        case .waitingForWatch: "Waiting for your watch"
+        case .syncing(let remaining): "Syncing, \(remaining) left"
+        case .upToDate: "Up to date"
+        case .noResponse: "No response from your watch"
+        case .incomplete: "Not completed"
+        }
+    }
+
+    static func hint(for status: SyncSession.Status) -> LocalizedStringResource? {
+        switch status {
+        case .nextConnection: "Syncing starts the next time your watch connects."
+        case .noResponse: "Sync may be turned off on your watch."
+        case .incomplete: "Check your watch for the reason."
+        case .waitingForWatch, .syncing, .upToDate: nil
+        }
+    }
+
+    static func name(of watch: WatchInfo) -> String {
+        let model = watch.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        return model.isEmpty ? String(localized: "This watch") : model
     }
 }

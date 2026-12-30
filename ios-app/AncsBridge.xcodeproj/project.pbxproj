@@ -39,6 +39,7 @@
 		C2A3D4E5F60718293A4B5C15 /* SyncSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A3D4E5F60718293A4B5C14 /* SyncSessionTests.swift */; };
 		C2A3D4E5F60718293A4B5C17 /* HealthSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A3D4E5F60718293A4B5C16 /* HealthSyncService.swift */; };
 		C2A3D4E5F60718293A4B5C19 /* HealthSyncServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A3D4E5F60718293A4B5C18 /* HealthSyncServiceTests.swift */; };
+		C2A3D4E5F60718293A4B5C1B /* HealthSettingsViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A3D4E5F60718293A4B5C1A /* HealthSettingsViewTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -88,6 +89,7 @@
 		C2A3D4E5F60718293A4B5C14 /* SyncSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncSessionTests.swift; sourceTree = "<group>"; };
 		C2A3D4E5F60718293A4B5C16 /* HealthSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthSyncService.swift; sourceTree = "<group>"; };
 		C2A3D4E5F60718293A4B5C18 /* HealthSyncServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthSyncServiceTests.swift; sourceTree = "<group>"; };
+		C2A3D4E5F60718293A4B5C1A /* HealthSettingsViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthSettingsViewTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -166,6 +168,7 @@
 				5DAFE504FCCF42292D6F4FE8 /* AncsBridgeTests.swift */,
 				C2A3D4E5F60718293A4B5C0A /* HealthPermissionTests.swift */,
 				C2A3D4E5F60718293A4B5C10 /* HealthSettingsTests.swift */,
+				C2A3D4E5F60718293A4B5C1A /* HealthSettingsViewTests.swift */,
 				C2A3D4E5F60718293A4B5C18 /* HealthSyncServiceTests.swift */,
 				C2A3D4E5F60718293A4B5C08 /* HealthWriterTests.swift */,
 				C2A3D4E5F60718293A4B5C03 /* SyncMessagesTests.swift */,
@@ -330,6 +333,7 @@
 				EE03FF684C5486654CB942D5 /* AncsBridgeTests.swift in Sources */,
 				C2A3D4E5F60718293A4B5C0B /* HealthPermissionTests.swift in Sources */,
 				C2A3D4E5F60718293A4B5C11 /* HealthSettingsTests.swift in Sources */,
+				C2A3D4E5F60718293A4B5C1B /* HealthSettingsViewTests.swift in Sources */,
 				C2A3D4E5F60718293A4B5C19 /* HealthSyncServiceTests.swift in Sources */,
 				C2A3D4E5F60718293A4B5C09 /* HealthWriterTests.swift in Sources */,
 				C2A3D4E5F60718293A4B5C04 /* SyncMessagesTests.swift in Sources */,
