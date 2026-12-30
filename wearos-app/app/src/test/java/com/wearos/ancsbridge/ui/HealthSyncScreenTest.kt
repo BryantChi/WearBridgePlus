@@ -40,6 +40,8 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory
 import androidx.navigation.NavHostController
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -70,6 +72,7 @@ import com.wearos.ancsbridge.health.sync.waitUntil
 import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.ui.theme.AncsBridgeTheme
 import com.wearos.ancsbridge.update.UpdateMode
+import com.wearos.ancsbridge.viewmodel.MainViewModel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -812,7 +815,12 @@ class OpenAppOnSyncPageTest {
 
     init {
         app.setUpdateMode(UpdateMode.OFF) // 測試時不要真的連上 GitHub
+        forgetPreviousApp()
     }
+
+    /** AndroidX 只記住整個行程的第一個 Application，不清掉的話，MainActivity 的 ViewModel 會用到前一項測試的。 */
+    private fun forgetPreviousApp() =
+        AndroidViewModelFactory::class.java.getDeclaredField("_instance").apply { isAccessible = true }.set(null, null)
 
     @After
     fun stop() = app.healthDatabase.close()
@@ -836,6 +844,9 @@ class OpenAppOnSyncPageTest {
         val fromList = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setComponent(ComponentName(app, MainActivity::class.java))
         ActivityScenario.launch<MainActivity>(fromList).use { scenario ->
+            scenario.onActivity {
+                assertSame("畫面用的不是這項測試的 App", app, ViewModelProvider(it)[MainViewModel::class.java].getApplication())
+            }
             press("健康與運動")
             press("同步到 iPhone")
             assertOnSyncPage()
