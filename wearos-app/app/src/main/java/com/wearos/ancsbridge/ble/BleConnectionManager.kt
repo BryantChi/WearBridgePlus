@@ -178,6 +178,8 @@ class BleConnectionManager(
     /** 訂閱 ANCS 之後才恢復的：iPhone App 的通話狀態與音樂。 */
     private var optionalServices: Job? = null
 
+    val silentLinkPause = SilentLinkPause()
+
     private var serviceDiscoveryRetries = 0
     private var notificationSourceChar: BluetoothGattCharacteristic? = null
     private var controlPointChar: BluetoothGattCharacteristic? = null
@@ -524,6 +526,7 @@ class BleConnectionManager(
         if (gatt !== link) return
         Log.w(TAG, "Linked, but no answer from ${link.device.logId}")
         record(DiagnosticEvent.CONNECT_FAILED, null)
+        silentLinkPause.onSilent()
         gatt = null // 先放掉，接下來的斷線通知才不會被當成「剛接通就斷線」而馬上重連
         link.disconnect()
         link.close()
@@ -862,7 +865,7 @@ class BleConnectionManager(
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
             Log.i(TAG, "Scheduling reconnect in ${reconnectDelay}ms")
-            delay(nextReconnectDelay())
+            delay(maxOf(nextReconnectDelay(), silentLinkPause.remainingMs))
             targetDevice?.let { reconnect(it) }
         }
     }

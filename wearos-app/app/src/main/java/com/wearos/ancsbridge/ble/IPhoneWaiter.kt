@@ -84,6 +84,7 @@ class IPhoneWaiter(
         if (!connectionManager.expectsIPhone) return
         if (job?.isActive == true) return
         job = scope.launch {
+            delay(connectionManager.silentLinkPause.remainingMs)
             // 配對期間暫停，等配對結束再繼續
             advertiser.isPairing.collectLatest { pairing -> if (!pairing) waitWhilePaired() }
         }
@@ -97,6 +98,7 @@ class IPhoneWaiter(
 
     /** 重新從最短的間隔開始：連上了，或藍牙重新開啟。 */
     fun resetPauses() {
+        connectionManager.silentLinkPause.skip()
         pause = FIRST_PAUSE_MS
         attemptsLeft = MAX_ATTEMPTS
         claimsLeft = MAX_CLAIMS
@@ -108,6 +110,7 @@ class IPhoneWaiter(
 
     /** 使用者按了「重新連線」。背景嘗試的次數不歸零，否則一直按就會讓藍牙卡住。 */
     fun askedByUser() {
+        connectionManager.silentLinkPause.skip()
         // iPhone 多半剛回到旁邊，這次沒接上也要很快再試
         pause = FIRST_PAUSE_MS
         claimPause = FIRST_CLAIM_PAUSE_MS

@@ -508,6 +508,7 @@ class AncsService : Service() {
             return
         }
 
+        if (!event.isPreExisting) connectionManager.silentLinkPause.reset()
         Log.d(TAG, "NS event: id=${event.eventId} cat=${event.categoryId} uid=${event.notificationUid}")
 
         when {
