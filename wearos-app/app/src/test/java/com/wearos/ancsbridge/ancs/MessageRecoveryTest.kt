@@ -338,7 +338,7 @@ class MessageRecoveryTest {
         assertNull(shown(2))
     }
 
-    /** 手錶最多留 20 則。iPhone 送來的順序不一定，要留下時間最新的，也不能擠掉剛收到的。 */
+    /** 手錶最多留 [LIMIT] 則。iPhone 送來的順序不一定，要留下時間最新的，也不能擠掉剛收到的。 */
     @Test
     fun `only the newest messages are kept`() {
         connectAndReceiveOne()
@@ -348,9 +348,9 @@ class MessageRecoveryTest {
         reconnect()
         val start = later(1)
         receive(100, later(60))
-        (30 downTo 2).forEach { receive(it, start + it * 1_000L, flags = OLD) }
+        (50 downTo 2).forEach { receive(it, start + it * 1_000L, flags = OLD) }
         assertNotNull("剛收到的", shown(100))
-        assertEquals((12..30).toList(), (1..30).filter { shown(it) != null })
+        assertEquals((52 - LIMIT..50).toList(), (1..50).filter { shown(it) != null })
     }
 
     /** 使用者已經滑掉的不佔位置。清單是空的，補收的訊息卻說放不下，使用者就永遠看不到。 */
@@ -358,12 +358,12 @@ class MessageRecoveryTest {
     fun `messages swiped away make room for missed ones`() {
         connectAndReceiveOne()
         val missed = later(1)
-        (2..21).forEach { receive(it, later(1)) }
+        (2..LIMIT + 1).forEach { receive(it, later(1)) }
         iPhone.dropLink()
         app.getSystemService(NotificationManager::class.java).cancelAll()
         reconnect()
-        receive(50, missed, flags = OLD)
-        assertQuiet(50)
+        receive(90, missed, flags = OLD)
+        assertQuiet(90)
     }
 
     /** iPhone 的通知中心可能有上百則，一口氣送到時一則都不能掉。 */
@@ -508,16 +508,16 @@ class MessageRecoveryTest {
         assertNotEquals(before, session(1))
     }
 
-    /** 服務重新啟動後，還留在手錶上的也要算進 20 則，否則超過系統上限後，新訊息會被系統丟掉。 */
+    /** 服務重新啟動後，還留在手錶上的也要算進上限，否則超過系統上限後，新訊息會被系統丟掉。 */
     @Test
     fun `messages left from before a restart count towards the limit`() {
         lastHandled(clock)
         connect()
-        (1..20).forEach { receive(it, later(1)) }
+        (1..LIMIT).forEach { receive(it, later(1)) }
         restartWatch()
-        receive(21, later(1))
+        receive(LIMIT + 1, later(1))
         // 第 1 則提醒過，其餘是剛連上時一起送到的，只列出來。所以離開的是沒有提醒過的裡面最舊的
-        assertEquals(listOf(1) + (3..21), (1..21).filter { shown(it) != null })
+        assertEquals(listOf(1) + (3..LIMIT + 1), (1..LIMIT + 1).filter { shown(it) != null })
     }
 
     // endregion

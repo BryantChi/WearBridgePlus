@@ -20,7 +20,7 @@ import java.time.Duration
 /** 一則貼出的訊息。[alerts] 是走會提醒的頻道。 */
 internal data class Post(val text: String?, val alerts: Boolean)
 
-/** 記下每一次貼出。清單上最多只有 20 則，看清單會少算。 */
+/** 記下每一次貼出與取消。清單上最多只有 [LIMIT] 則，看清單會少算。 */
 @Implements(NotificationManager::class)
 class PostLog : ShadowNotificationManager() {
     internal val posts = mutableListOf<Post>()
@@ -34,7 +34,19 @@ class PostLog : ShadowNotificationManager() {
         all += id to notification
         super.notify(tag, id, notification)
     }
+
+    /** App 取消的訊息。 */
+    internal val cancelled = mutableListOf<Int>()
+
+    @Implementation
+    override fun cancel(tag: String?, id: Int) {
+        if (id >= 1000) cancelled += id
+        super.cancel(tag, id)
+    }
 }
+
+/** 手錶上最多列出幾則訊息。 */
+internal const val LIMIT = 38
 
 /** iPhone 一次送來很多通知時共用的動作。舊通知有 146 則，和 2026-12-29 發生時差不多。 */
 abstract class BurstHarness {
@@ -81,9 +93,14 @@ abstract class BurstHarness {
 
     /** 服務已經結束，再次啟動並連線。 */
     protected fun startAgain() {
+        startOver()
+        connect()
+    }
+
+    /** 服務已經結束，準備好再次啟動，還沒連線。 */
+    protected fun startOver() {
         idle()
         service = Robolectric.buildService(AncsService::class.java)
-        connect()
     }
 
     protected fun dropLink() {

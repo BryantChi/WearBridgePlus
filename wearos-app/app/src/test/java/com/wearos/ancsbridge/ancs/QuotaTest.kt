@@ -7,6 +7,8 @@ import android.os.Looper
 import androidx.core.app.NotificationCompat
 import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.diagnostics.Moment
+import com.wearos.ancsbridge.model.AncsNotification
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,7 +20,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowNotificationManager
+import java.text.SimpleDateFormat
 import java.time.Duration
+import java.util.Locale
 
 /** 手錶上系統處理貼出與取消，最久過了這麼多毫秒。 */
 private const val LONGEST_LAG = 1_510L
@@ -81,11 +85,39 @@ class QuotaTest {
     @Test
     fun `a new message is never dropped while the system lags behind`() {
         fun most(updates: Int) = listOf(10L, 1_060L, LONGEST_LAG).flatMap { lag ->
-            listOf(100L, 250L, 500L).map { gap -> burst(capacity = 38, lag, gap, updates) }
+            listOf(100L, 250L, 500L).map { gap -> burst(capacity = LIMIT, lag, gap, updates) }
         }.max()
         assertEquals("38 則訊息、8 則固定的", 46, most(updates = 0))
         assertEquals("再加上 3 則正在更新", 49, most(updates = 3))
     }
+
+    /** 補收時整張清單可能一次換掉，接著又來新訊息。 */
+    @Test
+    fun `a whole new list posted at once is not dropped either`() {
+        val shown = fullList(LIMIT)
+        system.start(LONGEST_LAG)
+        val missed = (1L..60L).map { i ->
+            val uid = 1_000 + i
+            val time = start + 1_000_000 + i * 1000
+            MissedBatch.Message(read(uid, time), Moment.now()) {
+                shown.show(shown.idFor(uid), notification(time), alerts = false, isMissed = true)
+            }
+        }
+        shown.choose(missed).forEach { it.show() }
+        (1L..10L).forEach {
+            shown.receive(9_000_000 + it)
+            idleFor(Duration.ofMillis(100))
+        }
+        idleFor(Duration.ofSeconds(5))
+        assertEquals(0, system.dropped)
+        assertEquals(LIMIT, app.messages.size)
+    }
+
+    private fun read(uid: Long, time: Long) = AncsNotification(
+        uid, categoryId = 4, eventFlags = 0, appIdentifier = "app", title = "", subtitle = null, message = "$uid",
+        date = SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US).format(time),
+        appDisplayName = null, positiveActionLabel = null, negativeActionLabel = null
+    )
 
     /** 被系統丟掉，或使用者馬上滑掉的，App 永遠查不到。不能一直替它留位置，否則看得到的會越來越少。 */
     @Test

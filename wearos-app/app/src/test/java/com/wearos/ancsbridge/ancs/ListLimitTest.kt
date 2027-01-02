@@ -11,7 +11,7 @@ import org.robolectric.annotation.Config
 
 private const val HOUR = 3_600_000L
 
-/** 手錶最多列出 20 則。放滿之後，哪些留下、哪些被擠掉。 */
+/** 手錶最多列出 [LIMIT] 則。放滿之後，哪些留下、哪些被擠掉。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], shadows = [TrackingBluetoothManager::class, PostLog::class])
 class ListLimitTest : BurstHarness() {
@@ -26,9 +26,9 @@ class ListLimitTest : BurstHarness() {
     }
 
     private fun fill(time: (Int) -> Long) {
-        repeat(20) { send(1 + it, "滿 $it", time(it)) }
+        repeat(LIMIT) { send(1 + it, "滿 $it", time(it)) }
         answerAll()
-        assertEquals(20, listed.size)
+        assertEquals(LIMIT, listed.size)
     }
 
     /** 對方剛才沒有網路時，訊息標示的時間會比較早。手錶才剛震動，下一則一到就不見，使用者會找不到是哪一則。 */
@@ -40,7 +40,7 @@ class ListLimitTest : BurstHarness() {
         send(101, "下一則")
         answerAll()
         assertTrue(listed.containsAll(listOf("早 3 小時", "下一則")))
-        assertEquals(20, listed.size)
+        assertEquals(LIMIT, listed.size)
     }
 
     /** 行事曆的時間可能在未來。看時間排的話它們永遠最新，之後每一則新訊息都會被下一則擠掉。 */

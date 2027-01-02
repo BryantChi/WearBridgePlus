@@ -96,7 +96,6 @@ class AncsService : Service() {
         // App 名稱只是輔助資訊，等太久會拖慢通知，寧可先用內建名稱
         private const val APP_NAME_TIMEOUT_MS = 1_500L
         private const val STABLE_CONNECTION_MS = 60_000L
-        private const val MAX_ACTIVE_NOTIFICATIONS = 20 // Android 的上限是每個 App 50 則，還要留給其他通知
 
         /** Shared connection state observable by the ViewModel */
         private val _sharedConnectionState = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
@@ -142,6 +141,7 @@ class AncsService : Service() {
 
     // 排隊中、處理中與等待重試的事件。讀取內容和 App 名稱都要等 iPhone 回應，這段期間通知可能已在 iPhone 上被清除。
     private val unfinishedEvents = mutableListOf<QueuedEvent>()
+    private val missedBatch = MissedBatch()
 
     private class QueuedEvent(val event: AncsEvent, val session: AncsSession) {
         /** 收到事件的時間。前面排隊的多，或 iPhone 停住不回答時，讀到內容可能是好幾分鐘後。 */
@@ -168,7 +168,7 @@ class AncsService : Service() {
         pausedCheck = { connectionManager.isUserDisconnected }
         waiter = IPhoneWaiter(this, scope, connectionManager, advertiser, diagnostics::record)
         notificationManager = getSystemService(NotificationManager::class.java)
-        shownNotifications = ShownNotifications(this, MAX_ACTIVE_NOTIFICATIONS, app.messageGroup)
+        shownNotifications = ShownNotifications(this, ShownNotifications.CAPACITY, app.messageGroup)
         missedMessages = MissedMessages(this)
         vibrator = getSystemService(Vibrator::class.java)
 
@@ -241,6 +241,8 @@ class AncsService : Service() {
                     }
                     isSessionActive = true
                 } else if (isSessionActive) {
+                    // 已經讀到的先列出來，iPhone 不知道多久才會回來
+                    showMissed(isDone = true)
                     isSessionActive = false
                     requester.onLinkLost()
                     diagnostics.record(DiagnosticEvent.DISCONNECTED)
@@ -380,7 +382,8 @@ class AncsService : Service() {
         connectionManager.destroy()
         advertiser.close()
         scope.cancel()
-        // 訊息會留在手錶上，已經數到的也要留下
+        // 訊息會留在手錶上，已經讀到和數到的也要留下
+        showMissed(isDone = true)
         shownNotifications.updateUnlisted(isDone = true)
     }
 
@@ -525,6 +528,7 @@ class AncsService : Service() {
             }
             event.isRemoved -> {
                 dropUnfinished(event.notificationUid)
+                missedBatch.remove(event.notificationUid)
                 shownNotifications.cancel(event.notificationUid)
                 redeliveryFilter.onRemoved(event.notificationUid)
                 if (event.notificationUid == ongoingCallUid) {
@@ -585,15 +589,20 @@ class AncsService : Service() {
         scope.launch {
             while (true) {
                 val queued = eventQueue.next()
-                if (process(queued)) {
-                    unfinishedEvents -= queued
-                    saveProgress()
-                } else {
-                    readAgainLater(queued)
-                }
-                shownNotifications.updateUnlisted(isDone = unfinishedEvents.isEmpty())
+                if (process(queued)) unfinishedEvents -= queued else readAgainLater(queued)
+                val isDone = unfinishedEvents.isEmpty()
+                showMissed(isDone) // 要在記錄收到哪裡之前
+                saveProgress()
+                shownNotifications.updateUnlisted(isDone)
             }
         }
+    }
+
+    private fun showMissed(isDone: Boolean) {
+        val missed = missedBatch.take(isDone)
+        // 放不下的也算處理過了，已經寫在卡片上
+        missed.forEach { redeliveryFilter.remember(it.notification, it.receivedAt.elapsed) }
+        shownNotifications.choose(missed).forEach { it.show() }
     }
 
     /** 等待時不佔用佇列，其他訊息照常處理。 */
@@ -649,20 +658,20 @@ class AncsService : Service() {
 
         // iOS re-adds some notifications under a new uid without the PreExisting flag
         // (the Phone app's missed call, after every call). Announce each one once.
-        if (redeliveryFilter.isRedelivery(notification, queued.receivedAt.elapsed)) {
+        val receivedAt = queued.receivedAt.elapsed
+        if (redeliveryFilter.isRedelivery(notification, receivedAt) || missedBatch.isRedelivery(notification, receivedAt)) {
             Log.d(TAG, "Skipping redelivered notification uid=${notification.uid}")
             return
         }
 
         val appName = resolveAppName(notification.appIdentifier)
         if (isStale(queued)) return
-        // 確定要處理了才記下。等 App 名稱時斷線的話，重連後 iPhone 會再送一次，那時還要顯示
-        redeliveryFilter.remember(notification, queued.receivedAt.elapsed)
         val delivery = deliveryOf(queued, notification)
         // 被過濾的 App 也要記下來，使用者才能在設定裡找到它並改回來
         app.notificationSettings.recordApp(notification.appIdentifier, appName ?: notification.appIdentifier)
         if (delivery == Delivery.DROP) {
             Log.d(TAG, "Filtered out by app rule uid=${notification.uid}")
+            redeliveryFilter.remember(notification, receivedAt)
             diagnostics.record(DiagnosticEvent.NOTIFICATION_FILTERED)
             return
         }
@@ -674,7 +683,25 @@ class AncsService : Service() {
         val icon = AppIconMapper.getIcon(this, notification.appIdentifier, notification.categoryId, appName)
         val color = AppIconMapper.getColor(notification.appIdentifier)
         val avatar = Avatar.ofApp(this, icon, color, AppIconMapper.getLogo(notification.appIdentifier))
+        val card = Card(plan, appLabel, icon, color, avatar)
 
+        // 通話中的要馬上看得到，那是用手錶掛斷的入口
+        if (queued.isMissed && notification.categoryId != AncsConstants.CATEGORY_ACTIVE_CALL) {
+            missedBatch.add(MissedBatch.Message(notification, queued.receivedAt) { show(queued, notification, delivery, card) })
+        } else {
+            // 確定要處理了才記下。等 App 名稱時斷線的話，重連後 iPhone 會再送一次，那時還要顯示
+            redeliveryFilter.remember(notification, receivedAt)
+            missedBatch.remove(notification.uid)
+            show(queued, notification, delivery, card)
+        }
+    }
+
+    /** 圖示要先畫好：補收的會一次列出幾十則，那時才畫會擋住剛收到的訊息。 */
+    private class Card(
+        val plan: NotificationPlan, val appLabel: String, val icon: IconCompat, val color: Int, val avatar: IconCompat
+    )
+
+    private fun show(queued: QueuedEvent, notification: AncsNotification, delivery: Delivery, card: Card) {
         val contentIntent = PendingIntent.getActivity(
             this, 0,
             MainActivity.openIntent(this),
@@ -682,23 +709,19 @@ class AncsService : Service() {
         )
 
         // Layout: contentTitle = sender, contentText = message preview, subText = app name
-        val senderName = plan.title
-        val messagePreview = plan.text
+        val senderName = card.plan.title
+        val messagePreview = card.plan.text
         val notifTime = AncsSession.parseDate(notification.date) ?: System.currentTimeMillis()
-        if (queued.isMissed && shownNotifications.isFullOfNewerThan(notifTime)) {
-            shownNotifications.skipMissed()
-            return
-        }
         val notifId = shownNotifications.idFor(notification.uid)
 
-        val builder = NotificationCompat.Builder(this, plan.channelId)
-            .setSmallIcon(icon)
-            .setColor(color)
+        val builder = NotificationCompat.Builder(this, card.plan.channelId)
+            .setSmallIcon(card.icon)
+            .setColor(card.color)
             // 有的手錶顯示這張、有的顯示 MessagingStyle 裡的頭像，兩邊都給同一張
-            .setLargeIcon(avatar.toIcon(this))
+            .setLargeIcon(card.avatar.toIcon(this))
             .setContentTitle(senderName)
             .setContentText(messagePreview)
-            .setSubText(appLabel)
+            .setSubText(card.appLabel)
             .setTicker("$senderName: $messagePreview")
             .setWhen(notifTime)
             .setShowWhen(true)
@@ -714,7 +737,7 @@ class AncsService : Service() {
         // in the heads-up overlay, matching native Android-paired notification style.
         // BigTextStyle only shows body in expanded view, not the overlay.
         if (messagePreview.isNotEmpty()) {
-            builder.setStyle(messagingStyle(plan, avatar, appLabel, notifTime))
+            builder.setStyle(messagingStyle(card.plan, card.avatar, card.appLabel, notifTime))
         }
 
         addActions(builder, notification, notifId)
@@ -734,7 +757,7 @@ class AncsService : Service() {
         )
         diagnostics.record(DiagnosticEvent.NOTIFICATION_SHOWN)
         app.history.record(
-            HistoryItem(notifId, appLabel, senderName, messagePreview, notifTime),
+            HistoryItem(notifId, card.appLabel, senderName, messagePreview, notifTime),
             enabled = settings.keepHistory
         )
     }

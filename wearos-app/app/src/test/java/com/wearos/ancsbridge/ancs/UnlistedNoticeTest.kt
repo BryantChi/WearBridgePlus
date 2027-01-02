@@ -24,8 +24,11 @@ private const val HOUR = 3_600_000L
 private const val CARD = 994
 private const val SUMMARY = 995
 
+/** 補收 50 則時放不下的。 */
+private const val UNLISTED = 50 - LIMIT
+
 /**
- * 斷線期間的訊息超過清單的 20 則時，要告訴使用者還有幾則沒有列出。
+ * 斷線期間的訊息超過清單的上限時，要告訴使用者還有幾則沒有列出。
  * 2027-01-02 手錶 14 小時沒有收到訊息，重新連線後補收 50 則，其中 30 則不見了，使用者無從知道。
  */
 @RunWith(RobolectricTestRunner::class)
@@ -84,17 +87,17 @@ class UnlistedNoticeTest : BurstHarness() {
             restart()
             sendMissed(times)
             assertTrue("$name：補收的不提醒", shown().none { it.alerts })
-            assertEquals(name, 30, number)
-            assertEquals("$name：留下最新的", times.sorted().takeLast(20), app.messages.map { it.`when` }.sorted())
+            assertEquals(name, UNLISTED, number)
+            assertEquals("$name：留下最新的", times.sorted().takeLast(LIMIT), app.messages.map { it.`when` }.sorted())
             assertEquals("$name：只貼一次", 1, cardPosts)
         }
     }
 
     @Test
     fun `nothing is said when all of them fit`() {
-        catchUp(fifty.take(20))
+        catchUp(fifty.take(LIMIT))
         answerAll()
-        assertEquals(20, app.messages.size)
+        assertEquals(LIMIT, app.messages.size)
         assertEquals(0, cardPosts)
     }
 
@@ -104,7 +107,7 @@ class UnlistedNoticeTest : BurstHarness() {
         connect()
         pass(61)
         repeat(60) { receiveNew(1 + it) }
-        assertEquals(20, app.messages.size)
+        assertEquals(LIMIT, app.messages.size)
         assertEquals(0, cardPosts)
     }
 
@@ -114,7 +117,7 @@ class UnlistedNoticeTest : BurstHarness() {
         app.notificationSettings.update { it.copy(appRules = mapOf("app" to AppRule.QUIET)) }
         connect()
         pass(61)
-        repeat(30) { receiveNew(1 + it) }
+        repeat(LIMIT + 10) { receiveNew(1 + it) }
         assertEquals(0, cardPosts)
     }
 
@@ -125,37 +128,36 @@ class UnlistedNoticeTest : BurstHarness() {
         answerAll()
         pass(61)
         receiveNew(100)
-        assertEquals(31, number)
-        (101..119).forEach(::receiveNew)
+        assertEquals(UNLISTED + 1, number)
+        (101 until 100 + LIMIT).forEach(::receiveNew)
         assertEquals(50, number)
         val before = cardPosts
-        (120..130).forEach(::receiveNew)
+        (150..160).forEach(::receiveNew)
         assertEquals(50, number)
         assertEquals(before, cardPosts)
     }
 
-    /** 斷線前看過的被補收的擠掉，不算在內。 */
-    /** 模擬的時鐘不會前進，所以把斷線前那些的提醒時間改成 19 小時前。 */
+    /** 斷線前看過的被補收的擠掉，不算在內。模擬的時鐘不會前進，所以把它們的提醒時間改成 19 小時前。 */
     @Test
     fun `ones seen before the disconnection are not counted`() {
         lastHandled(now - 20 * HOUR)
         connect()
         pass(61)
-        (1..20).forEach {
+        (1..LIMIT).forEach {
             send(it, "斷線前 $it", now - 19 * HOUR + it)
             answerAll()
         }
-        assertEquals(20, app.messages.size)
+        assertEquals(LIMIT, app.messages.size)
         app.messages.forEach { it.extras.putLong("wearbridge.rank", now - 19 * HOUR) }
         reconnect()
-        sendMissed(fifty.take(25), from = 200)
+        sendMissed(fifty.take(LIMIT + 5), from = 200)
         answerAll()
         assertEquals(5, number)
     }
 
     @Test
     fun `one cleared on the iPhone is not counted`() {
-        catchUp(fifty.take(21))
+        catchUp(fifty.take(LIMIT + 1))
         answerAll()
         assertEquals(1, number)
         (1..5).forEach(::remove)
@@ -176,7 +178,7 @@ class UnlistedNoticeTest : BurstHarness() {
         reconnect()
         sendMissed(fifty, from = 300)
         answerAll()
-        assertEquals(30, number)
+        assertEquals(UNLISTED, number)
     }
 
     @Test
@@ -186,7 +188,7 @@ class UnlistedNoticeTest : BurstHarness() {
         pass(170)
         fifty.forEachIndexed { i, time -> send(300 + i, "補 $time", time) }
         answerAll()
-        assertEquals(30, number)
+        assertEquals(UNLISTED, number)
     }
 
     /** 重新啟動後記憶體是空的，數字要從卡片接著算。 */
@@ -199,21 +201,21 @@ class UnlistedNoticeTest : BurstHarness() {
         restart()
         sendMissed(fifty, from = 300)
         answerAll()
-        assertEquals(30, number)
+        assertEquals(UNLISTED, number)
         pass(61)
         receiveNew(100)
-        assertEquals(31, number)
+        assertEquals(UNLISTED + 1, number)
     }
 
     /** 讀到一半斷線，重新連線後從頭送一次。 */
     @Test
     fun `a link lost halfway does not count them twice`() {
         catchUp(fifty.reversed())
-        repeat(30) { answerOne(); idle() }
+        repeat(LIMIT + 5) { answerNextMessage() }
         reconnect()
         sendMissed(fifty.reversed(), from = 300)
         answerAll()
-        assertEquals(30, number)
+        assertEquals(UNLISTED, number)
     }
 
     // endregion
@@ -246,7 +248,7 @@ class UnlistedNoticeTest : BurstHarness() {
         pass(61)
         log.clear()
         receiveNew(100)
-        assertEquals(listOf(CARD, 1020), log.map { it.first }.filter { it == CARD || it >= 1000 })
+        assertEquals(listOf(CARD, 1000 + LIMIT), log.map { it.first }.filter { it == CARD || it >= 1000 })
     }
 
     @Test
@@ -255,7 +257,7 @@ class UnlistedNoticeTest : BurstHarness() {
         answerAll()
         pass(61)
         (100..140).forEach(::receiveNew)
-        assertEquals(20, app.messages.size)
+        assertEquals(LIMIT, app.messages.size)
         assertNotNull(card)
     }
 
@@ -277,7 +279,7 @@ class UnlistedNoticeTest : BurstHarness() {
     fun `the card leaves with the last message before Android 16 too`() {
         catchUp()
         answerAll()
-        assertEquals(30, number)
+        assertEquals(UNLISTED, number)
         (1..50).forEach(::remove)
         idleFor(Duration.ofSeconds(3))
         assertNull(card)
@@ -317,19 +319,28 @@ class UnlistedNoticeTest : BurstHarness() {
         assertNull(card)
         assertEquals(0, app.messages.size)
         pass(61)
-        repeat(21) { receiveNew(100 + it) }
+        repeat(LIMIT + 1) { receiveNew(100 + it) }
         assertEquals(0, number)
     }
 
-    /** 讀到一半使用者就全部清除，之後讀完的仍要列出，但清除前的不再提起。 */
+    /** 補收完之後來了兩則新的，擠掉一則補收的。還有一則沒讀完，所以數字還沒寫到卡片上。 */
+    private fun countOneMore() {
+        catchUp()
+        answerAll()
+        pass(61)
+        send(100, "新的甲")
+        send(101, "新的乙")
+        answerNextMessage()
+        assertEquals(UNLISTED, number)
+    }
+
     @Test
-    fun `clearing while catching up forgets what was counted`() {
-        catchUp(fifty.reversed())
-        repeat(30) { answerOne(); idle() }
+    fun `clearing everything also forgets what is not on the card yet`() {
+        countOneMore()
         service.get().onStartCommand(Intent(AncsService.ACTION_CLEAR_ALL), 0, 0)
         answerAll()
-        assertEquals(20, app.messages.size)
-        assertTrue("清除之後才超過的：$number", number in 0..5)
+        assertEquals(listOf("新的乙"), app.messages.map { it.message })
+        assertEquals(0, number)
     }
 
     // endregion
@@ -344,7 +355,7 @@ class UnlistedNoticeTest : BurstHarness() {
         val before = SystemClock.uptimeMillis()
         repeat(60) { answerOne(); idle() }
         assertEquals(before, SystemClock.uptimeMillis())
-        assertEquals(30, number)
+        assertEquals(UNLISTED, number)
     }
 
     /** iPhone 不回答其中一則時，要試三次才放棄；其他的已經數好了。 */
@@ -359,7 +370,7 @@ class UnlistedNoticeTest : BurstHarness() {
             idleFor(Duration.ofSeconds(1))
             seconds++
         }
-        assertEquals(30, number)
+        assertEquals(UNLISTED, number)
         assertTrue("$seconds 秒", seconds <= 20)
     }
 
@@ -390,27 +401,26 @@ class UnlistedNoticeTest : BurstHarness() {
     @Test
     fun `a link lost halfway shows what was counted so far`() {
         catchUp(fifty.reversed())
-        repeat(30) { answerOne(); idle() }
+        repeat(LIMIT + 5) { answerNextMessage() }
         assertEquals(0, number)
         dropLink()
-        assertTrue("$number", number in 5..10)
+        assertEquals(5, number)
     }
 
     /** 訊息在服務結束後仍留在手錶上，所以數字也要留下。 */
     @Test
     fun `stopping the service shows what was counted so far`() {
         catchUp(fifty.reversed())
-        repeat(30) { answerOne(); idle() }
+        repeat(LIMIT + 5) { answerNextMessage() }
         service.destroy()
-        assertTrue("$number", number in 5..10)
+        assertEquals(5, number)
         startAgain()
     }
 
     @Test
     fun `stopping the service leaves no card on its own`() {
-        catchUp(fifty.reversed())
-        repeat(30) { answerOne(); idle() }
-        manager.activeNotifications.filter { it.id >= 1000 }.forEach { manager.cancel(it.id) }
+        countOneMore()
+        manager.cancelAll()
         service.destroy()
         assertNull(card)
         startAgain()

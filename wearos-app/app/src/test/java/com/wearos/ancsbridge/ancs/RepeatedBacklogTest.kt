@@ -9,7 +9,7 @@ import org.robolectric.annotation.Config
 
 /**
  * iPhone 可能在連線途中把整個通知中心再送一次，而且沒有標成舊通知。這時只能靠內容認出看過的，
- * 認不出來就會連續提醒上百次，清單上的 20 則也全部被擠掉。
+ * 認不出來就會連續提醒上百次，清單上的也全部被擠掉。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], shadows = [TrackingBluetoothManager::class, PostLog::class])

@@ -66,16 +66,13 @@ class ShownNotifications(
     /** 同一次連線內，同一個編號再次顯示就是更新。 */
     fun idFor(uid: Long): Int = ids.getOrPut(uid) { nextId++ }
 
-    /** 已經放滿，而且全部都比 [time] 新。 */
-    fun isFullOfNewerThan(time: Long): Boolean = listed.values.let { all -> all.size >= capacity && all.all { it.rank > time } }
-
     /**
      * 系統限制每個 App 的通知數量，放滿時移除最舊的。
      * 依 [rank] 而不是依顯示的順序：補收的舊訊息比較晚才顯示，不能擠掉剛收到的。
      */
-    private fun makeRoomFor(id: Int) {
-        val others = (listed - id).entries
-        val leaving = others.sortedBy { it.value.rank }.take((others.size - capacity + 1).coerceAtLeast(0))
+    private fun makeRoomFor(ids: Set<Int>) {
+        val others = (listed - ids).entries
+        val leaving = others.sortedBy { it.value.rank }.take((others.size - capacity + ids.size).coerceAtLeast(0))
         leaving.forEach {
             manager.cancel(it.key)
             posted -= it.key
@@ -93,7 +90,7 @@ class ShownNotifications(
      */
     fun show(id: Int, builder: NotificationCompat.Builder, alerts: Boolean, isMissed: Boolean = false, isLast: Boolean = false) {
         pushedOut -= id
-        makeRoomFor(id)
+        makeRoomFor(setOf(id))
         if (isLast) updateUnlisted(isDone = true)
         group.add(id, builder)
         val notification = builder.build()
@@ -106,8 +103,21 @@ class ShownNotifications(
         group.checkLater()
     }
 
-    /** 補收的這一則比清單上的都舊，放不下。 */
-    fun skipMissed() = unlisted.add(1)
+    /**
+     * 補收的 [missed] 裡放得下的，從舊到新。清單上比它們舊的先讓出位置，放不下的寫到卡片上，
+     * 之後只要依序列出就好。剛提醒過的排在最新，不會被補收的擠掉。
+     */
+    fun choose(missed: List<MissedBatch.Message>): List<MissedBatch.Message> {
+        if (missed.isEmpty()) return missed
+        val others = listed - missed.mapNotNull { ids[it.notification.uid] }.toSet()
+        val chosen = missed.sortedByDescending { it.time }.filterIndexed { newer, message ->
+            newer + others.values.count { it.rank >= message.time } < capacity
+        }
+        makeRoomFor(chosen.map { idFor(it.notification.uid) }.toSet())
+        unlisted.add(missed.size - chosen.size)
+        unlisted.update(isDone = true) { (others.values.map { it.`when` } + chosen.map { it.time }).min() }
+        return chosen.reversed()
+    }
 
     fun updateUnlisted(isDone: Boolean) = unlisted.update(isDone) { visible.values.minOfOrNull { it.`when` } }
 
@@ -129,11 +139,17 @@ class ShownNotifications(
     /** 存在通知裡，服務重新啟動後也還在。沒有的是舊版貼的。 */
     private val Notification.rank get() = extras.getLong(RANK, `when`)
 
-    private companion object {
-        const val RANK = "wearbridge.rank"
-        const val MISSED = "wearbridge.missed"
+    companion object {
+        /**
+         * 系統每個 App 最多 50 則，到了就直接丟掉新的，不留痕跡。另外最多有 8 則：服務狀態、說明卡、訊息的摘要、更新、
+         * 運動、音樂、來電，與系統替沒有群組的自動多貼的摘要。同編號的更新處理到一半時會算兩次，所以再留 3 則的空間。
+         */
+        const val CAPACITY = 38
+
+        private const val RANK = "wearbridge.rank"
+        private const val MISSED = "wearbridge.missed"
 
         /** 更小的編號是服務狀態、來電、音樂等固定的通知。 */
-        const val FIRST_ID = 1000
+        private const val FIRST_ID = 1000
     }
 }

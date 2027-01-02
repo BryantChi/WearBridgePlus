@@ -83,7 +83,7 @@ class ReadingStallTest : BurstHarness() {
         val all = listOf(
             compare("時間比上次處理到的還早") { send(1, "x", hourAgo) },
             compare("第一次連線，沒有上次可比", last = null) { send(1, "x", tenMinutesAgo) },
-            compare("斷線期間的，但清單已有 20 則較新的", before = 20) { send(1, "x", tenMinutesAgo) },
+            compare("斷線期間的，但清單已放滿較新的", before = LIMIT) { send(1, "x", tenMinutesAgo) },
             compare("已經講了一陣子的電話") { send(1, "x", hourAgo, category = AncsConstants.CATEGORY_ACTIVE_CALL) },
             compare("斷線期間的") { send(1, "x", tenMinutesAgo) },
             compare("連線前不久的") { send(1, "x", now - 60_000) },

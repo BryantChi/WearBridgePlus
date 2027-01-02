@@ -4,6 +4,8 @@ import android.app.Notification
 import android.app.NotificationManager
 import androidx.core.app.NotificationCompat
 import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.diagnostics.Moment
+import com.wearos.ancsbridge.model.AncsNotification
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
@@ -72,13 +74,18 @@ class ShownNotificationsTest {
         assertEquals(listOf(400L, 500L), times.sorted())
         assertEquals(app.getString(R.string.unlisted_title, 3), cardTitle)
         // 卡片剛貼出、還查不到時又多一則，不能從零算起
-        shown.skipMissed()
-        shown.updateUnlisted(isDone = true)
-        shown.skipMissed()
-        shown.updateUnlisted(isDone = true)
+        repeat(2) { assertEquals(emptyList<Any>(), shown.choose(listOf(tooOld(uid = 10L + it)))) }
         system.drain()
         assertEquals(app.getString(R.string.unlisted_title, 5), cardTitle)
     }
+
+    private fun tooOld(uid: Long) = MissedBatch.Message(
+        AncsNotification(
+            uid, categoryId = 4, eventFlags = 0, appIdentifier = "app", title = "", subtitle = null, message = "",
+            date = "19600101T000000", appDisplayName = null, positiveActionLabel = null, negativeActionLabel = null
+        ),
+        receivedAt = Moment.now(), show = {}
+    )
 
     private val cardTitle
         get() = manager.activeNotifications.single { it.id == UnlistedNotice.NOTIFICATION_ID }

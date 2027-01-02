@@ -40,12 +40,12 @@ class UnlistedNotice(private val context: Context, private val group: MessageGro
 
     /**
      * 每讀完一則都要呼叫。一則一則更新沒有必要，也會用掉系統給 App 的更新次數，所以等到 [isDone]（全部讀完）才貼。
-     * 不用計時器：手錶睡著時計時會停住，讀到訊息時卻一定醒著。新訊息一直來的話永遠讀不完，所以最多等 [LONGEST_MS]。
+     * 不用計時器：手錶睡著時計時會停住，讀到訊息時卻一定醒著。新訊息一直來的話永遠讀不完，所以最多等 [MissedBatch.LONGEST_MS]。
      *
      * @param oldest 清單上最舊一則的時間，卡片排在它後面。null 表示清單是空的，只剩卡片沒有意義。
      */
     fun update(isDone: Boolean, oldest: () -> Long?) {
-        if (waiting == 0 || !isDone && SystemClock.elapsedRealtime() - waitingSince < LONGEST_MS) return
+        if (waiting == 0 || !isDone && SystemClock.elapsedRealtime() - waitingSince < MissedBatch.LONGEST_MS) return
         val time = oldest()
         if (time != null) post(number + waiting, time - 1)
         waiting = 0
@@ -79,8 +79,5 @@ class UnlistedNotice(private val context: Context, private val group: MessageGro
     companion object {
         const val NOTIFICATION_ID = 994
         private const val NUMBER = "wearbridge.unlisted"
-
-        /** 2027-01-02 補收 50 則花了 25 秒，平常等得到全部讀完。 */
-        private const val LONGEST_MS = 60_000L
     }
 }
