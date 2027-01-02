@@ -343,6 +343,8 @@ class MessageRecoveryTest {
     fun `only the newest messages are kept`() {
         connectAndReceiveOne()
         iPhone.dropLink()
+        // 這裡的時鐘不會前進，斷線前提醒過的那則會像剛剛才提醒，所以先清掉，只比較補收的
+        app.getSystemService(NotificationManager::class.java).cancelAll()
         reconnect()
         val start = later(1)
         receive(100, later(60))
@@ -514,7 +516,8 @@ class MessageRecoveryTest {
         (1..20).forEach { receive(it, later(1)) }
         restartWatch()
         receive(21, later(1))
-        assertEquals((2..21).toList(), (1..21).filter { shown(it) != null })
+        // 第 1 則提醒過，其餘是剛連上時一起送到的，只列出來。所以離開的是沒有提醒過的裡面最舊的
+        assertEquals(listOf(1) + (3..21), (1..21).filter { shown(it) != null })
     }
 
     // endregion

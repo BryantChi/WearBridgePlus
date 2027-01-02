@@ -23,7 +23,7 @@ class ShownNotificationsTest {
 
     private fun shownNotifications(capacity: Int) = ShownNotifications(manager, capacity, MessageGroup(app))
 
-    private fun ShownNotifications.show(uid: Long, time: Long) = idFor(uid).also { show(it, notification(time)) }
+    private fun ShownNotifications.show(uid: Long, time: Long) = idFor(uid).also { show(it, notification(time), rank = time) }
 
     private val times get() = app.messages.map { it.`when` }
 

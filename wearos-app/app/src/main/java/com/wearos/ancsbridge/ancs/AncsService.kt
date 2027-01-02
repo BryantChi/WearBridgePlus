@@ -96,7 +96,7 @@ class AncsService : Service() {
         // App 名稱只是輔助資訊，等太久會拖慢通知，寧可先用內建名稱
         private const val APP_NAME_TIMEOUT_MS = 1_500L
         private const val STABLE_CONNECTION_MS = 60_000L
-        private const val MAX_ACTIVE_NOTIFICATIONS = 20 // Android limit is 25; keep headroom
+        private const val MAX_ACTIVE_NOTIFICATIONS = 20 // Android 的上限是每個 App 50 則，還要留給其他通知
 
         /** Shared connection state observable by the ViewModel */
         private val _sharedConnectionState = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
@@ -720,7 +720,9 @@ class AncsService : Service() {
             showAsOngoingCall(notification, senderName, notifId, builder)
         }
 
-        shownNotifications.show(notifId, builder)
+        val now = System.currentTimeMillis()
+        // 行事曆的時間可能在未來，不能讓它一直排在新訊息前面
+        shownNotifications.show(notifId, builder, rank = if (delivery == Delivery.ALERT) now else minOf(notifTime, now))
         diagnostics.record(DiagnosticEvent.NOTIFICATION_SHOWN)
         app.history.record(
             HistoryItem(notifId, appLabel, senderName, messagePreview, notifTime),

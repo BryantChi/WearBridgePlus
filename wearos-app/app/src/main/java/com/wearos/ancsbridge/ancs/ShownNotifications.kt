@@ -1,6 +1,7 @@
 package com.wearos.ancsbridge.ancs
 
 import android.app.NotificationManager
+import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 
 /**
@@ -37,20 +38,25 @@ class ShownNotifications(
     fun idFor(uid: Long): Int = ids.getOrPut(uid) { nextId++ }
 
     /** 已經放滿，而且全部都比 [time] 新。 */
-    fun isFullOfNewerThan(time: Long): Boolean = listed.let { all -> all.size >= capacity && all.all { it.notification.`when` > time } }
+    fun isFullOfNewerThan(time: Long): Boolean = listed.let { all -> all.size >= capacity && all.all { it.rank > time } }
 
     /**
      * 系統限制每個 App 的通知數量，放滿時移除最舊的。
-     * 依時間而不是依顯示的順序：補收的舊訊息比較晚才顯示，不能擠掉剛收到的。
+     * 依 [rank] 而不是依顯示的順序：補收的舊訊息比較晚才顯示，不能擠掉剛收到的。
      */
     private fun makeRoomFor(id: Int) {
         val others = listed.filter { it.id != id }
-        others.sortedBy { it.notification.`when` }.take((others.size - capacity + 1).coerceAtLeast(0))
+        others.sortedBy { it.rank }.take((others.size - capacity + 1).coerceAtLeast(0))
             .forEach { manager.cancel(it.id) }
     }
 
-    fun show(id: Int, builder: NotificationCompat.Builder) {
+    /**
+     * @param rank 放滿時比較新舊用的時間，不會顯示出來。剛提醒過的要給現在的時間：iPhone 標示的可能早了幾小時，
+     * 照它排的話，手錶才剛震動，下一則一到就被移除，使用者會找不到。
+     */
+    fun show(id: Int, builder: NotificationCompat.Builder, rank: Long) {
         makeRoomFor(id)
+        builder.extras.putLong(RANK, rank)
         group.add(id, builder)
         manager.notify(id, builder.build())
         group.checkLater()
@@ -66,7 +72,12 @@ class ShownNotifications(
         group.checkLater()
     }
 
+    /** 存在通知裡，服務重新啟動後也還在。沒有的是舊版貼的。 */
+    private val StatusBarNotification.rank get() = notification.extras.getLong(RANK, notification.`when`)
+
     private companion object {
+        const val RANK = "wearbridge.rank"
+
         /** 更小的編號是服務狀態、來電、音樂等固定的通知。 */
         const val FIRST_ID = 1000
     }
