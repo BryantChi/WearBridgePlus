@@ -14,15 +14,25 @@ import java.util.UUID
 
 /** 依序訂閱特徵值：BLE 同一時間只能有一筆寫入，多送的會被直接拒絕，而且不會有回呼。 */
 @SuppressLint("MissingPermission")
-internal class SubscriptionQueue(private val scope: CoroutineScope, private val gatt: () -> BluetoothGatt?) {
+internal class SubscriptionQueue(
+    private val scope: CoroutineScope,
+    /** 系統一直拒絕寫入，放棄了這一項。 */
+    private val onRefused: (UUID) -> Unit,
+    private val gatt: () -> BluetoothGatt?
+) {
 
     private companion object {
         const val TAG = "SubscriptionQueue"
         const val RETRY_DELAY_MS = 300L
+
+        /** 約 30 秒，比訂閱與重新訂閱的時限長：通知的訂閱由它們決定何時放棄。 */
+        const val MAX_REFUSALS = 100
     }
 
     /** [enables] 是 false 表示取消訂閱。 */
-    class Entry(val uuid: UUID, val enables: Boolean, internal val descriptor: BluetoothGattDescriptor)
+    class Entry(val uuid: UUID, val enables: Boolean, internal val descriptor: BluetoothGattDescriptor) {
+        internal var refusals = 0
+    }
 
     private val waiting = LinkedList<Entry>()
     private var writing: Entry? = null
@@ -70,6 +80,11 @@ internal class SubscriptionQueue(private val scope: CoroutineScope, private val 
         if (!gatt.writeDescriptor(entry.descriptor)) {
             // The stack is busy with another GATT operation (a read, an ANCS request), so
             // no callback will come and the queue would stall. Try again shortly.
+            if (++entry.refusals >= MAX_REFUSALS) {
+                Log.e(TAG, "writeDescriptor always rejected for ${entry.uuid}, skipping")
+                writing = null
+                return onRefused(entry.uuid)
+            }
             Log.w(TAG, "writeDescriptor rejected for ${entry.uuid}, retrying")
             retry = scope.launch {
                 delay(RETRY_DELAY_MS)

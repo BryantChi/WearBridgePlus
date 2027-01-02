@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 /**
  * Manages the BLE GATT connection to an iPhone and the ANCS subscription lifecycle.
@@ -62,6 +63,8 @@ class BleConnectionManager(
         // 連線還在，換用新位址應該馬上就接上
         private const val MOVED_LINK_TIMEOUT_MS = 10_000L
         // iPhone 就在旁邊時幾秒內會有結果；再等下去，使用者會以為按了沒反應
+        /** Without these there is no ANCS session. */
+        private val REQUIRED = setOf(AncsConstants.DATA_SOURCE_UUID, AncsConstants.NOTIFICATION_SOURCE_UUID)
         private const val REACH_OUT_TIMEOUT_MS = 15_000L
         private const val MAX_QUICK_RETRIES = 3
         private const val QUICK_RETRY_DELAY_MS = 500L
@@ -149,7 +152,7 @@ class BleConnectionManager(
     /** 有沒有 iPhone 會自己連回來。剛配對完、還沒開始收通知就斷線時也算。 */
     val expectsIPhone: Boolean get() = bondCompleted || PairedIPhone.isKnown(context)
 
-    private val subscriptions = SubscriptionQueue(scope) { gatt }
+    private val subscriptions = SubscriptionQueue(scope, ::onSubscriptionRefused) { gatt }
     private val companion = CompanionClient(subscriptions) { gatt }
     private val gapName = GapDeviceName { gatt }
     private val resubscription = Resubscription(
@@ -282,7 +285,8 @@ class BleConnectionManager(
         },
         onServicesDiscoveredCallback = { gatt, status ->
             if (resubscription.isPausing) return@GattCallback // 服務又改變了，這次找到的已經不能用
-            silenceTimeout?.cancel()
+            // 這次連線可能尋找兩次（MTU 回報了兩次）。已經開始訂閱的話，計時的是訂閱，不能停掉
+            if (notificationSourceChar == null) silenceTimeout?.cancel()
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 Log.e(TAG, "Service discovery failed: $status")
                 if (resubscription.isActive) return@GattCallback resubscription.request()
@@ -331,13 +335,7 @@ class BleConnectionManager(
             if (!written.enables) return@GattCallback dataSourceChar?.let(::subscribeTo) ?: Unit
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 Log.e(TAG, "Descriptor write failed: $status for ${descriptor.characteristic.uuid}, bond=${gatt?.device?.bondState}")
-                when (descriptor.characteristic.uuid) {
-                    // Without these there is no ANCS session: start over.
-                    AncsConstants.DATA_SOURCE_UUID, AncsConstants.NOTIFICATION_SOURCE_UUID -> onSubscribeFailed()
-                    // Companion subscriptions are optional: carry on with the queue.
-                    else -> subscriptions.next()
-                }
-                return@GattCallback
+                return@GattCallback onSubscriptionRefused(descriptor.characteristic.uuid)
             }
 
             val charUuid = descriptor.characteristic.uuid
@@ -498,6 +496,11 @@ class BleConnectionManager(
 
     private fun subscribeTo(characteristic: BluetoothGattCharacteristic) {
         if (!subscriptions.add(characteristic, isRequired = true)) onSubscribeFailed()
+    }
+
+    /** 音樂與通話狀態沒有也沒關係，跳過它，後面的才輪得到。 */
+    private fun onSubscriptionRefused(uuid: UUID) {
+        if (uuid in REQUIRED) onSubscribeFailed() else subscriptions.next()
     }
 
     /** 沒有這一項就收不到通知。重新訂閱時先在同一條連線上再試，第一次就失敗則斷線重來。 */

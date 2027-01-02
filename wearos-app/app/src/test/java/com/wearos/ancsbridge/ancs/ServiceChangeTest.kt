@@ -651,6 +651,22 @@ class ServiceChangeTest {
         assertTrue("ANCS 要先恢復", restored.take(3).all { it == NS || it == DS })
     }
 
+    /** 系統一直拒絕音樂的訂閱：不能每 0.3 秒試一次、試到永遠，也不能擋住後面的。 */
+    @Test
+    fun `a subscription that is refused forever is skipped`() {
+        iPhone.offersMusic = true
+        start()
+        link.refused = AmsConstants.REMOTE_COMMAND_UUID
+        iPhone.accept()
+        pass(120)
+        val tries = link.refusals
+        pass(120)
+        assertEquals("$tries 次之後還在試", tries, link.refusals)
+        assertTrue(AmsConstants.ENTITY_UPDATE_UUID to true in link.writes)
+        receive(1, "訊息")
+        assertEquals(listOf("訊息"), listed)
+    }
+
     /** 剛連上就改變：上一次還沒做的音樂訂閱不能留到新的一次之後又做一遍。 */
     @Test
     fun `music is subscribed once when the services change right after connecting`() {
@@ -692,6 +708,10 @@ class ServiceGatt : ShadowBluetoothGatt() {
 
     /** 系統一直說正在忙，拒絕寫入。 */
     var isBusy = false
+
+    /** 系統一直拒絕寫入的那一項，以及拒絕了幾次。 */
+    var refused: UUID? = null
+    var refusals = 0
 
     fun isReceiving(uuid: UUID) = uuid in registered && uuid in enabled
 
@@ -768,6 +788,10 @@ class ServiceGatt : ShadowBluetoothGatt() {
         @Suppress("DEPRECATION")
         val enable = descriptor.value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
         val uuid = descriptor.characteristic.uuid
+        if (uuid == refused) {
+            refusals++
+            return false
+        }
         writes += uuid to enable
         if (enable) enabled += uuid else enabled -= uuid
         if (answersSubscriptions) return super.writeDescriptor(descriptor)

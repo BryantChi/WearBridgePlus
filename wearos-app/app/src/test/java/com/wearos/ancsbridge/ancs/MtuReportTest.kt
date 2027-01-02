@@ -156,6 +156,19 @@ class MtuReportTest {
         assertSubscribedOnce()
     }
 
+    /** 第二次尋找的結果不能取消第一次開始的訂閱時限，否則訂閱沒有回應時會永遠停在「正在連線」。 */
+    @Test
+    fun `a second search result does not end the time limit of the subscription`() {
+        linkUpStepByStep()
+        val first = link
+        link.reportMtu(495)
+        link.reportMtu(512)
+        link.finishSearch()
+        link.finishSearch()
+        idleFor(Duration.ofSeconds(25))
+        assertTrue("還在用沒有回應的連線", first.isClosed)
+    }
+
     @Test
     fun `a second report that failed still subscribes once`() {
         linkUpStepByStep()
