@@ -1,7 +1,10 @@
 package com.wearos.ancsbridge.ancs
 
+import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.notification.AppRule
@@ -10,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowSystemClock
@@ -175,6 +179,30 @@ class MissedBatchTest : BurstHarness() {
         assertTrue("剛提醒過的不能被擠掉", "新的" in listed)
         assertEquals(LIMIT, listed.size)
         assertEquals(60 - LIMIT + 1, number)
+    }
+
+    /** 一次要列出 38 則。貼到一半有人打來，來電畫面不能等全部貼完；中途移除的也不能再列出來。 */
+    @Test
+    fun `a call that comes while they are being listed is shown first`() {
+        shadowOf(app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(true)
+        catchUp()
+        answer(sixty.size - 1)
+        val before = log.all.size
+        log.onMessage = {
+            log.onMessage = {}
+            // 藍牙的結果排進主執行緒，和手錶上一樣
+            Handler(Looper.getMainLooper()).post {
+                send(200, "", category = AncsConstants.CATEGORY_INCOMING_CALL)
+                remove(1) // 最新的那一則
+            }
+        }
+        answer(1)
+        idleFor(Duration.ofSeconds(2))
+        val ids = log.all.drop(before).map { it.first }
+        val first = ids.indexOfFirst { it >= 1000 }
+        val call = ids.indexOf(AncsService.NOTIFICATION_ID_CALL)
+        assertTrue("第 ${call - first} 則之後才顯示來電", call - first in 1..3)
+        assertEquals("移除的不能列出來", LIMIT - 1, app.messages.size)
     }
 
     @Test

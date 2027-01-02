@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import java.time.LocalTime
 
 /**
@@ -150,6 +151,9 @@ class AncsService : Service() {
     // 排隊中、處理中與等待重試的事件。讀取內容和 App 名稱都要等 iPhone 回應，這段期間通知可能已在 iPhone 上被清除。
     private val unfinishedEvents = mutableListOf<QueuedEvent>()
     private val missedBatch = MissedBatch()
+
+    /** 決定要列出、還沒輪到的補收訊息。 */
+    private val missedToShow = ArrayDeque<MissedBatch.Message>()
 
     private class QueuedEvent(val event: AncsEvent, val session: AncsSession) {
         /** 收到事件的時間。前面排隊的多，或 iPhone 停住不回答時，讀到內容可能是好幾分鐘後。 */
@@ -301,7 +305,7 @@ class AncsService : Service() {
 
     private fun endSession() {
         // 已經讀到的先列出來，iPhone 不知道多久才會回來。要在換工作階段之前：按鈕用的是這一次的編號
-        showMissed(isDone = true)
+        showMissed()
         isSessionActive = false
         endCallsOnScreen()
         requester.onLinkLost()
@@ -392,7 +396,7 @@ class AncsService : Service() {
         advertiser.close()
         scope.cancel()
         // 訊息會留在手錶上，已經讀到和數到的也要留下
-        showMissed(isDone = true)
+        showMissed()
         shownNotifications.updateUnlisted(isDone = true)
     }
 
@@ -563,6 +567,7 @@ class AncsService : Service() {
             event.isRemoved -> {
                 dropUnfinished(event.notificationUid)
                 missedBatch.remove(event.notificationUid)
+                missedToShow.removeAll { it.notification.uid == event.notificationUid }
                 shownNotifications.cancel(event.notificationUid)
                 redeliveryFilter.onRemoved(event.notificationUid)
                 if (event.notificationUid == ongoingCallUid) {
@@ -626,14 +631,28 @@ class AncsService : Service() {
                 val queued = eventQueue.next()
                 if (process(queued)) unfinishedEvents -= queued else readAgainLater(queued)
                 val isDone = unfinishedEvents.isEmpty()
-                showMissed(isDone) // 要在記錄收到哪裡之前
+                // 要在記錄收到哪裡之前。每貼一則就讓出主執行緒：一次最多 38 則，這時打來的電話不能等全部貼完
+                prepareMissed(isDone)
+                while (showNextMissed()) yield()
                 saveProgress()
                 shownNotifications.updateUnlisted(isDone)
             }
         }
     }
 
-    private fun showMissed(isDone: Boolean) {
+    /** 馬上全部列出來，用在工作階段或服務要結束時。 */
+    private fun showMissed() {
+        while (showNextMissed()) Unit // 之前還沒列完的
+        prepareMissed(isDone = true)
+        while (showNextMissed()) Unit
+    }
+
+    private fun showNextMissed(): Boolean {
+        missedToShow.removeFirstOrNull()?.show?.invoke()
+        return missedToShow.isNotEmpty()
+    }
+
+    private fun prepareMissed(isDone: Boolean) {
         val missed = missedBatch.take(isDone)
         // 放不下的也算處理過了，已經寫在卡片上
         missed.forEach { redeliveryFilter.remember(it.notification, it.receivedAt.elapsed) }
@@ -641,7 +660,7 @@ class AncsService : Service() {
         // 放不下的，手錶上只剩通知紀錄看得到
         val left = (missed - chosen.toSet()).mapNotNull { it.historyItem() }
         if (left.isNotEmpty()) app.history.recordOlder(left, enabled = settings.keepHistory)
-        chosen.forEach { it.show() }
+        missedToShow += chosen
     }
 
     private fun enqueue(queued: QueuedEvent) {
@@ -657,7 +676,8 @@ class AncsService : Service() {
 
     /** 全部處理完才記錄收到哪裡：中途斷線的話，下次要從同一個地方重新找。 */
     private fun saveProgress() {
-        if (isSessionActive && session.isSettled && unfinishedEvents.isEmpty()) missedMessages.save()
+        val isAllDone = unfinishedEvents.isEmpty() && missedToShow.isEmpty()
+        if (isSessionActive && session.isSettled && isAllDone) missedMessages.save()
     }
 
     /** @return false 表示沒讀到內容，要再試一次 */

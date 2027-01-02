@@ -25,6 +25,9 @@ internal data class Post(val text: String?, val alerts: Boolean)
 class PostLog : ShadowNotificationManager() {
     internal val posts = mutableListOf<Post>()
 
+    /** 每貼出一則訊息就呼叫一次。 */
+    internal var onMessage: () -> Unit = {}
+
     /** 所有貼出的編號與內容，依先後順序。 */
     internal val all = mutableListOf<Pair<Int, Notification>>()
 
@@ -33,6 +36,7 @@ class PostLog : ShadowNotificationManager() {
         if (id >= 1000) posts += Post(notification.message, notification.channelId != AncsApplication.CHANNEL_QUIET)
         all += id to notification
         super.notify(tag, id, notification)
+        if (id >= 1000) onMessage()
     }
 
     /** App 取消的訊息。 */
