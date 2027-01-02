@@ -8,7 +8,11 @@ import android.os.Looper
 import android.os.SystemClock
 import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.notification.AppRule
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -105,8 +109,12 @@ class MissedBatchTest : BurstHarness() {
     @Test
     fun `filtered ones and a history turned off keep nothing`() {
         catchUp()
+        // 下一則列出時會清空，只看最後的話，看不出中途存過
+        var everKept = false
+        val watching = CoroutineScope(Dispatchers.Unconfined).launch { app.history.items.collect { if (it.isNotEmpty()) everKept = true } }
         answerAll()
-        assertEquals(emptyList<String>(), recorded)
+        watching.cancel()
+        assertFalse(everKept)
 
         service.destroy()
         startOver()

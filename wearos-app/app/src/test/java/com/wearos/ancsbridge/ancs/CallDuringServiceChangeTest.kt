@@ -6,6 +6,11 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.telecom.Connection
+import android.telecom.ConnectionRequest
+import android.telecom.TelecomManager
 import androidx.compose.runtime.State
 import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.R
@@ -178,6 +183,45 @@ class CallDuringServiceChangeTest {
         ring(7, flags = OLD)
         screen.tap(AncsConstants.ACTION_POSITIVE)
         press { NotificationActionReceiver().onReceive(app, decline) }
+        assertNull(performed)
+    }
+
+    /**
+     * 系統的來電介面（手環鈕、耳機）接聽或拒接的，也必須是正在響的這一通。
+     * 系統還沒建立連線就結束的編號，會留在整個 App 共用的紀錄裡，所以這裡的編號都不和別的測試重複。
+     */
+    private fun systemCall(): Connection {
+        val extras = shadowOf(app.getSystemService(TelecomManager::class.java)).allIncomingCalls.last().extras
+        val telecom = Robolectric.buildService(AncsConnectionService::class.java).create().get()
+        return telecom.onCreateIncomingConnection(null, ConnectionRequest(null, null, Bundle(extras)))
+    }
+
+    @Test
+    fun `the call screen of the system answers and declines the ringing call`() {
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_TELECOM, true)
+        ring(21)
+        answerWithName(21, "小明")
+        press(systemCall()::onAnswer)
+        assertEquals("接聽", 21 to AncsConstants.ACTION_POSITIVE, performed)
+        iPhone.remove(21, INCOMING)
+        ring(22)
+        answerWithName(22, "小華")
+        press(systemCall()::onReject)
+        assertEquals("拒接", 22 to AncsConstants.ACTION_NEGATIVE, performed)
+    }
+
+    /** 同一個編號在重新訂閱後可能是別通電話。 */
+    @Test
+    fun `the call screen of the system does nothing after the change`() {
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_TELECOM, true)
+        ring(23)
+        answerWithName(23, "小明")
+        val before = systemCall()
+        changeServices()
+        ring(23)
+        answerWithName(23, "小明")
+        press(before::onAnswer)
+        press(before::onReject)
         assertNull(performed)
     }
 

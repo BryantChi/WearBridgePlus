@@ -556,9 +556,10 @@ class ServiceChangeTest : ServiceChangeHarness() {
     fun `the name that arrives late does not mean connected`() {
         connect()
         iPhone.changeServices(hasAncs = false)
-        pass(5)
+        pass(35) // 30 秒內畫面本來就不變
+        assertTrue("$state", state is ConnectionState.Connecting)
         link.reportName("My Phone")
-        assertFalse("$state", isConnected)
+        assertTrue("$state", state is ConnectionState.Connecting)
     }
 
     @Test
