@@ -130,6 +130,21 @@ class GapTest : ReceivingHarness() {
         assertEquals("重列的 400 則都不算", 2, posts.size)
     }
 
+    /** 睡了 10 分鐘，最後兩分鐘內到的有三則，醒來時一次收到。每一則都提醒，不合併：分不出使用者看過哪一則。 */
+    @Test
+    fun `three that arrive as the watch wakes up all alert`() {
+        connectWithFullCenter()
+        iPhone.changeServices()
+        val start = now
+        arrive("睡著時", time = start + 300_000)
+        val latest = listOf(490_000, 540_000, 590_000).map { "第 $it" to start + it }
+        latest.forEach { (text, time) -> arrive(text, time = time) }
+        SystemClock.setCurrentTimeMillis(start + 600_000)
+        pass(20)
+        assertEquals(latest.map { Post(it.first, alerts = true) }, posts.filter { it.alerts })
+        assertEquals(listOf(Post("睡著時", alerts = false)), posts.filterNot { it.alerts })
+    }
+
     /** 「剛到」看的是收到重列的時候。iPhone 晚了十幾秒才回答內容，不能因此變成不提醒。 */
     @Test
     fun `how long the reading takes does not matter`() {
