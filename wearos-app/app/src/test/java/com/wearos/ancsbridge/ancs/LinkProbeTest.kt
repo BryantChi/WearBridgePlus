@@ -110,10 +110,10 @@ class LinkProbeTest {
     /** 沒有一次讀到「開啟」的話，可能是這支 iPhone 本來就不照實回答，不能每晚都判定失效。 */
     @Test
     fun `a subscription never seen open proves nothing`() = test("a", "b") {
-        subscribed = State.OFF
-        assertEquals(Result.UNKNOWN, probe.check())
-        subscribed = State.UNKNOWN
-        assertEquals(Result.UNKNOWN, probe.check())
+        listOf(State.OFF, State.NO_ANSWER, State.UNKNOWN).forEach {
+            subscribed = it
+            assertEquals("$it", Result.UNKNOWN, probe.check())
+        }
     }
 
     /** 只讀 App 名稱的查證，要排在正在讀的通知後面，不能把它擠掉。 */

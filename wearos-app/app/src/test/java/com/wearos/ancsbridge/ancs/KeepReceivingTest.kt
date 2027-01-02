@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.os.SystemClock
 import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ble.AncsConstants
+import com.wearos.ancsbridge.ble.BleConnectionManager
 import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
 import com.wearos.ancsbridge.diagnostics.LastTime
@@ -18,6 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
 
 /** 「已連線，卻收不到通知」時，真正的服務會不會自己恢復；沒有問題時，使用者不能看到任何變化。 */
@@ -74,6 +76,18 @@ class KeepReceivingTest : ReceivingHarness() {
         assertFalse(isNotReceiving)
         assertEquals(1, iPhone.connectionAttempts)
         assertEquals(1, resubscriptions)
+    }
+
+    /** 之前一直不回應訂閱的 iPhone 好了，但沒有新通知：查證正常就算好了，下次再發生時不能從 4 分鐘等起。 */
+    @Test
+    fun `a passed check starts the count of silent links over`() {
+        connectAndReceive()
+        val pause = ReflectionHelpers.getField<BleConnectionManager>(service.get(), "connectionManager").silentLinkPause
+        repeat(4) { pause.onSilent() }
+        minutes(31)
+        assertEquals("前提：查證過", 1, link.reads)
+        pause.onSilent()
+        assertEquals(0, pause.remainingMs)
     }
 
     /** 睡著時什麼都不做，醒來也不會把錯過的補上。 */
