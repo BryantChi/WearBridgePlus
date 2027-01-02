@@ -172,6 +172,22 @@ class CallDuringServiceChangeTest {
         assertEquals(1, rings())
     }
 
+    /** 重新連線時就在的來電，可能早就接聽了，不響；之後服務再改變時也一樣。 */
+    @Test
+    fun `a call from before reconnecting never rings`() {
+        iPhone.dropLink()
+        idle()
+        pass(4)
+        iPhone.accept()
+        pass(5)
+        rings()
+        ring(5, flags = OLD)
+        assertEquals(0, rings())
+        changeServices()
+        ring(7, flags = OLD)
+        assertEquals(0, rings())
+    }
+
     @Test
     fun `buttons from before send nothing`() {
         ring()

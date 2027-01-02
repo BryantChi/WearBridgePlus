@@ -1,12 +1,14 @@
 package com.wearos.ancsbridge.ancs
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.model.ConnectionState
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,6 +28,7 @@ import java.time.Duration
 class SilentLinkTest {
 
     private val app = RuntimeEnvironment.getApplication() as AncsApplication
+    private var isStarted = false
     private var service = Robolectric.buildService(AncsService::class.java)
     private val iPhone: FakeIPhone
     private val link get() = iPhone.link as ServiceGatt
@@ -43,10 +46,14 @@ class SilentLinkTest {
         iPhone.pairedOnXiaomi()
     }
 
+    /** 停掉服務；之後 [start] 會是全新的一個。 */
     @After
     fun stop() {
+        if (!isStarted) return
+        isStarted = false
         service.destroy()
         idle()
+        service = Robolectric.buildService(AncsService::class.java)
     }
 
     private fun send(intent: Intent) {
@@ -56,6 +63,7 @@ class SilentLinkTest {
 
     private fun start(mode: ReconnectMode) {
         ReconnectMode.set(app, mode)
+        isStarted = true
         service.create()
         send(Intent(AncsService.ACTION_START))
     }
@@ -136,6 +144,10 @@ class SilentLinkTest {
     private fun secondsToReconnect(): Int {
         iPhone.dropLink()
         idle()
+        return secondsUntilConnected()
+    }
+
+    private fun secondsUntilConnected(): Int {
         var seconds = 0
         while (!isConnected) {
             pass(1)
@@ -144,12 +156,62 @@ class SilentLinkTest {
         return seconds
     }
 
+    /** 已經沒有回應 5 次，正在等 4 分鐘。使用者自己動手時，不能還要他等。 */
+    private fun assertTriesAtOnce(mode: ReconnectMode, action: () -> Unit) {
+        recoverAfterSilence(mode, 0)
+        onLink = neverSubscribes
+        iPhone.dropLink()
+        val before = closed
+        while (closed - before < 5) pass(1)
+        onLink = {}
+        pass(20)
+        assertFalse("前提：還在等", isConnected)
+        action()
+        assertTrue(secondsUntilConnected() <= 20)
+        stop()
+    }
+
+    private fun turnBluetooth(state: Int) {
+        app.sendBroadcast(Intent(BluetoothAdapter.ACTION_STATE_CHANGED).putExtra(BluetoothAdapter.EXTRA_STATE, state))
+        idle()
+    }
+
+    @Test
+    fun `tapping Reconnect does not wait`() = ReconnectMode.entries.forEach { mode ->
+        assertTriesAtOnce(mode) {
+            send(Intent(AncsService.ACTION_RECONNECT).putExtra(AncsService.EXTRA_ASKED_BY_USER, true))
+        }
+    }
+
+    @Test
+    fun `turning Bluetooth on again does not wait`() = ReconnectMode.entries.forEach { mode ->
+        assertTriesAtOnce(mode) {
+            turnBluetooth(BluetoothAdapter.STATE_OFF)
+            turnBluetooth(BluetoothAdapter.STATE_ON)
+        }
+    }
+
+    /** 收到新通知才算好了，之後再發生時從頭算。 */
+    @Test
+    fun `a new notification starts the count over`() {
+        for ((isNotified, retries) in listOf(false to 1, true to 3)) {
+            recoverAfterSilence(ReconnectMode.ADVERTISE, 4)
+            if (isNotified) iPhone.notify(1)
+            onLink = neverSubscribes
+            iPhone.dropLink()
+            val before = closed
+            pass(100)
+            assertEquals("收到新通知：$isNotified", retries, closed - before)
+            onLink = {}
+            stop()
+        }
+    }
+
     /** 次數還沒歸零，但平常的斷線要和從來沒有發生過一樣快。 */
     private fun assertOrdinaryReconnectionIsFast(mode: ReconnectMode) {
         recoverAfterSilence(mode, 0)
         val usual = secondsToReconnect()
         stop()
-        service = Robolectric.buildService(AncsService::class.java)
         recoverAfterSilence(mode, 5)
         val afterSilence = secondsToReconnect()
         println("RESULT|$mode 平常斷線|沒發生過 $usual 秒連回，沒有回應 5 次之後 $afterSilence 秒")

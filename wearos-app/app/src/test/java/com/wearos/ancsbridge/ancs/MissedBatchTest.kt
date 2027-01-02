@@ -198,11 +198,10 @@ class MissedBatchTest : BurstHarness() {
         val before = log.all.size
         log.onMessage = {
             log.onMessage = {}
-            // 藍牙的結果排進主執行緒，和手錶上一樣
-            Handler(Looper.getMainLooper()).post {
-                send(200, "", category = AncsConstants.CATEGORY_INCOMING_CALL)
-                remove(1) // 最新的那一則
-            }
+            // 藍牙的結果排進主執行緒，和手錶上一樣。兩件事要分開排：send 會等到全部貼完才返回
+            val main = Handler(Looper.getMainLooper())
+            main.post { send(200, "", category = AncsConstants.CATEGORY_INCOMING_CALL) }
+            main.post { remove(1) } // 最新的那一則，最後才輪到
         }
         answer(1)
         idleFor(Duration.ofSeconds(2))
@@ -211,6 +210,7 @@ class MissedBatchTest : BurstHarness() {
         val call = ids.indexOf(AncsService.NOTIFICATION_ID_CALL)
         assertTrue("第 ${call - first} 則之後才顯示來電", call - first in 1..3)
         assertEquals("移除的不能列出來", LIMIT - 1, app.messages.size)
+        assertEquals("連貼都沒有貼", LIMIT - 1, posted.size)
     }
 
     @Test

@@ -53,6 +53,13 @@ class AncsSessionTest {
         assertFalse(session.isBacklog(notificationTime = noon - 3_600_000, now = noon + 60_000))
     }
 
+    /** 用時間當識別碼，同一毫秒內換了兩次，或時鐘往回調時，也不能和上一個相同。 */
+    @Test
+    fun `no session has the number of the previous one`() {
+        assertFalse(AncsSession(1_000, previousId = 1_000).accepts(1_000))
+        assertFalse(AncsSession(900, previousId = 1_000).accepts(1_000))
+    }
+
     @Test
     fun `an action button from a previous connection is refused`() {
         // 通知編號只在同一次連線內有效；拿舊編號去操作，可能動到另一則通知

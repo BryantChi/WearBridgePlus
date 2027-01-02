@@ -37,6 +37,20 @@ class GapTest : ReceivingHarness() {
         assertEquals(listOf(Post("空檔一", alerts = true), Post("空檔二", alerts = true)), posts)
     }
 
+    /** 每一則都是新的。「剛連上時只有第一則提醒」是給斷線期間累積的，不能用在這裡。 */
+    @Test
+    fun `all of them alert even when they waited for a while`() {
+        connectWithFullCenter(3)
+        iPhone.changeServices(hasAncs = false)
+        receive("空檔一")
+        pass(10)
+        receive("空檔二")
+        pass(30)
+        iPhone.changeServices()
+        pass(10)
+        assertEquals(listOf(Post("空檔一", alerts = true), Post("空檔二", alerts = true)), posts)
+    }
+
     /** 剛送到、還沒讀完內容，服務就改變了。 */
     @Test
     fun `a message that was being read alerts after all`() {
