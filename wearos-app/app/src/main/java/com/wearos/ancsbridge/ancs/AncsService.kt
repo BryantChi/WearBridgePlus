@@ -1021,6 +1021,8 @@ class AncsService : Service() {
                 // Also update the IncomingCallActivity via broadcast
                 sendBroadcast(Intent(IncomingCallActivity.ACTION_CALLER_NAME_UPDATED).apply {
                     setPackage(packageName)
+                    putExtra(IncomingCallActivity.EXTRA_NOTIFICATION_UID, notification.uid)
+                    putExtra(NotificationActionReceiver.EXTRA_SESSION_ID, session.id)
                     putExtra(IncomingCallActivity.EXTRA_CALLER_NAME, callerName)
                     // 收到事件時只知道是來電；讀到內容後才知道是電話還是 LINE 之類的 App
                     putExtra(IncomingCallActivity.EXTRA_APP_NAME, appName)

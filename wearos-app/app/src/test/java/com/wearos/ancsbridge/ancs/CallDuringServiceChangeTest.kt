@@ -256,6 +256,59 @@ class CallDuringServiceChangeTest {
         }
     }
 
+    /** 甲響，乙插播還沒讀到姓名。用甲的卡片打開來電畫面後才讀到：畫面上是誰，按下去就要是誰。 */
+    @Test
+    fun `the name on screen belongs to the call the buttons act on`() {
+        for ((action, first) in listOf(AncsConstants.ACTION_NEGATIVE to 1, AncsConstants.ACTION_POSITIVE to 11)) {
+            val second = first + 1
+            ring(first)
+            answerWithName(first, "小明")
+            val open = callButton(Notification.EXTRA_ANSWER_INTENT)
+            ring(second)
+            starts()
+            open.send()
+            idle()
+            val screen = screen()
+            val name = screen.shownName
+            answerWithName(second, "小華")
+            assertEquals("乙的姓名不能寫到甲的畫面上", name, screen.shownName)
+            screen.tap(action)
+            assertEquals(first to action, performed)
+            listOf(first, second).forEach { iPhone.remove(it, INCOMING) }
+            idle()
+        }
+    }
+
+    /** 來電畫面只有一個，乙插播時換成乙的。 */
+    @Test
+    fun `the name of a waiting call still appears on its own screen`() {
+        ring(1)
+        val controller = Robolectric.buildActivity(IncomingCallActivity::class.java, starts().single()).create()
+        answerWithName(1, "小明")
+        assertEquals("小明", controller.get().shownName)
+        ring(2)
+        controller.newIntent(starts().single())
+        answerWithName(2, "小華")
+        assertEquals("小華", controller.get().shownName)
+        controller.get().tap(AncsConstants.ACTION_NEGATIVE)
+        assertEquals(2 to AncsConstants.ACTION_NEGATIVE, performed)
+    }
+
+    /** 重新訂閱後編號剛好相同，卻是另一通。舊的 Intent 打開的畫面，按鈕已經失效。 */
+    @Test
+    fun `the name of a later call with the same number stays off the old screen`() {
+        ring(1)
+        val before = starts().single()
+        changeServices()
+        ring(1, flags = OLD)
+        val screen = Robolectric.buildActivity(IncomingCallActivity::class.java, before).create().get()
+        val current = screen()
+        answerWithName(1, "小華")
+        assertEquals(listOf(app.getString(R.string.incoming_call), "小華"), listOf(screen.shownName, current.shownName))
+        screen.tap(AncsConstants.ACTION_NEGATIVE)
+        assertNull(performed)
+    }
+
     /** 一般訊息與通話中的用各張卡片自己的編號，本來就不會互相更新。 */
     @Test
     fun `cards of messages and calls in progress keep their own buttons`() {

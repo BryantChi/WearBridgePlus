@@ -88,7 +88,8 @@ class IncomingCallActivity : ComponentActivity() {
                     // Auto-dismiss after a few seconds
                     handler.postDelayed({ finish() }, ACTIVE_CALL_DISMISS_MS)
                 }
-                ACTION_CALLER_NAME_UPDATED -> {
+                // 插播時讀到的可能是另一通的姓名，寫上去的話，畫面上是乙，按拒接掛掉的卻是甲
+                ACTION_CALLER_NAME_UPDATED -> if (isSameCall(intent)) {
                     val name = intent.getStringExtra(EXTRA_CALLER_NAME)
                     if (!name.isNullOrEmpty()) {
                         callerNameState.value = name
@@ -175,6 +176,10 @@ class IncomingCallActivity : ComponentActivity() {
         notificationUid = intent.getLongExtra(EXTRA_NOTIFICATION_UID, -1)
         sessionId = intent.getLongExtra(NotificationActionReceiver.EXTRA_SESSION_ID, -1)
     }
+
+    private fun isSameCall(intent: Intent) =
+        intent.getLongExtra(EXTRA_NOTIFICATION_UID, -1) == notificationUid &&
+            intent.getLongExtra(NotificationActionReceiver.EXTRA_SESSION_ID, -1) == sessionId
 
     /** A new call while this screen is still up (singleInstance): start over with it. */
     override fun onNewIntent(intent: Intent) {
