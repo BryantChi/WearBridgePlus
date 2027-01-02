@@ -23,8 +23,8 @@ internal class Relisted(
      */
     private var before = emptySet<String>()
 
-    /** 重列的，依新的編號。 */
-    private val contents = HashMap<Long, String>()
+    /** 每個編號第一次讀到的，包括對應不到的。null 表示沒有時間，不能比。 */
+    private val contents = HashMap<Long, String?>()
 
     /** 放棄讀取的。它的內容可能和別則一樣。 */
     private val unread = HashSet<Long>()
@@ -48,10 +48,13 @@ internal class Relisted(
         if (content != null) cards[id] = content else cards -= id
     }
 
-    /** 讀到內容就要呼叫，不論要不要顯示。之後更新的不算，手錶上的是原本的內容。 */
+    /**
+     * 讀到內容就要呼叫，不論要不要顯示。之後更新的不算，手錶上的是原本的內容：
+     * 原本對應不到的，更新後可能剛好和別張卡片一樣，那也不是同一則。
+     */
     fun onRead(notification: AncsNotification) {
         unread -= notification.uid
-        RedeliveryFilter.keyOf(notification)?.takeIf { it in before }?.let { contents.putIfAbsent(notification.uid, it) }
+        if (notification.uid !in contents) contents[notification.uid] = RedeliveryFilter.keyOf(notification)
     }
 
     fun onUnread(uid: Long) {
@@ -89,8 +92,9 @@ internal class Relisted(
     }
 
     /** 確定 iPhone 上只有這一則是這個內容才回傳。已經清掉的也算一則。 */
-    private fun contentOf(uid: Long): String? =
-        contents[uid]?.takeIf { content -> isComplete && unread.isEmpty() && contents.values.count { it == content } == 1 }
+    private fun contentOf(uid: Long): String? = contents[uid]?.takeIf { content ->
+        content in before && isComplete && unread.isEmpty() && contents.values.count { it == content } == 1
+    }
 
     /** 一次清掉幾百則時，不能每一則都去問系統列出了哪些。 */
     private fun cardsWith(content: String): Collection<Int> =

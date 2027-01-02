@@ -206,6 +206,62 @@ class RelistTest : BurstHarness() {
         assertEquals(Gone.entries.associateWith { 1 to 1 }, left)
     }
 
+    /** 手錶上有兩張一樣的與同一秒的丙，iPhone 只剩一張照片，重列時標示的時間是 [time]。之後它更新成和丙一模一樣。 */
+    private fun updateToLookLikeAnother(time: Long? = now) {
+        connect()
+        pass(61)
+        listOf("照片", "照片", "丙").forEachIndexed { i, text -> send(1 + i, text, now) }
+        answerAll()
+        subscribeAgain()
+        send(11, "照片", time, OLD)
+        answerAll()
+        settle()
+        send(11, "丙", now, event = MODIFIED)
+        answerAll()
+        assertEquals("前提", listOf("丙", "照片", "照片"), app.messages.map { it.message }.sortedBy { it })
+    }
+
+    /** 對應只看重列時的內容。更新後看起來像丙，也不是丙那一張。 */
+    @Test
+    fun `clearing one that was updated to look like another card`() {
+        updateToLookLikeAnother()
+        clear(11)
+        assertEquals(setOf("照片", "丙"), listed)
+    }
+
+    @Test
+    fun `updating one that was updated to look like another card`() {
+        updateToLookLikeAnother()
+        send(11, "丙改", now, event = MODIFIED)
+        answerAll()
+        assertEquals("不能寫到丙那一張", setOf("照片", "丙", "丙改"), listed)
+    }
+
+    /** 重列時沒有時間就不能配對，更新後有了時間也一樣。 */
+    @Test
+    fun `one relisted without a time is not matched after an update either`() {
+        updateToLookLikeAnother(time = null)
+        clear(11)
+        assertEquals(setOf("照片", "丙"), listed)
+    }
+
+    /** 重列完之後才到的有自己的卡片，更新後看起來像丙，清掉的也只是它自己。 */
+    @Test
+    fun `a new one updated to look like an old card`() {
+        connect()
+        pass(61)
+        send(1, "丙", now)
+        answerAll()
+        subscribeAgain()
+        settle()
+        send(20, "新", now)
+        answerAll()
+        send(20, "丙", now, event = MODIFIED)
+        answerAll()
+        clear(20)
+        assertEquals(setOf("丙"), listed)
+    }
+
     /** 滑掉整疊時，系統連同摘要把兩張一起清掉。 */
     @Test
     fun `losing both with the summary`() {
@@ -529,6 +585,28 @@ class RelistTest : BurstHarness() {
             unlisted
         }
         assertEquals("滑掉的是列出的那一張，或「還有幾則」", mapOf(true to 1, false to 1), left)
+    }
+
+    /** 更新後看起來像沒有列出的那一則，清掉時「還有幾則」不能少。 */
+    @Test
+    fun `clearing one that was updated to look like an unlisted one`() {
+        lastHandled(now - 20 * 60 * MINUTE)
+        connect()
+        // 最舊的三則同一秒，只放得下兩張照片
+        val times = (0 until LIMIT - 2).map { now - (it + 1) * MINUTE } + List(3) { now - 60 * MINUTE }
+        val texts = many.take(LIMIT - 2) + listOf("照片", "照片", "丙")
+        texts.forEachIndexed { i, text -> send(1 + i, text, times[i], OLD) }
+        answerAll()
+        settle()
+        assertEquals("前提", listOf(2, 0, 1), listOf(app.messageIds("照片").size, app.messageIds("丙").size, unlisted))
+        subscribeAgain()
+        send(101, "照片", times.last(), OLD)
+        answerAll()
+        settle()
+        send(101, "丙", times.last(), event = MODIFIED)
+        answerAll()
+        clear(101)
+        assertEquals(listOf(2, 1), listOf(app.messageIds("照片").size, unlisted))
     }
 
     /** 換了編號之後才被新訊息擠掉的，也還認得。 */
