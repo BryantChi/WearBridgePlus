@@ -37,6 +37,7 @@ class SilentLinkTest {
     /** 每次接通時 iPhone 的樣子。 */
     private var onLink: (ServiceGatt) -> Unit = {}
     private var downFor = 0
+    private var isNear = true
 
     init {
         shadowOf(app).grantPermissions(
@@ -73,7 +74,7 @@ class SilentLinkTest {
         each(it)
         idleFor(Duration.ofSeconds(1))
         downFor = if (link.isConnected && !link.isClosed) 0 else downFor + 1
-        if (downFor >= 2) {
+        if (downFor >= 2 && isNear) {
             if (link.isClosed && openGattServers.isNotEmpty()) iPhone.linkIn()
             onLink(link)
             if (link.isWaiting) iPhone.accept()
@@ -180,6 +181,17 @@ class SilentLinkTest {
     fun `tapping Reconnect does not wait`() = ReconnectMode.entries.forEach { mode ->
         assertTriesAtOnce(mode) {
             send(Intent(AncsService.ACTION_RECONNECT).putExtra(AncsService.EXTRA_ASKED_BY_USER, true))
+        }
+    }
+
+    /** 按的時候 iPhone 還沒回到旁邊，馬上試的那一次會落空。 */
+    @Test
+    fun `tapping Reconnect helps an iPhone that comes back a little later`() = ReconnectMode.entries.forEach { mode ->
+        assertTriesAtOnce(mode) {
+            isNear = false
+            send(Intent(AncsService.ACTION_RECONNECT).putExtra(AncsService.EXTRA_ASKED_BY_USER, true))
+            pass(25)
+            isNear = true
         }
     }
 
