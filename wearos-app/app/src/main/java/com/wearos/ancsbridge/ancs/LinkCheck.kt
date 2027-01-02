@@ -51,7 +51,9 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
     private var isReadingBroken = false
     private var waitingSince: Moment? = null
     private var unreadSince: Moment? = null
-    private var unread = 0
+
+    /** 放棄讀取的是哪幾則。同一則一直更新又讀不到，可能只是那一則的問題，只算一次。 */
+    private val unread = HashSet<Long>()
 
     fun onSubscribed() {
         subscribedAt = now()
@@ -59,7 +61,7 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         failures = 0
         waitingSince = null
         unreadSince = null
-        unread = 0
+        unread.clear()
     }
 
     fun onLost() {
@@ -96,13 +98,14 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
     fun onRead(isPreExisting: Boolean) {
         waitingSince = now()
         unreadSince = null
-        unread = 0
+        unread.clear()
         if (isLive(isPreExisting)) onRecovered()
     }
 
     /** 有一則試了幾次都讀不到，放棄了。 */
-    fun onUnread() {
-        if (unread++ == 0) unreadSince = now()
+    fun onUnread(uid: Long) {
+        if (unread.isEmpty()) unreadSince = now()
+        unread += uid
     }
 
     fun onChecked(result: LinkProbe.Result) {
@@ -119,19 +122,19 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
     /**
      * 現在該做什麼，null 表示不必做。回傳恢復或保底時就算用掉一次。
      *
-     * @param isReading 還有通知在等內容。這時不查證也不保底，免得和它搶
+     * @param waiting 哪幾則通知在等內容。這時不查證也不保底，免得和它搶
      * @param isInCall 響鈴或通話中。藍牙操作要留給接聽與掛斷，重新訂閱還會讓按鈕的編號失效，所以延後。
      * 但掛斷的事件也可能收不到，不能因此永遠不查
      * @param isOpened 使用者剛打開 App
      */
-    fun nextStep(isReading: Boolean, isInCall: Boolean = false, isOpened: Boolean = false): Step? {
+    fun nextStep(waiting: Set<Long>, isInCall: Boolean = false, isOpened: Boolean = false): Step? {
         val since = subscribedAt ?: return null
         if (isInCall && !hasPassed(latest(since, lastEventAt), LONGEST_CALL_MS)) return null
-        if (isStuck(isReading)) {
+        if (isStuck(waiting)) {
             isReadingBroken = true
             return recover()
         }
-        if (isReading) return null
+        if (waiting.isNotEmpty()) return null
         return when {
             isConfirmed() -> recover()
             // 在查證之前：重新訂閱本來就會修好查得出來的問題。手錶醒得很短時一次只來得及做一件事，
@@ -143,9 +146,10 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
     }
 
     /** 一直沒有讀完任何一則。用醒著的時間：睡著時讀取也停住，不能一醒來就以為卡住了。 */
-    private fun isStuck(isReading: Boolean): Boolean {
+    private fun isStuck(waiting: Set<Long>): Boolean {
         fun Moment?.isLongAgo() = this != null && now().uptime - uptime >= STUCK_MS
-        return isReading && waitingSince.isLongAgo() || unread >= UNREAD_TO_RECOVER && unreadSince.isLongAgo()
+        val isWaitingLong = waiting.isNotEmpty() && (waiting + unread).size >= UNREAD_TO_RECOVER && waitingSince.isLongAgo()
+        return isWaitingLong || unread.size >= UNREAD_TO_RECOVER && unreadSince.isLongAgo()
     }
 
     /** 連續失敗，而且最近一次是在可以恢復之後查的。等了半小時的話，中途可能已經好了，不能照舊的結果斷線。 */
@@ -213,7 +217,7 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         /** 一則讀取失敗到放棄約 18 秒；大量補收時也一直有進展。 */
         const val STUCK_MS = 5 * 60_000L
 
-        /** 單獨一則讀不到，可能只是那一則的問題。 */
+        /** 要有幾則不同的。單獨一則讀不到，可能只是那一則的問題。 */
         const val UNREAD_TO_RECOVER = 2
     }
 }

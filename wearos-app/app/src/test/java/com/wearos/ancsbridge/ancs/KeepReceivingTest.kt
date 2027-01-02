@@ -352,6 +352,36 @@ class KeepReceivingTest : ReceivingHarness() {
         assertEquals(20, posts.size)
     }
 
+    /** 例如一直更新進度的 App。只有它讀不到、其他都沒有新的，不是連線的問題。更新得比讀取還快時也一樣。 */
+    private fun assertOneUnreadableIsHarmless(everySeconds: Int) {
+        connectAndReceive()
+        neverReads = { it == "讀不到" }
+        receive("讀不到")
+        repeat(3600 / everySeconds) {
+            iPhone.notify(3, AncsConstants.EVENT_ID_MODIFIED, AncsConstants.CATEGORY_SOCIAL)
+            pass(everySeconds.toLong(), step = minOf(everySeconds, 5).toLong())
+        }
+        assertEquals("重新訂閱", 0, resubscriptions)
+        assertEquals("重新連線", 1, iPhone.connectionAttempts)
+        assertFalse(isNotReceiving)
+    }
+
+    @Test
+    fun `one unreadable message that keeps updating`() = assertOneUnreadableIsHarmless(everySeconds = 180)
+
+    @Test
+    fun `one unreadable message that updates faster than it is given up`() = assertOneUnreadableIsHarmless(everySeconds = 3)
+
+    @Test
+    fun `two different messages that cannot be read still count`() {
+        connectAndReceive()
+        neverReads = { it.startsWith("讀不到") }
+        receive("讀不到一")
+        receive("讀不到二")
+        minutes(7)
+        assertEquals(1, resubscriptions)
+    }
+
     // endregion
 
     // region 重列

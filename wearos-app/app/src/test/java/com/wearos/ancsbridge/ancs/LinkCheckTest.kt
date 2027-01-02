@@ -9,6 +9,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** [isReading]：有兩則在等內容。 */
+internal fun LinkCheck.nextStep(isReading: Boolean, isOpened: Boolean = false) =
+    nextStep(if (isReading) setOf(1L, 2L) else emptySet(), isOpened = isOpened)
+
 /** 何時查證、何時恢復、何時告訴使用者。時間由測試控制；手錶睡著時只有 elapsed 前進。 */
 class LinkCheckTest {
 
@@ -360,13 +364,13 @@ class LinkCheckTest {
     fun `a single unreadable message is not stuck`() {
         subscribe()
         check.onWaiting(isFirst = true)
-        check.onUnread()
+        check.onUnread(1)
         run(200)
         check.onWaiting(isFirst = true)
         run(1, isReading = true)
         check.onRead(isPreExisting = false)
         check.onWaiting(isFirst = true)
-        check.onUnread()
+        check.onUnread(2)
         run(20)
         assertTrue("$steps", minutesOf(Step.RESUBSCRIBE, Step.RECONNECT).isEmpty())
     }
@@ -376,7 +380,7 @@ class LinkCheckTest {
         subscribe()
         repeat(2) {
             check.onWaiting(isFirst = true)
-            check.onUnread()
+            check.onUnread(it.toLong())
         }
         run(4)
         assertTrue("$steps", steps.isEmpty())
@@ -391,7 +395,7 @@ class LinkCheckTest {
         repeat(24 * 60) {
             check.onEvent(isPreExisting = false)
             check.onWaiting(isFirst = true)
-            check.onUnread()
+            check.onUnread(it.toLong())
             check.onChecked(Result.PASSED)
             run(1)
         }

@@ -139,7 +139,7 @@ class AncsService : Service() {
         scope,
         LinkProbe({ connectionManager.ancs.readSubscription() }, requester, onPassed = { connectionManager.silentLinkPause.reset() }),
         isInCall = { callUid != NO_CALL || ongoingCallUid != NO_CALL },
-        isReading = { unfinishedEvents.isNotEmpty() },
+        waiting = { unfinishedEvents.mapTo(HashSet()) { it.event.notificationUid } },
         renew = { isNewLink -> if (isNewLink) connectionManager.startOver() else connectionManager.resubscribe() },
         diagnostics = { diagnostics }
     )
@@ -767,7 +767,7 @@ class AncsService : Service() {
     /** 放棄讀取 */
     private fun onUnread(event: AncsEvent) {
         diagnostics.record(DiagnosticEvent.NOTIFICATION_READ_FAILED)
-        linkKeeper.onUnread()
+        linkKeeper.onUnread(event.notificationUid)
         if (!event.isIncomingCall) shownNotifications.relisted.onUnread(event.notificationUid)
         else if (event.isPreExisting) ringUnlessHandled(event, call = null)
     }

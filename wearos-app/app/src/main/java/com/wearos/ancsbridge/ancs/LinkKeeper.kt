@@ -18,8 +18,8 @@ internal class LinkKeeper(
     private val scope: CoroutineScope,
     private val probe: LinkProbe,
     private val isInCall: () -> Boolean,
-    /** 還有通知在等內容。 */
-    private val isReading: () -> Boolean,
+    /** 哪幾則通知在等內容。 */
+    private val waiting: () -> Set<Long>,
     /** 重新訂閱。true：斷線重新連線；false：在同一條連線上。 */
     private val renew: (isNewLink: Boolean) -> Unit,
     private val diagnostics: () -> Diagnostics
@@ -42,7 +42,7 @@ internal class LinkKeeper(
     /** [isOpened]：使用者剛打開 App。 */
     fun look(isOpened: Boolean = false) {
         if (checking?.isActive == true) return
-        when (check.nextStep(isReading(), isInCall(), isOpened)) {
+        when (check.nextStep(waiting(), isInCall(), isOpened)) {
             LinkCheck.Step.CHECK -> checking = scope.launch { onChecked(probe.check()) }
             LinkCheck.Step.RENEW -> renewBecause(RenewalReason.SAFETY_NET)
             LinkCheck.Step.RESUBSCRIBE -> renewBecause(RenewalReason.SAME_LINK)
@@ -84,7 +84,7 @@ internal class LinkKeeper(
 
     fun onRead(isPreExisting: Boolean) = update { onRead(isPreExisting) }
 
-    fun onUnread() = update { onUnread() }
+    fun onUnread(uid: Long) = update { onUnread(uid) }
 
     private inline fun update(change: LinkCheck.() -> Unit) {
         check.change()
