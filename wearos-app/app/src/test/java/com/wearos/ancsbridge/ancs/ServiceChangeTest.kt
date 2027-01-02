@@ -634,6 +634,7 @@ class ServiceGatt : ShadowBluetoothGatt() {
     val writes = mutableListOf<Pair<UUID, Boolean>>()
     var answersSearches = true
     var answersSubscriptions = true
+    var answersDisconnect = true
     var registers = true
 
     /** 系統一直說正在忙，拒絕寫入。 */
@@ -730,6 +731,11 @@ class ServiceGatt : ShadowBluetoothGatt() {
         if (!registers) return false
         if (enable) registered += characteristic.uuid else registered -= characteristic.uuid
         return true
+    }
+
+    @Implementation
+    public override fun disconnect() {
+        if (answersDisconnect) super.disconnect()
     }
 
     @Implementation

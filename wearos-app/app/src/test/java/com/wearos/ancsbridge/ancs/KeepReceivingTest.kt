@@ -126,6 +126,18 @@ class KeepReceivingTest : ReceivingHarness() {
         assertEquals(listOf(Post("新的", alerts = true)), posts)
     }
 
+    /** 還在等讀取的結果時收到通知，就不必再問了。之後才逾時的那一次不能算成收不到。 */
+    @Test
+    fun `a check that is overtaken by a message does not count as failed`() {
+        connectAndReceive()
+        minutes(32)
+        link.readStatus = null
+        repeatUntil({ link.reads == 2 }) { pass(1) }
+        receive("新的")
+        pass(30)
+        assertEquals(0, count(DiagnosticEvent.CHECK_FAILED))
+    }
+
     @Test
     fun `nothing is asked while a call rings or is in progress`() {
         connectAndReceive()
@@ -181,6 +193,18 @@ class KeepReceivingTest : ReceivingHarness() {
         assertEquals(2, iPhone.connectionAttempts)
         assertEquals(listOf("一", "二", "收不到的"), listed)
         assertReceives("之後的")
+    }
+
+    /** 系統沒有回覆斷線的結果時，不能永遠停在舊的連線。 */
+    @Test
+    fun `reconnecting does not depend on an answer to the disconnection`() {
+        connectAndReceive()
+        breakLink(Fault.SILENT_LINK)
+        link.answersDisconnect = false
+        receive("收不到的")
+        minutes(50)
+        assertEquals(2, iPhone.connectionAttempts)
+        assertEquals(listOf("一", "二", "收不到的"), listed)
     }
 
     /** 「不使用 App 配對」的手錶：斷線後由等待 iPhone 的流程接手。 */
@@ -297,13 +321,22 @@ class KeepReceivingTest : ReceivingHarness() {
 
     // region 重列
 
+    /** 一直等不到時要失敗，不能讓整套測試停在這裡。 */
+    private fun repeatUntil(isDone: () -> Boolean, step: () -> Unit) {
+        repeat(10_000) {
+            if (isDone()) return
+            step()
+        }
+        throw AssertionError("一直等不到")
+    }
+
     /** 走到保底重新訂閱，iPhone 剛把 400 則重列完，手錶還沒開始讀。 */
     private fun relist400() {
         fillCenter(400)
         connectAndReceive()
         answerDelayMs = 120
         minutes(179)
-        while (resubscriptions == 0) {
+        repeatUntil({ resubscriptions > 0 }) {
             idleFor(Duration.ofMillis(500))
             serve(most = 0)
         }
@@ -312,7 +345,7 @@ class KeepReceivingTest : ReceivingHarness() {
 
     private fun waitUntil(isDone: () -> Boolean): Long {
         val start = SystemClock.uptimeMillis()
-        while (!isDone()) serve(most = 1)
+        repeatUntil(isDone) { serve(most = 1) }
         return SystemClock.uptimeMillis() - start
     }
 
@@ -340,11 +373,11 @@ class KeepReceivingTest : ReceivingHarness() {
         fillCenter(400)
         connectAndReceive()
         minutes(179)
-        while (isSessionActive) idleFor(Duration.ofMillis(50))
+        repeatUntil({ !isSessionActive }) { idleFor(Duration.ofMillis(50)) }
         val start = SystemClock.uptimeMillis()
         val writes = link.writes.size
         receive("空檔中")
-        while (!isSessionActive) idleFor(Duration.ofMillis(50))
+        repeatUntil({ isSessionActive }) { idleFor(Duration.ofMillis(50)) }
         println("RESULT|重新訂閱的空檔|等待 ${SystemClock.uptimeMillis() - start} 毫秒，另加尋找服務 1 次、寫入 ${link.writes.size - writes} 次的來回時間")
         pass(60)
         assertEquals(listOf(Post("空檔中", alerts = true)), posts)
