@@ -59,7 +59,7 @@ class KeepReceivingTest : ReceivingHarness() {
         assertEquals("沒有貼出任何訊息", emptyList<Post>(), posts)
         assertEquals(emptyList<Int>(), cancelled)
         assertEquals(before, listed)
-        assertEquals("常駐通知不更新", status, statusTexts)
+        assertEquals("常駐通知一次都不重貼，內容相同的也算", status, statusTexts)
         assertTrue("$state", state is ConnectionState.Connected)
         assertFalse(isNotReceiving)
         assertEquals("同一條連線", 1, iPhone.connectionAttempts)
@@ -208,6 +208,15 @@ class KeepReceivingTest : ReceivingHarness() {
         assertEquals(2, iPhone.connectionAttempts)
         assertEquals(listOf("一", "二", "收不到的"), listed)
         assertReceives("之後的")
+    }
+
+    /** 查證完馬上動手。手錶可能下一秒就睡著，等到下一次再看會晚好幾十分鐘。 */
+    @Test
+    fun `the recovery starts as soon as the second check has failed`() {
+        connectAndReceive()
+        breakLink(Fault.SILENT_FOREVER)
+        repeatUntil({ count(DiagnosticEvent.CHECK_FAILED) == 2 }) { pass(1) }
+        assertEquals(1, count(DiagnosticEvent.RENEWED))
     }
 
     /** iPhone 突然完全不回答，幾分鐘後才斷線重連。 */
@@ -411,6 +420,17 @@ class KeepReceivingTest : ReceivingHarness() {
         assertTrue("$posts", posts.none { it.alerts })
         val status = manager.activeNotifications.single { it.id == AncsService.SERVICE_NOTIFICATION_ID }.notification
         assertTrue("不能震動", status.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+    }
+
+    /** 提示是服務說的。服務停止後沒有人會收掉它，下次打開會以為現在還收不到。 */
+    @Test
+    fun `the notice goes away when the service stops`() {
+        connectAndReceive()
+        breakLink(Fault.SILENT_FOREVER)
+        minutes(240)
+        assertTrue("前提", isNotReceiving)
+        service.destroy()
+        assertFalse(isNotReceiving)
     }
 
     /** 因為收不到而提示的，重列本來就收得到，不能證明好了。 */

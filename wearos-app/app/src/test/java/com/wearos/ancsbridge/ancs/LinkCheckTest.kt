@@ -132,6 +132,32 @@ class LinkCheckTest {
         assertEquals(listOf(62L to Step.CHECK, 64L to Step.CHECK, 65L to Step.RESUBSCRIBE), steps.take(3))
     }
 
+    /** 失敗過一次，之後收到了事件，就不是連續失敗。 */
+    @Test
+    fun `an event in between starts the failures over`() {
+        subscribe()
+        val results = ArrayDeque(listOf(Result.NO_ANSWER, Result.NO_ANSWER, Result.PASSED))
+        run(30) { results.removeFirst() }
+        check.onEvent(isPreExisting = true)
+        run(31) { results.removeFirst() }
+        assertEquals(listOf(Step.CHECK, Step.CHECK), steps.map { it.second })
+    }
+
+    /** 提示之後仍要照平常的間隔查，自己好了才收得掉提示；也不能每兩分鐘查一次。 */
+    @Test
+    fun `after giving up it still looks every half hour`() {
+        subscribe()
+        failUntilItStops()
+        assertTrue(check.isFailing)
+        steps.clear()
+        run(300) { Result.NO_ANSWER }
+        println("RESULT|提示之後 5 小時還是失敗|查證 ${steps.size} 次")
+        assertTrue("$steps", steps.all { it.second == Step.CHECK })
+        assertTrue("${steps.size}", steps.size in 9..20)
+        run(32) { Result.PASSED }
+        assertFalse(check.isFailing)
+    }
+
     /** 失敗過一次，之後都問不出來：回到平常的間隔，不能每兩分鐘一直查下去。 */
     @Test
     fun `one failure and then not knowing`() {
@@ -386,6 +412,19 @@ class LinkCheckTest {
         assertTrue("$steps", steps.isEmpty())
         run(1)
         assertEquals(listOf(Step.RESUBSCRIBE), steps.map { it.second })
+    }
+
+    /** 中間讀到過別則，就不是連續讀不到。 */
+    @Test
+    fun `reading one in between starts the unreadable ones over`() {
+        subscribe()
+        repeat(6) {
+            check.onWaiting(isFirst = true)
+            check.onUnread(it.toLong())
+            run(6)
+            check.onRead(isPreExisting = true)
+        }
+        assertTrue("$steps", minutesOf(Step.RESUBSCRIBE, Step.RECONNECT).isEmpty())
     }
 
     /** 事件照常送來、App 也問得到，只有內容讀不到：那些都不能讓次數歸零，否則每五分鐘就重來一次。 */

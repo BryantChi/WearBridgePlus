@@ -215,6 +215,19 @@ class CallDuringServiceChangeTest {
         assertNull(performed)
     }
 
+    /** 換編號之後，另一通剛好用了同一個編號。 */
+    @Test
+    fun `a button from before does not decline the call that now has its number`() {
+        ring(1)
+        answerWithName(1, "小明")
+        val decline = callButton(Notification.EXTRA_DECLINE_INTENT)
+        changeServices()
+        ring(1, flags = OLD)
+        answerWithName(1, "小華")
+        decline.tap()
+        assertNull(performed)
+    }
+
     /** 插播時，兩通的工作階段相同。手指正要按的是甲，按下去不能變成乙。 */
     @Test
     fun `the decline button always declines the call it was shown for`() {
@@ -429,6 +442,19 @@ class CallDuringServiceChangeTest {
         changeServices()
         talk(7, "小華")
         assertEquals(listOf("小華"), calls)
+    }
+
+    /** 階段一結束就收，不能等到重新訂閱好：途中按接聽或掛斷，用的是已經失效的編號。 */
+    @Test
+    fun `calls are taken down as soon as the services change`() {
+        talk(1, "小明")
+        ring(2)
+        answerWithName(2, "小華")
+        idle()
+        assertTrue("前提", callCard != null && calls.isNotEmpty())
+        iPhone.changeServices()
+        assertNull("來電", callCard)
+        assertEquals("通話中", emptyList<String>(), calls)
     }
 
     @Test

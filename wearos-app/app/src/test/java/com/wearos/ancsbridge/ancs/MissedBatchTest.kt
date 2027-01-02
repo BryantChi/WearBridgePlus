@@ -213,6 +213,26 @@ class MissedBatchTest : BurstHarness() {
         assertEquals("連貼都沒有貼", LIMIT - 1, posted.size)
     }
 
+    /** 列到一半斷線或服務停止。已經讀到的都要列出來：iPhone 不知道多久才會回來，服務停止後更沒有人會列。 */
+    private fun assertAllAreListedDespite(interruption: () -> Unit) {
+        catchUp()
+        answer(sixty.size - 1)
+        log.onMessage = {
+            log.onMessage = {}
+            Handler(Looper.getMainLooper()).postAtFrontOfQueue(interruption)
+        }
+        answer(1)
+        idleFor(Duration.ofSeconds(2))
+        assertEquals("前提：已經打斷了，而且每一則只貼一次", LIMIT, posted.size)
+        assertEquals(LIMIT, app.messages.size)
+    }
+
+    @Test
+    fun `losing the link halfway does not leave the rest out`() = assertAllAreListedDespite { dropLink() }
+
+    @Test
+    fun `stopping the service halfway does not leave the rest out`() = assertAllAreListedDespite { service.destroy() }
+
     @Test
     fun `calls do not wait`() {
         catchUp()

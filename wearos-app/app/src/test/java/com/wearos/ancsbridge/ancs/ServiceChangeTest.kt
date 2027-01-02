@@ -131,6 +131,23 @@ class ServiceChangeTest : ServiceChangeHarness() {
         assertTrue("$state", isConnected)
     }
 
+    /** 正在訂閱 Data Source，卻收到 Notification Source 成功的結果：不能當成 Data Source 訂閱好了。 */
+    @Test
+    fun `a result for another characteristic does not count`() {
+        connect()
+        link.answersSubscriptions = false
+        iPhone.changeServices()
+        pass(1)
+        link.confirmSubscription()
+        assertEquals("前提：正在訂閱 Data Source", listOf(NS to false, DS to true), link.writes)
+        link.reportWritten(NS)
+        assertEquals("還沒輪到下一筆", listOf(NS to false, DS to true), link.writes)
+        assertFalse(field("isSessionActive"))
+        repeat(2) { link.confirmSubscription() }
+        assertEquals(listOf(NS to false, DS to true, NS to true), link.writes)
+        assertTrue("$state", isConnected)
+    }
+
     /** 系統忙碌而等著重試的那一筆，屬於舊的服務。 */
     @Test
     fun `a subscription waiting to be retried is dropped when the services change`() {
@@ -719,6 +736,14 @@ class ServiceGatt : ShadowBluetoothGatt() {
         val update = BluetoothGattCharacteristic(AmsConstants.ENTITY_UPDATE_UUID, 16, 0)
         val value = byteArrayOf(AmsConstants.ENTITY_TRACK.toByte(), AmsConstants.TRACK_ATTR_TITLE.toByte(), 0) + title.toByteArray()
         gattCallback.onCharacteristicChanged(real, update, value)
+        idle()
+    }
+
+    /** 系統回報某一項訂閱寫入成功。 */
+    fun reportWritten(uuid: UUID) {
+        val cccd = BluetoothGattDescriptor(AncsConstants.CCCD_UUID, 16)
+        BluetoothGattCharacteristic(uuid, 16, 0).addDescriptor(cccd)
+        gattCallback.onDescriptorWrite(real, cccd, BluetoothGatt.GATT_SUCCESS)
         idle()
     }
 

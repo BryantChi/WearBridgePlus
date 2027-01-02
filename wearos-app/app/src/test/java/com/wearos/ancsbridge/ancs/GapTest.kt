@@ -100,6 +100,19 @@ class GapTest : ReceivingHarness() {
         assertEquals(listOf(Post("晚了一點", alerts = true)), posts)
     }
 
+    /** 空檔很短時，從空檔開始往前算，不是從現在：手錶一直醒著，是 App 自己沒在收。 */
+    @Test
+    fun `a gap of a minute and a half does not use up the two minutes`() {
+        connect()
+        pass(300)
+        iPhone.changeServices(hasAncs = false)
+        receive("晚了一點", time = now - 60_000)
+        pass(90)
+        iPhone.changeServices()
+        pass(10)
+        assertEquals(listOf(Post("晚了一點", alerts = true)), posts)
+    }
+
     /**
      * 重新訂閱到一半手錶睡著，10 分鐘後新訊息把它叫醒。模擬環境的時刻不含睡眠，所以直接往後調。
      * 空檔很長，但剛到的還是剛到的；睡著時到的晚了太久，只列出來。
