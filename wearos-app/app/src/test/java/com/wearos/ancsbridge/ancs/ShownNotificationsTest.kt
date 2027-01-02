@@ -43,6 +43,17 @@ class ShownNotificationsTest {
         assertEquals("更新不佔新的位置", listOf(400L, 200L), times)
     }
 
+    /** 程序被系統結束時來不及收。通話中的滑不掉，那時掛斷的話會一直留著；還在講的，連上後會再列出來。 */
+    @Test
+    fun `a call in progress left by a killed process goes away and messages stay`() {
+        val killed = shownNotifications(capacity = 5)
+        killed.show(1, time = 100)
+        killed.show(killed.idFor(2), notification(200).setOngoing(true), alerts = false)
+        killed.show(3, time = 300)
+        shownNotifications(capacity = 5)
+        assertEquals(listOf(100L, 300L), times)
+    }
+
     /** 系統併組時用本 App 的名義貼出摘要，編號可能是最大的整數；接著往下編就會變成負數。 */
     @Test
     fun `the summary made by the system is not one of ours`() {

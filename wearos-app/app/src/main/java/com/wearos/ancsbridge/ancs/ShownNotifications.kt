@@ -61,8 +61,8 @@ class ShownNotifications(
     private var nextId = (listed.keys.maxOrNull() ?: (FIRST_ID - 1)) + 1
 
     init {
-        // 服務停止期間，最後一則訊息可能已經不在了
-        group.checkLater()
+        // 服務停止期間，最後一則訊息可能已經不在了；被系統結束時留下的通話也可能早就掛斷，它滑不掉
+        cancelOngoing()
     }
 
     /** 新的連線，之前的 iPhone 編號全部失效。 */
