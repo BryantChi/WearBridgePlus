@@ -6,7 +6,7 @@ import com.wearos.ancsbridge.ble.SubscriptionReader.State
  * 查證收不收得到 iPhone 的通知：訂閱還開著，而且問得到 App 名稱（回答走的是同一組服務與登記）。
  *
  * 只有「以前成功過、現在卻不行」才算失敗，其他都是不知道：沒送出去、系統忙碌、iPhone 回錯誤，
- * 或是它本來就不回答的問題。
+ * 或是它本來就不回答的問題。通過也不能證明 iPhone 還會推送，所以另外有保底（[LinkCheck.Step.RENEW]）。
  */
 internal class LinkProbe(
     private val readSubscription: suspend () -> State,

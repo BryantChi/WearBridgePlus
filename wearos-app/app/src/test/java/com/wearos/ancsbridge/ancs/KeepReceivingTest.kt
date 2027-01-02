@@ -1,9 +1,11 @@
 package com.wearos.ancsbridge.ancs
 
 import android.app.KeyguardManager
+import android.os.SystemClock
 import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.ble.ReconnectMode
+import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
 import com.wearos.ancsbridge.model.ConnectionState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,6 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 
 /** 「已連線，卻收不到通知」時，真正的服務會不會自己恢復；沒有問題時，使用者不能看到任何變化。 */
 @RunWith(RobolectricTestRunner::class)
@@ -44,8 +47,9 @@ class KeepReceivingTest : ReceivingHarness() {
         connectAndReceive()
         val status = statusTexts
         val before = listed
+        val searches = link.searches
         minutes(8 * 60)
-        println("RESULT|真正的服務，整晚醒著沒有通知 8 小時|讀訂閱狀態 ${link.reads} 次")
+        println("RESULT|真正的服務，整晚醒著沒有通知 8 小時|讀訂閱狀態 ${link.reads} 次，重新訂閱 $resubscriptions 次")
         assertEquals("沒有貼出任何訊息", emptyList<Post>(), posts)
         assertEquals(emptyList<Int>(), cancelled)
         assertEquals(before, listed)
@@ -54,7 +58,8 @@ class KeepReceivingTest : ReceivingHarness() {
         assertFalse(isNotReceiving)
         assertEquals("同一條連線", 1, iPhone.connectionAttempts)
         assertTrue("${link.reads}", link.reads in 10..16)
-        assertEquals(0, resubscriptions)
+        assertEquals("保底一次", 1, resubscriptions)
+        assertEquals(1, link.searches - searches)
     }
 
     /** 空的通知中心，而且從來沒有 App 可以問：什麼都查不出來，但不能說收不到。 */
@@ -65,7 +70,7 @@ class KeepReceivingTest : ReceivingHarness() {
         assertEquals(emptyList<Post>(), posts)
         assertFalse(isNotReceiving)
         assertEquals(1, iPhone.connectionAttempts)
-        assertEquals(0, resubscriptions)
+        assertEquals(1, resubscriptions)
     }
 
     /** 睡著時什麼都不做，醒來也不會把錯過的補上。 */
@@ -173,6 +178,19 @@ class KeepReceivingTest : ReceivingHarness() {
         assertEquals(1, iPhone.openLinks)
     }
 
+    /** 問得到回答，iPhone 卻不再送事件：只有保底能恢復。 */
+    @Test
+    fun `an iPhone that answers but sends nothing is fixed by the safety net`() {
+        connectAndReceive()
+        breakLink(Fault.NOT_PUSHED)
+        receive("收不到的")
+        minutes(175)
+        assertEquals(emptyList<Post>(), posts)
+        minutes(10)
+        assertEquals(listOf(Post("收不到的", alerts = false)), posts)
+        assertReceives("之後的")
+    }
+
     /** 每次訂閱都成功，查證都失敗：次數有上限，最後明白告訴使用者，常駐通知也改。 */
     @Test
     fun `it stops trying and says so`() {
@@ -203,6 +221,75 @@ class KeepReceivingTest : ReceivingHarness() {
         minutes(300)
         assertEquals(ConnectionState.Idle, state)
         assertEquals(attempts, iPhone.connectionAttempts)
+    }
+
+    // endregion
+
+    // region 重列
+
+    /** 走到保底重新訂閱，iPhone 剛把 400 則重列完，手錶還沒開始讀。 */
+    private fun relist400() {
+        fillCenter(400)
+        connectAndReceive()
+        answerDelayMs = 120
+        minutes(179)
+        while (resubscriptions == 0) {
+            idleFor(Duration.ofMillis(500))
+            serve(most = 0)
+        }
+        posts.clear()
+    }
+
+    private fun waitUntil(isDone: () -> Boolean): Long {
+        val start = SystemClock.uptimeMillis()
+        while (!isDone()) serve(most = 1)
+        return SystemClock.uptimeMillis() - start
+    }
+
+    /** 保底重新訂閱時，iPhone 把整個通知中心重列一次。只有新的那則會提醒，其他都不能貼出來。 */
+    @Test
+    fun `400 relisted notifications and a new one`() {
+        relist400()
+        repeat(50) { serve(most = 1) }
+        arrive("新的")
+        val waited = waitUntil { posts.isNotEmpty() }
+        val rest = waitUntil { isDoneReading }
+        pass(300)
+        assertEquals("舊的一則都不能貼出", listOf(Post("新的", alerts = true)), posts)
+        assertEquals(emptyList<Int>(), cancelled)
+        assertTrue("$waited", waited < 1_000)
+        println("RESULT|重列 400 則，每次回答 120 毫秒|新訊息等了 $waited 毫秒，全部讀完約 ${(50 * 120 + waited + rest) / 1_000} 秒")
+    }
+
+    private val isSessionActive
+        get() = AncsService::class.java.getDeclaredField("isSessionActive").apply { isAccessible = true }.getBoolean(service.get())
+
+    /** 重新訂閱的空檔裡才到的，重列時也標成舊的，但使用者還沒看過。 */
+    @Test
+    fun `a message that comes while subscribing again alerts`() {
+        fillCenter(400)
+        connectAndReceive()
+        minutes(179)
+        while (isSessionActive) idleFor(Duration.ofMillis(50))
+        val start = SystemClock.uptimeMillis()
+        val writes = link.writes.size
+        receive("空檔中")
+        while (!isSessionActive) idleFor(Duration.ofMillis(50))
+        println("RESULT|重新訂閱的空檔|等待 ${SystemClock.uptimeMillis() - start} 毫秒，另加尋找服務 1 次、寫入 ${link.writes.size - writes} 次的來回時間")
+        pass(60)
+        assertEquals(listOf(Post("空檔中", alerts = true)), posts)
+        assertEquals("前提：保底做的", 1, resubscriptions)
+    }
+
+    /** 來電不必等前面的讀完。 */
+    @Test
+    fun `a call rings at once during the relisting`() {
+        shadowOf(app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(true)
+        relist400()
+        repeat(50) { serve(most = 1) }
+        val rung = count(DiagnosticEvent.INCOMING_CALL)
+        arrive("", category = AncsConstants.CATEGORY_INCOMING_CALL)
+        assertEquals(rung + 1, count(DiagnosticEvent.INCOMING_CALL))
     }
 
     // endregion

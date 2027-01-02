@@ -67,13 +67,14 @@ class LinkCheckTest {
         assertTrue("$steps", steps.isEmpty())
     }
 
-    /** 整晚沒有通知：查證的次數，而且不能說收不到。 */
+    /** 整晚沒有通知：查證與重新訂閱的次數，而且不能說收不到。 */
     @Test
     fun `a quiet night`() {
         subscribe()
         run(8 * 60)
-        println("RESULT|整晚醒著、沒有通知，8 小時|查證 ${minutesOf(Step.CHECK).size} 次")
-        assertEquals(16, minutesOf(Step.CHECK).size)
+        println("RESULT|整晚醒著、沒有通知，8 小時|查證 ${minutesOf(Step.CHECK).size} 次，重新訂閱 ${minutesOf(Step.RENEW)} 分")
+        assertEquals(16, minutesOf(Step.CHECK).size + minutesOf(Step.RENEW).size)
+        assertEquals("三小時一次，下一次要再六小時", 1, minutesOf(Step.RENEW).size)
         assertTrue(minutesOf(Step.RESUBSCRIBE, Step.RECONNECT).isEmpty())
         assertFalse(check.isFailing)
     }
@@ -143,6 +144,7 @@ class LinkCheckTest {
         run(24 * 60) { Result.NO_ANSWER }
         println("RESULT|查證一直失敗|恢復的時間（分） ${steps.filter { it.second != Step.CHECK }}")
         assertEquals(listOf(Step.RESUBSCRIBE, Step.RECONNECT, Step.RECONNECT), steps.map { it.second } - Step.CHECK)
+        assertTrue(minutesOf(Step.RENEW).isEmpty())
         assertTrue(check.isFailing)
     }
 
@@ -197,6 +199,39 @@ class LinkCheckTest {
         awake(2)
         check.onEvent(isPreExisting = true)
         assertTrue(check.isFailing)
+    }
+
+    // --- 保底 ---
+
+    @Test
+    fun `the safety net runs after three hours and then six and then no more`() {
+        subscribe()
+        run(48 * 60)
+        val times = minutesOf(Step.RENEW)
+        println("RESULT|48 小時沒有新通知|保底的時間（分） $times")
+        assertEquals(2, times.size)
+        assertTrue("$times", times[0] in 180L..182L && times[1] - times[0] in 360L..362L)
+    }
+
+    @Test
+    fun `only a new notification rearms the safety net`() {
+        subscribe()
+        run(24 * 60)
+        steps.clear()
+        subscribe()
+        run(12 * 60)
+        assertTrue(minutesOf(Step.RENEW).isEmpty())
+        check.onEvent(isPreExisting = false)
+        run(4 * 60)
+        assertEquals(1, minutesOf(Step.RENEW).size)
+    }
+
+    /** 查不出結果時，只有保底能恢復。 */
+    @Test
+    fun `the safety net also runs when nothing can be found out`() {
+        subscribe()
+        run(4 * 60) { Result.UNKNOWN }
+        assertEquals(1, minutesOf(Step.RENEW).size)
     }
 
     private operator fun List<Step>.minus(other: Step) = filter { it != other }

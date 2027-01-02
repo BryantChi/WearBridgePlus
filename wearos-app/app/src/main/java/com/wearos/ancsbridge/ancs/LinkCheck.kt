@@ -19,6 +19,9 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         /** 問 iPhone，結果交給 [onChecked]。 */
         CHECK,
 
+        /** 保底：查不出問題，但太久沒有新通知，重新訂閱一次。 */
+        RENEW,
+
         /** 確定收不到。先在同一條連線上重新訂閱，不行才斷線重連。 */
         RESUBSCRIBE,
         RECONNECT
@@ -27,6 +30,7 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
     /** null 表示現在沒有訂閱。 */
     private var subscribedAt: Moment? = null
     private var lastEventAt: Moment? = null
+    private var lastLiveAt: Moment? = null
     private var lastCheckAt: Moment? = null
     private var isCheckedSinceSubscribing = false
 
@@ -34,6 +38,7 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
     private var failures = 0
     private var recoveries = 0
     private var lastRecoveryAt: Moment? = null
+    private var renewals = 0
 
     /** 恢復的次數用完了還是收不到，該告訴使用者了。 */
     var isFailing = false
@@ -53,7 +58,10 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
     fun onEvent(isPreExisting: Boolean) {
         lastEventAt = now()
         failures = 0
-        if (isLive(isPreExisting)) onRecovered()
+        if (!isLive(isPreExisting)) return
+        lastLiveAt = lastEventAt
+        renewals = 0
+        onRecovered()
     }
 
     /** iOS 剛連上時重送的舊通知，不一定標成舊的。 */
@@ -81,9 +89,9 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
     }
 
     /**
-     * 現在該做什麼，null 表示不必做。回傳恢復時就算用掉一次。
+     * 現在該做什麼，null 表示不必做。回傳恢復或保底時就算用掉一次。
      *
-     * @param isReading 還有通知在等內容。這時不查證，免得和它搶
+     * @param isReading 還有通知在等內容。這時不查證也不保底，免得和它搶
      * @param isInCall 響鈴或通話中。藍牙操作要留給接聽與掛斷，重新訂閱還會讓按鈕的編號失效，所以延後。
      * 但掛斷的事件也可能收不到，不能因此永遠不查
      * @param isOpened 使用者剛打開 App
@@ -95,6 +103,7 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         return when {
             failures >= FAILURES_TO_RECOVER -> recover()
             isCheckDue(since, isOpened) -> Step.CHECK
+            isRenewalDue(since) -> Step.RENEW.also { renewals++ }
             else -> null
         }
     }
@@ -105,6 +114,11 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         val check = lastCheckAt
         if (failures > 0 && check != null) return hasPassed(check, CHECK_AGAIN_MS)
         return hasPassed(latest(since, lastEventAt, check), if (isOpened) OPENED_MS else QUIET_MS)
+    }
+
+    private fun isRenewalDue(since: Moment): Boolean {
+        val pause = RENEWAL_PAUSES_MS.getOrNull(renewals) ?: return false
+        return failures == 0 && !isFailing && hasPassed(latest(since, lastLiveAt), pause)
     }
 
     private fun recover(): Step? {
@@ -142,5 +156,8 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
 
         /** 第幾次恢復要和上一次隔多久。用完就不再試：每次都要重新連線，小米 Watch 5 可能會卡住。 */
         val RECOVERY_PAUSES_MS = listOf(0L, 0L, 30 * 60_000L)
+
+        /** 保底。查證問不出「iPhone 會不會推送」，只能重新訂閱。每次都要把通知中心重讀一遍，所以只做兩次。 */
+        val RENEWAL_PAUSES_MS = listOf(3 * 60 * 60_000L, 6 * 60 * 60_000L)
     }
 }

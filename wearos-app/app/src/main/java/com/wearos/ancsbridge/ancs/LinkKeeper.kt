@@ -42,7 +42,7 @@ internal class LinkKeeper(
                 val result = probe.check()
                 update { onChecked(result) }
             }
-            LinkCheck.Step.RESUBSCRIBE -> renew(false)
+            LinkCheck.Step.RENEW, LinkCheck.Step.RESUBSCRIBE -> renew(false)
             LinkCheck.Step.RECONNECT -> renew(true)
             null -> Unit
         }
