@@ -255,7 +255,7 @@ class AmsWriteTest {
     // endregion
 }
 
-private fun musicService() = BluetoothGattService(AmsConstants.AMS_SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
+internal fun musicService() = BluetoothGattService(AmsConstants.AMS_SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
     listOf(AmsConstants.REMOTE_COMMAND_UUID, AmsConstants.ENTITY_UPDATE_UUID).forEach { addCharacteristic(musicCharacteristic(it)) }
 }
 

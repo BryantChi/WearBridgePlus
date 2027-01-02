@@ -20,6 +20,7 @@ import android.bluetooth.le.BluetoothLeAdvertiser
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
+import com.wearos.ancsbridge.ams.musicService
 import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.ble.ReconnectMode
@@ -100,6 +101,7 @@ class FakeIPhone(private val app: Application) {
     /** iPhone 重新開機、還沒解鎖前看不到 ANCS。 */
     var offersAncs = true
     var offersCompanion = false
+    var offersMusic = false
 
     /** ANCS 服務少了必要的特徵值（characteristic）。 */
     var isAncsIncomplete = false
@@ -438,6 +440,7 @@ class FakeIPhone(private val app: Application) {
         link.addDiscoverableService(unrelated)
         if (offersAncs) link.addDiscoverableService(if (isAncsIncomplete) service(AncsConstants.ANCS_SERVICE_UUID) else ancs)
         if (offersCompanion) link.addDiscoverableService(companion)
+        if (offersMusic) link.addDiscoverableService(musicService())
         listOf(source, data).forEach(link::allowCharacteristicNotification)
     }
 
@@ -487,6 +490,22 @@ class FakeIPhone(private val app: Application) {
         link.gattCallback.onServiceChanged(gatt)
         idle()
     }
+
+    /**
+     * iPhone 的服務改變。Android 16 先清掉變動範圍內的通知登記，才告訴 App（bta_gattc_act.cc:1459）。
+     * 服務重新加入後，iPhone 也不記得之前的訂閱。
+     */
+    fun changeServices(hasAncs: Boolean = true) {
+        offersAncs = hasAncs
+        link.removeDiscoverableService(ancs)
+        if (hasAncs) returnsAncsSilently()
+        (link as ServiceGatt).forgetSubscriptions()
+        link.gattCallback.onServiceChanged(gatt)
+        idle()
+    }
+
+    /** ANCS 又出現了，但手錶沒有收到通知。 */
+    fun returnsAncsSilently() = link.addDiscoverableService(ancs)
 
     fun notify(uid: Int, event: Int = AncsConstants.EVENT_ID_ADDED, category: Int = AncsConstants.CATEGORY_SOCIAL, flags: Int = 0) {
         change(source, event(uid, event, category, flags))
@@ -550,6 +569,7 @@ class FakeIPhone(private val app: Application) {
 
     private fun change(characteristic: BluetoothGattCharacteristic, value: ByteArray) {
         if ((link as? StepwiseGatt)?.isSearching == true) return // 系統找不到特徵值，直接丟掉
+        if ((link as? ServiceGatt)?.isReceiving(characteristic.uuid) == false) return
         link.gattCallback.onCharacteristicChanged(gatt, characteristic, value)
         idle()
     }

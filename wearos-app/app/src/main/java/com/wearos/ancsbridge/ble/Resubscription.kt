@@ -1,0 +1,91 @@
+package com.wearos.ancsbridge.ble
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * 在同一條連線上重新尋找服務並訂閱。什麼時候做、最多做幾次、等多久，都只在這裡決定。
+ *
+ * iPhone 的服務改變時，系統會清掉通知登記（Android 16 的 bta_gattc_clear_notif_registration），
+ * 之後 iPhone 送來的都到不了 App，連線卻還在。
+ *
+ * @param forget 舊的服務與訂閱都不能再用
+ * @param search 重新尋找服務；false 表示系統沒有接受
+ * @param giveUp 這條連線沒有回應，放掉它，由平常的重新連線接手
+ */
+internal class Resubscription(
+    private val scope: CoroutineScope,
+    private val forget: () -> Unit,
+    private val search: () -> Boolean,
+    private val giveUp: () -> Unit
+) {
+    private var job: Job? = null
+    private var tries = 0
+
+    /** 從決定要重新訂閱，到訂閱成功為止。 */
+    var isActive = false
+        private set
+
+    /** 還沒開始尋找。這時到的尋找結果是上一次的，不能拿來訂閱。 */
+    var isPausing = false
+        private set
+
+    /** 服務改變了，或這次沒有成功。iPhone 常一次送來好幾個改變，等一下再做，合併成一次。 */
+    fun request() {
+        isActive = true
+        forget()
+        if (isPausing) return
+        isPausing = true
+        job?.cancel()
+        job = scope.launch {
+            val pause = PAUSES_MS.getOrNull(tries++) ?: return@launch giveUp()
+            delay(pause)
+            isPausing = false
+            if (search()) delay(ANSWER_TIMEOUT_MS)
+            request()
+        }
+    }
+
+    /**
+     * iPhone 有回應，只是現在沒有 ANCS，例如重新開機後還沒解鎖。保持連線，它出現時 iPhone 會通知（[request]）。
+     * 怕漏掉那次通知，所以隔一陣子也自己看一次；iPhone 都有回應，不算失敗。
+     */
+    fun awaitAncs() {
+        job?.cancel()
+        job = scope.launch {
+            delay(LOOK_AGAIN_MS)
+            tries = 0
+            request()
+        }
+    }
+
+    /** 訂閱成功。穩定一陣子才重新計算次數：iPhone 不停改變服務時，不能每秒重新訂閱一次。 */
+    fun onSubscribed() {
+        isActive = false
+        job?.cancel()
+        job = scope.launch {
+            delay(STABLE_MS)
+            tries = 0
+        }
+    }
+
+    /** 連線沒有了，或換成別的連線。 */
+    fun cancel() {
+        job?.cancel()
+        isActive = false
+        isPausing = false
+        tries = 0
+    }
+
+    private companion object {
+        /** 第幾次要先等多久。用完就放掉這條連線。 */
+        val PAUSES_MS = listOf(1_000L, 2_000L, 5_000L)
+
+        /** 尋找服務加上訂閱通常只要幾秒。 */
+        const val ANSWER_TIMEOUT_MS = 20_000L
+        const val LOOK_AGAIN_MS = 10 * 60_000L
+        const val STABLE_MS = 60_000L
+    }
+}
