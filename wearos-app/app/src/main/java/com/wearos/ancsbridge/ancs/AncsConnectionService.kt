@@ -80,6 +80,7 @@ class AncsConnectionService : ConnectionService() {
         fun reportIncomingCall(
             context: Context,
             notificationUid: Long,
+            sessionId: Long,
             callerName: String,
             appName: String
         ) {
@@ -87,6 +88,7 @@ class AncsConnectionService : ConnectionService() {
             val handle = getPhoneAccountHandle(context)
             val extras = Bundle().apply {
                 putLong(EXTRA_NOTIFICATION_UID, notificationUid)
+                putLong(NotificationActionReceiver.EXTRA_SESSION_ID, sessionId)
                 putString(EXTRA_CALLER_NAME, callerName)
                 putString(EXTRA_APP_NAME, appName)
             }
@@ -120,6 +122,7 @@ class AncsConnectionService : ConnectionService() {
     ): Connection {
         val extras = request?.extras ?: Bundle()
         val uid = extras.getLong(EXTRA_NOTIFICATION_UID, -1)
+        val sessionId = extras.getLong(NotificationActionReceiver.EXTRA_SESSION_ID, -1)
         val callerName = extras.getString(EXTRA_CALLER_NAME) ?: getString(R.string.incoming_call)
         val appName = extras.getString(EXTRA_APP_NAME) ?: getString(R.string.phone)
 
@@ -137,6 +140,7 @@ class AncsConnectionService : ConnectionService() {
                 val intent = Intent(this, AncsService::class.java).apply {
                     action = AncsService.ACTION_PERFORM_NOTIFICATION_ACTION
                     putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_UID, answerUid)
+                    putExtra(NotificationActionReceiver.EXTRA_SESSION_ID, sessionId)
                     putExtra(AncsService.EXTRA_ACTION_ID, com.wearos.ancsbridge.ble.AncsConstants.ACTION_POSITIVE)
                 }
                 startService(intent)
@@ -147,6 +151,7 @@ class AncsConnectionService : ConnectionService() {
                 val intent = Intent(this, AncsService::class.java).apply {
                     action = AncsService.ACTION_PERFORM_NOTIFICATION_ACTION
                     putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_UID, rejectUid)
+                    putExtra(NotificationActionReceiver.EXTRA_SESSION_ID, sessionId)
                     putExtra(AncsService.EXTRA_ACTION_ID, com.wearos.ancsbridge.ble.AncsConstants.ACTION_NEGATIVE)
                 }
                 startService(intent)

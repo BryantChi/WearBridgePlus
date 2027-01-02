@@ -64,7 +64,6 @@ class ActiveCallActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val callerName = intent.getStringExtra(EXTRA_CALLER_NAME).orEmpty()
-        val notificationUid = intent.getLongExtra(EXTRA_NOTIFICATION_UID, -1)
         val endLabel = intent.getStringExtra(EXTRA_END_LABEL) ?: getString(R.string.end_call)
 
         registerReceiver(
@@ -79,20 +78,29 @@ class ActiveCallActivity : ComponentActivity() {
                     callerName = callerName,
                     endLabel = endLabel,
                     onEndCall = {
-                        if (notificationUid != -1L) {
-                            startService(
-                                Intent(this, AncsService::class.java).apply {
-                                    action = AncsService.ACTION_PERFORM_NOTIFICATION_ACTION
-                                    putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_UID, notificationUid)
-                                    putExtra(AncsService.EXTRA_ACTION_ID, AncsConstants.ACTION_NEGATIVE)
-                                }
-                            )
-                        }
+                        endCall()
                         finish()
                     }
                 )
             }
         }
+    }
+
+    private fun endCall() {
+        val notificationUid = intent.getLongExtra(EXTRA_NOTIFICATION_UID, -1)
+        if (notificationUid == -1L) return
+        startService(
+            Intent(this, AncsService::class.java).apply {
+                action = AncsService.ACTION_PERFORM_NOTIFICATION_ACTION
+                putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_UID, notificationUid)
+                // 編號只在同一個工作階段內有效
+                putExtra(
+                    NotificationActionReceiver.EXTRA_SESSION_ID,
+                    this@ActiveCallActivity.intent.getLongExtra(NotificationActionReceiver.EXTRA_SESSION_ID, -1)
+                )
+                putExtra(AncsService.EXTRA_ACTION_ID, AncsConstants.ACTION_NEGATIVE)
+            }
+        )
     }
 
     override fun onDestroy() {

@@ -194,6 +194,11 @@ class IncomingCallActivity : ComponentActivity() {
         val intent = Intent(this, AncsService::class.java).apply {
             action = AncsService.ACTION_PERFORM_NOTIFICATION_ACTION
             putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_UID, notificationUid)
+            // 編號只在同一個工作階段內有效
+            putExtra(
+                NotificationActionReceiver.EXTRA_SESSION_ID,
+                this@IncomingCallActivity.intent.getLongExtra(NotificationActionReceiver.EXTRA_SESSION_ID, -1)
+            )
             putExtra(AncsService.EXTRA_ACTION_ID, actionId)
         }
         startService(intent)

@@ -66,6 +66,11 @@ class ShownNotifications(
     /** 同一次連線內，同一個編號再次顯示就是更新。 */
     fun idFor(uid: Long): Int = ids.getOrPut(uid) { nextId++ }
 
+    /** iPhone 換了編號，但還是同一則。 */
+    fun keepId(uid: Long, id: Int) {
+        ids[uid] = id
+    }
+
     /**
      * 系統限制每個 App 的通知數量，放滿時移除最舊的。
      * 依 [rank] 而不是依顯示的順序：補收的舊訊息比較晚才顯示，不能擠掉剛收到的。
@@ -122,10 +127,12 @@ class ShownNotifications(
     fun updateUnlisted(isDone: Boolean) = unlisted.update(isDone) { visible.values.minOfOrNull { it.`when` } }
 
     fun cancel(uid: Long) {
-        ids.remove(uid)?.let {
-            manager.cancel(it)
-            posted -= it
-        }
+        ids.remove(uid)?.let(::cancelId) ?: group.checkLater()
+    }
+
+    fun cancelId(id: Int) {
+        manager.cancel(id)
+        posted -= id
         group.checkLater()
     }
 
