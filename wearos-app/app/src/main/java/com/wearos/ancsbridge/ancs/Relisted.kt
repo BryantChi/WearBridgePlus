@@ -17,7 +17,10 @@ internal class Relisted(
     /** 每張卡片的內容。滑掉的也還在，用的時候要再看 [listed]。 */
     val cards = HashMap<Int, String>()
 
-    /** 換編號之前就在手錶上的。之後才收到的已經有編號，不必對照。 */
+    /**
+     * 換編號之前就在手錶上、而且只有一則的。之後才收到的已經有編號，不必對照。
+     * 有兩則以上就整輪分不清：之後滑掉或擠掉一張，剩下的可能是 iPhone 上沒有的那一則。
+     */
     private var before = emptySet<String>()
 
     /** 重列的，依新的編號。 */
@@ -33,7 +36,7 @@ internal class Relisted(
     /** 新的工作階段，之前的編號全部失效。 */
     fun onConnected() {
         cards.keys.retainAll(listed())
-        before = cards.values.toSet() + unlisted.contents
+        before = (cards.values + unlisted.contents).groupingBy { it }.eachCount().filterValues { it == 1 }.keys
         contents.clear()
         unread.clear()
         cleared.clear()

@@ -154,6 +154,92 @@ class RelistTest : BurstHarness() {
         assertEquals(listOf("照片", "照片"), app.messages.map { it.message })
     }
 
+    /** 手錶上兩張一樣的，少掉一張的方式。 */
+    private enum class Gone(val act: RelistTest.() -> Unit) {
+        SWIPED({ manager.cancel(app.messageIds("照片").first()) }),
+        PUSHED_OUT({
+            (100 until 100 + LIMIT - 1).forEach { send(it, "新 $it") }
+            answerAll()
+            remove(100) // 留一個位置，之後貼新的才不會又擠掉一張
+        })
+    }
+
+    /** 每一種都從頭來過。 */
+    private fun <K, T> List<K>.eachFromStart(result: (K) -> T) = associateWith {
+        if (it != first()) {
+            service.destroy()
+            manager.cancelAll()
+            startOver()
+            lastHandled(now - MINUTE)
+        }
+        result(it)
+    }
+
+    /** iPhone 只剩一則，手錶有兩張，分不清是哪一張。少了一張之後，剩下的也可能是另一則，不能因此當成分得清。 */
+    private fun <T> eachWayToLoseOne(result: () -> T) = Gone.entries.eachFromStart { gone ->
+        receive("照片", "照片")
+        subscribeAgain()
+        relist(11, "照片")
+        settle()
+        gone.act(this)
+        idleFor(Duration.ofSeconds(5))
+        assertEquals("前提：$gone", 1, app.messageIds("照片").size)
+        result()
+    }
+
+    @Test
+    fun `losing one of two does not tell which one is cleared`() {
+        val left = eachWayToLoseOne {
+            clear(11)
+            app.messageIds("照片").size
+        }
+        assertEquals(Gone.entries.associateWith { 1 }, left)
+    }
+
+    @Test
+    fun `losing one of two does not tell which one is updated`() {
+        val left = eachWayToLoseOne {
+            send(11, "照片改", timeOf("照片"), event = MODIFIED)
+            answerAll()
+            app.messageIds("照片").size to app.messageIds("照片改").size
+        }
+        assertEquals(Gone.entries.associateWith { 1 to 1 }, left)
+    }
+
+    /** 滑掉整疊時，系統連同摘要把兩張一起清掉。 */
+    @Test
+    fun `losing both with the summary`() {
+        receive("照片", "照片")
+        subscribeAgain()
+        relist(11, "照片")
+        settle()
+        manager.cancelAll()
+        idleFor(Duration.ofSeconds(5))
+        send(12, "別則")
+        send(11, "照片改", timeOf("照片"), event = MODIFIED)
+        answerAll()
+        assertEquals(setOf("別則", "照片改"), listed)
+        clear(11)
+        assertEquals(setOf("別則"), listed)
+    }
+
+    /** 下一次換編號時重新計算。那時兩邊都只剩一則，就當成同一則，照常跟著 iPhone。 */
+    @Test
+    fun `the next change of numbers counts again`() {
+        receive("照片", "照片")
+        subscribeAgain()
+        relist(11, "照片")
+        settle()
+        manager.cancel(app.messageIds("照片").first())
+        idleFor(Duration.ofSeconds(5))
+        subscribeAgain()
+        relist(21, "照片")
+        settle()
+        assertEquals("前提", 1, app.messageIds("照片").size)
+        clear(21)
+        assertEquals(emptySet<String>(), listed)
+    }
+
     /** 讀不到的那一則可能和它一樣。 */
     @Test
     fun `one that cannot be read may look the same`() {
@@ -270,9 +356,11 @@ class RelistTest : BurstHarness() {
         assertEquals(emptySet<String>(), listed)
     }
 
-    private fun com.wearos.ancsbridge.AncsApplication.cardOf(text: String) =
+    private fun com.wearos.ancsbridge.AncsApplication.messageIds(text: String) =
         getSystemService(NotificationManager::class.java).activeNotifications
-            .single { it.id >= 1000 && it.notification.message == text }.id
+            .filter { it.id >= 1000 && it.notification.message == text }.map { it.id }
+
+    private fun com.wearos.ancsbridge.AncsApplication.cardOf(text: String) = messageIds(text).single()
 
     /** 擠掉的那一張已經不在，不能清到別張。 */
     @Test
@@ -408,6 +496,39 @@ class RelistTest : BurstHarness() {
         settle()
         clear(200 + LIMIT)
         assertEquals("手錶這邊有兩則", LIMIT to 1, listed.size to unlisted)
+    }
+
+    /** 一張列出、一則沒有列出，iPhone 只剩一則。之後少了一邊，剩下的也還是分不清。 */
+    @Test
+    fun `losing the listed or the unlisted one of two`() {
+        val left = listOf(true, false).eachFromStart { isCardSwiped ->
+            lastHandled(now - 20 * 60 * MINUTE)
+            connect()
+            val texts = many.take(LIMIT - 1) + "照片"
+            fun sendAll(from: Int) = texts.forEachIndexed { i, text -> send(from + i, text, now - (i + 1) * MINUTE, OLD) }
+            sendAll(1)
+            send(LIMIT + 1, "照片", now - LIMIT * MINUTE, OLD)
+            answerAll()
+            settle()
+            assertEquals("前提", listOf(LIMIT, 1, 1), listOf(listed.size, app.messageIds("照片").size, unlisted))
+            subscribeAgain()
+            sendAll(101)
+            answerAll()
+            settle()
+            if (isCardSwiped) {
+                manager.cancel(app.cardOf("照片"))
+            } else {
+                manager.cancel(UNLISTED_CARD)
+                idleFor(Duration.ofSeconds(3))
+                send(900, "新") // 擠掉列出的那一張，數字從零開始算
+                answerAll()
+            }
+            idleFor(Duration.ofSeconds(5))
+            assertEquals("前提", 0 to 1, app.messageIds("照片").size to unlisted)
+            clear(100 + LIMIT)
+            unlisted
+        }
+        assertEquals("滑掉的是列出的那一張，或「還有幾則」", mapOf(true to 1, false to 1), left)
     }
 
     /** 換了編號之後才被新訊息擠掉的，也還認得。 */
