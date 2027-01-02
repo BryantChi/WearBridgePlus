@@ -103,14 +103,25 @@ class LinkProbeTest {
         probe.check()
         subscribed = State.OFF
         assertEquals(Result.NOT_SUBSCRIBED, probe.check())
-        subscribed = State.NO_ANSWER
-        assertEquals(Result.NO_ANSWER, probe.check())
+    }
+
+    /** 讀不回訂閱狀態時仍要問 App，否則 iPhone 完全不回答會查不出來。 */
+    @Test
+    fun `the apps are asked even when the subscription cannot be read`() = test("a", "b") {
+        probe.check()
+        asked.clear()
+        subscribed = State.UNKNOWN
+        assertEquals("有回答", Result.UNKNOWN, probe.check())
+        assertEquals(1, asked.size)
+        replies["a"] = Reply.NONE
+        replies["b"] = Reply.NONE
+        assertEquals("兩個都沒有回答", Result.NO_ANSWER, probe.check())
     }
 
     /** 沒有一次讀到「開啟」的話，可能是這支 iPhone 本來就不照實回答，不能每晚都判定失效。 */
     @Test
     fun `a subscription never seen open proves nothing`() = test("a", "b") {
-        listOf(State.OFF, State.NO_ANSWER, State.UNKNOWN).forEach {
+        listOf(State.OFF, State.UNKNOWN).forEach {
             subscribed = it
             assertEquals("$it", Result.UNKNOWN, probe.check())
         }

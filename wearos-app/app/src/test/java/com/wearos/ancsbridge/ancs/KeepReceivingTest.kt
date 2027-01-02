@@ -115,6 +115,19 @@ class KeepReceivingTest : ReceivingHarness() {
         assertEquals(0, resubscriptions)
     }
 
+    /** 手錶系統回報錯誤（例如 133）不是 iPhone 說關閉了。以前讀成功過也一樣。 */
+    @Test
+    fun `errors of the watch itself are not mistaken for a failure`() {
+        connectAndReceive()
+        minutes(35)
+        assertEquals("前提：成功過", 1, link.reads)
+        link.readStatus = 133
+        minutes(130)
+        assertTrue("前提：又查過", link.reads > 2)
+        assertEquals(0, count(DiagnosticEvent.CHECK_FAILED))
+        assertEquals(0, resubscriptions)
+    }
+
     /** 查證途中來了新訊息：照常提醒，不必等查證問完。 */
     @Test
     fun `a message during a check is not held up`() {
@@ -194,6 +207,28 @@ class KeepReceivingTest : ReceivingHarness() {
         assertEquals(listOf("一", "二", "收不到的"), listed)
         assertReceives("之後的")
     }
+
+    /** iPhone 突然完全不回答，幾分鐘後才斷線重連。 */
+    private fun minutesUntilReconnecting(blocks: Boolean): Int {
+        connectAndReceive()
+        minutes(35) // 讀成功過
+        breakLink(Fault.SILENT_LINK)
+        link.blocksAfterNoAnswer = blocks
+        var waited = 0
+        while (iPhone.connectionAttempts == 1 && waited < 12 * 60) {
+            minutes(1)
+            waited++
+        }
+        println("RESULT|iPhone 完全不回答，直到斷線重連|${if (blocks) "讀取沒有結果時，系統不收下一筆" else "系統照收"}|$waited 分後重新連線")
+        return waited
+    }
+
+    @Test
+    fun `a silent iPhone is noticed within an hour`() = assertTrue(minutesUntilReconnecting(blocks = false) <= 60)
+
+    /** Android 在前一筆沒有結果時不收下一筆，這時 App 問不出去，只知道「不知道」。 */
+    @Test
+    fun `a silent iPhone that blocks the watch`() = assertTrue(minutesUntilReconnecting(blocks = true) <= 200)
 
     /** 系統沒有回覆斷線的結果時，不能永遠停在舊的連線。 */
     @Test

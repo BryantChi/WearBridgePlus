@@ -71,15 +71,30 @@ class SubscriptionReaderTest {
         assertEquals(listOf(State.ON, State.OFF), results)
     }
 
+    /** 只有讀取成功、內容是關閉才算關閉。錯誤碼可能只是手錶系統當下的狀況，內容還是上一次留下的。 */
     @Test
-    fun `an error or no answer is not an open subscription`() {
+    fun `an error or no answer says nothing`() {
+        for (value in listOf(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE, BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE)) {
+            write(value)
+            for (status in listOf(5, 133, 257)) {
+                link.readStatus = status
+                read()
+            }
+            link.readStatus = null
+            read()
+            idleFor(Duration.ofSeconds(11))
+        }
+        assertEquals(List(8) { State.UNKNOWN }, results)
+    }
+
+    @Test
+    fun `a value that is neither on nor off says nothing`() {
         write(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-        link.readStatus = 5
-        read()
         link.readStatus = null
         read()
-        idleFor(Duration.ofSeconds(11))
-        assertEquals(listOf(State.OFF, State.NO_ANSWER), results)
+        link.gattCallback.onDescriptorRead(gatt, cccd.apply { value = ByteArray(0) }, BluetoothGatt.GATT_SUCCESS, ByteArray(0))
+        idle()
+        assertEquals(listOf(State.UNKNOWN), results)
     }
 
     /** 音樂或來電操作正在進行：稍後再試，一直忙碌就算不知道。 */
@@ -126,7 +141,7 @@ class SubscriptionReaderTest {
         link.isBusy = false
         link.readStatus = BluetoothGatt.GATT_SUCCESS
         idleFor(Duration.ofMillis(300))
-        assertEquals(listOf(State.NO_ANSWER, State.OFF), results)
+        assertEquals(listOf(State.UNKNOWN, State.OFF), results)
         assertEquals(2, link.reads)
     }
 

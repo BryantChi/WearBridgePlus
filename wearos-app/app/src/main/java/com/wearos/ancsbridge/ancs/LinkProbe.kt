@@ -5,8 +5,8 @@ import com.wearos.ancsbridge.ble.SubscriptionReader.State
 /**
  * 查證收不收得到 iPhone 的通知：訂閱還開著，而且問得到 App 名稱（回答走的是同一組服務與登記）。
  *
- * 只有「以前成功過、現在卻不行」才算失敗，其他都是不知道：沒送出去、系統忙碌、iPhone 回錯誤，
- * 或是它本來就不回答的問題。通過也不能證明 iPhone 還會推送，所以另外有保底（[LinkCheck.Step.RENEW]）。
+ * 只有兩種算失敗：以前讀到訂閱開著、現在讀到關閉，或是以前回答過的兩個 App 都沒有回答。
+ * 其他都是不知道：沒送出去、系統忙碌、任何錯誤碼、讀取沒有結果，或是它本來就不回答的問題。通過也不能證明 iPhone 還會推送，所以另外有保底（[LinkCheck.Step.RENEW]）。
  */
 internal class LinkProbe(
     private val readSubscription: suspend () -> State,
@@ -22,7 +22,7 @@ internal class LinkProbe(
         val subscription = readSubscription()
         if (subscription == State.ON) wasSubscribed = true
         if (subscription == State.OFF && wasSubscribed) return Result.NOT_SUBSCRIBED
-        if (subscription == State.NO_ANSWER && wasSubscribed) return Result.NO_ANSWER
+        // 讀不出來時也要問 App，否則 iPhone 完全不回答會查不出來
         // iPhone 可能不回答某一個 App（例如剛被刪除），所以要兩個都沒回答才算
         var unanswered = 0
         for (app in requester.answeredApps.take(APPS_TO_ASK)) {

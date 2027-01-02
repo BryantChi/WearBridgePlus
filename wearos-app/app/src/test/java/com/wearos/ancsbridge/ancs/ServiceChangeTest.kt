@@ -650,11 +650,19 @@ class ServiceGatt : ShadowBluetoothGatt() {
     /** 前一筆還沒有結果時，拒絕下一筆。Android 就是這樣（BluetoothGatt 的 mDeviceBusy）。 */
     var takesOneAtATime = false
 
+    /** 讀取沒有結果時，之後的要求一律不收，直到斷線。Android 也是這樣。 */
+    var blocksAfterNoAnswer = false
+
+    @Implementation
+    public override fun writeCharacteristic(characteristic: BluetoothGattCharacteristic): Boolean =
+        !isBusy && super.writeCharacteristic(characteristic)
+
     @Implementation
     @Suppress("DEPRECATION")
     public override fun readDescriptor(descriptor: BluetoothGattDescriptor): Boolean {
         if (isBusy) return false
         reads++
+        if (readStatus == null) isBusy = blocksAfterNoAnswer
         val status = readStatus ?: return true
         val isOn = descriptor.characteristic.uuid in enabled
         descriptor.value =

@@ -13,8 +13,8 @@ import java.util.UUID
 @SuppressLint("MissingPermission")
 internal class SubscriptionReader(private val gatt: () -> BluetoothGatt?) {
 
-    /** [UNKNOWN]：沒送出去，或連線換了。[OFF] 也包括 iPhone 回錯誤。 */
-    enum class State { ON, OFF, NO_ANSWER, UNKNOWN }
+    /** [OFF] 是讀取成功，而且內容就是關閉。其他都是 [UNKNOWN]：沒送出去、錯誤碼、沒有回答，或連線換了。 */
+    enum class State { ON, OFF, UNKNOWN }
 
     private class Request(val uuid: UUID) {
         val answer = CompletableDeferred<State>()
@@ -43,7 +43,7 @@ internal class SubscriptionReader(private val gatt: () -> BluetoothGatt?) {
                     sent = null
                 } else {
                     val state = withTimeoutOrNull(TIMEOUT_MS) { request.answer.await() }
-                    return if (gatt() === link) state ?: State.NO_ANSWER else State.UNKNOWN
+                    return state?.takeIf { gatt() === link } ?: State.UNKNOWN
                 }
             }
             return State.UNKNOWN
@@ -56,8 +56,13 @@ internal class SubscriptionReader(private val gatt: () -> BluetoothGatt?) {
     fun onRead(descriptor: BluetoothGattDescriptor, status: Int) {
         @Suppress("DEPRECATION")
         val value = descriptor.value
-        val isOn = status == BluetoothGatt.GATT_SUCCESS && value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-        sent?.takeIf { it.uuid == descriptor.characteristic.uuid }?.answer?.complete(if (isOn) State.ON else State.OFF)
+        val state = when {
+            status != BluetoothGatt.GATT_SUCCESS -> State.UNKNOWN
+            value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) -> State.ON
+            value.contentEquals(BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE) -> State.OFF
+            else -> State.UNKNOWN
+        }
+        sent?.takeIf { it.uuid == descriptor.characteristic.uuid }?.answer?.complete(state)
     }
 
     private companion object {
