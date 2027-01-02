@@ -84,7 +84,7 @@ class IPhoneWaiter(
         if (!connectionManager.expectsIPhone) return
         if (job?.isActive == true) return
         job = scope.launch {
-            delay(connectionManager.silentLinkPause.remainingMs)
+            connectionManager.silentLinkPause.await()
             // 配對期間暫停，等配對結束再繼續
             advertiser.isPairing.collectLatest { pairing -> if (!pairing) waitWhilePaired() }
         }

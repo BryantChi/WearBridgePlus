@@ -3,7 +3,9 @@ package com.wearos.ancsbridge.ancs
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
+import android.os.SystemClock
 import com.wearos.ancsbridge.AncsApplication
+import com.wearos.ancsbridge.ble.BleConnectionManager
 import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.model.ConnectionState
 import org.junit.After
@@ -17,6 +19,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
 
 /**
@@ -200,6 +204,88 @@ class SilentLinkTest {
         assertTriesAtOnce(mode) {
             turnBluetooth(BluetoothAdapter.STATE_OFF)
             turnBluetooth(BluetoothAdapter.STATE_ON)
+        }
+    }
+
+    /**
+     * 一覺睡過了休息的時間。計時器在睡著時停住，只等一次的話，醒來後還要再醒著那麼久才會繼續，
+     * 這段期間連廣播都沒有，iPhone 在旁邊也連不進來。
+     */
+    private fun secondsAfterSleep(mode: ReconnectMode): Int {
+        restFor(15, mode)
+        pass(5)
+        ShadowSystemClock.simulateDeepSleep(Duration.ofMinutes(16))
+        return secondsUntilConnected().also { stop() }
+    }
+
+    /** 已經沒有回應很多次，剛開始休息 [minutes] 分鐘，最長是 15 分鐘。iPhone 這時就好了。 */
+    private fun restFor(minutes: Int, mode: ReconnectMode) {
+        recoverAfterSilence(mode, 0)
+        onLink = neverSubscribes
+        iPhone.dropLink()
+        val pause = ReflectionHelpers.getField<BleConnectionManager>(service.get(), "connectionManager").silentLinkPause
+        while (pause.remainingMs < minutes * 60_000 - 5_000) pass(1)
+        onLink = {}
+    }
+
+    @Test
+    fun `sleeping through the pause is enough`() {
+        val seconds = ReconnectMode.entries.associateWith(::secondsAfterSleep)
+        assertTrue("醒來後又等了 $seconds 秒", seconds.values.all { it <= 10 })
+    }
+
+    /** 醒著時還是要等滿，不能因為一直看而提早。 */
+    @Test
+    fun `the pause is not cut short`() = ReconnectMode.entries.forEach { mode ->
+        restFor(15, mode)
+        val links = iPhone.connectionAttempts
+        pass(14 * 60)
+        assertEquals("$mode", links, iPhone.connectionAttempts)
+        assertTrue("$mode", secondsUntilConnected() <= 80)
+        stop()
+    }
+
+    /** 休息剛開始 iPhone 就好了，實際上幾分鐘後才連上。醒著的比例照 2027-01-02 的手錶：864 分裡的 87 分。 */
+    private fun minutesUntilConnected(awakeSeconds: Int, wasAwakeFor: Int = 0): Double {
+        val nap = Duration.ofSeconds(napAfter(awakeSeconds))
+        val start = SystemClock.elapsedRealtime()
+        var awake = wasAwakeFor
+        while (!isConnected) {
+            if (++awake % awakeSeconds == 0) ShadowSystemClock.simulateDeepSleep(nap)
+            pass(1)
+        }
+        return (SystemClock.elapsedRealtime() - start) / 60_000.0
+    }
+
+    private fun napAfter(awakeSeconds: Int) = awakeSeconds * (864L - 87) / 87
+
+    @Test
+    fun `how long fifteen minutes are when the watch mostly sleeps`() {
+        val tooLong = mutableListOf<String>()
+        // 休息可能從剛醒來開始，也可能從快要睡著時開始
+        val cases = ReconnectMode.entries.flatMap { mode ->
+            listOf(3, 30, 900).flatMap { listOf(Triple(mode, it, 0), Triple(mode, it, it - 1)) }
+        }
+        for ((mode, awakeSeconds, wasAwakeFor) in cases) {
+            restFor(15, mode)
+            val minutes = minutesUntilConnected(awakeSeconds, wasAwakeFor)
+            val case = "$mode|每次醒 $awakeSeconds 秒、睡 ${napAfter(awakeSeconds)} 秒|已醒 $wasAwakeFor 秒|${"%.1f".format(minutes)} 分"
+            println("RESULT|休息 15 分鐘|$case")
+            if (minutes > 16 + napAfter(awakeSeconds) / 60) tooLong += case
+            stop()
+        }
+        assertEquals(emptyList<String>(), tooLong)
+    }
+
+    /** 休息多久照沒有回應的次數，不會因為手錶睡著而變長。 */
+    @Test
+    fun `an iPhone that recovers as the pause begins is back when it ends`() {
+        for (mode in ReconnectMode.entries) for (pause in listOf(8, 15)) {
+            restFor(pause, mode)
+            val minutes = minutesUntilConnected(awakeSeconds = 6)
+            println("RESULT|休息剛開始就好了|$mode|休息 $pause 分鐘|${"%.1f".format(minutes)} 分後連上")
+            assertTrue("$mode $minutes", minutes in pause - 0.5..pause + 1.5)
+            stop()
         }
     }
 

@@ -840,7 +840,8 @@ class BleConnectionManager(
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
             Log.i(TAG, "Scheduling reconnect in ${reconnectDelay}ms")
-            delay(maxOf(nextReconnectDelay(), silentLinkPause.remainingMs))
+            val pause = nextReconnectDelay()
+            if (silentLinkPause.remainingMs > pause) silentLinkPause.await() else delay(pause)
             targetDevice?.let { reconnect(it) }
         }
     }
