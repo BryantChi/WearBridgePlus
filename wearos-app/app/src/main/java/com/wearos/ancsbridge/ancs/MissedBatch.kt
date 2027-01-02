@@ -3,6 +3,7 @@ package com.wearos.ancsbridge.ancs
 import android.os.SystemClock
 import com.wearos.ancsbridge.diagnostics.Moment
 import com.wearos.ancsbridge.model.AncsNotification
+import com.wearos.ancsbridge.notification.HistoryItem
 
 /**
  * 已經讀到、還沒列出的補收訊息。要讀到內容才知道時間，所以先留著，讀完再決定列出哪幾則，不必貼了又刪。
@@ -14,9 +15,13 @@ class MissedBatch {
 
     /**
      * @param receivedAt 收到事件的時間
+     * @param historyItem 放不下時寫進通知紀錄的內容
      * @param show 列出這一則
      */
-    class Message(val notification: AncsNotification, val receivedAt: Moment, val show: () -> Unit) {
+    class Message(
+        val notification: AncsNotification, val receivedAt: Moment, val historyItem: () -> HistoryItem? = { null },
+        val show: () -> Unit
+    ) {
         /** 行事曆的時間可能在未來。補收的都是之前就有的，不能排在收到它之後才提醒的訊息前面。 */
         val time = minOf(AncsSession.parseDate(notification.date) ?: receivedAt.time, receivedAt.time)
     }

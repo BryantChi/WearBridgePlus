@@ -26,6 +26,19 @@ class NotificationHistoryTest {
         assertEquals("edited", history.items.value.first().message)
     }
 
+    /** 補收時放不下的比清單上的都舊，只能用掉剩下的位置，並照時間排進去。 */
+    @Test
+    fun `older ones go below the newer and never push them out`() {
+        val history = NotificationHistory(capacity = 4)
+        listOf(9, 2, 8).forEach { history.record(item(it), enabled = true) }
+        history.recordOlder(listOf(item(3), item(5), item(1), item(4)), enabled = true)
+        assertEquals(listOf(8, 9, 5, 4), history.items.value.map { it.id })
+        history.recordOlder(listOf(item(3)), enabled = true)
+        assertEquals(listOf(8, 9, 5, 4), history.items.value.map { it.id })
+        history.recordOlder(listOf(item(6)), enabled = false)
+        assertTrue(history.items.value.isEmpty())
+    }
+
     @Test
     fun `turning history off erases what was kept`() {
         val history = NotificationHistory(capacity = 3)

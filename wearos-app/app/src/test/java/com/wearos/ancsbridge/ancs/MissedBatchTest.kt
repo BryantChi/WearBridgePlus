@@ -81,6 +81,39 @@ class MissedBatchTest : BurstHarness() {
         }
     }
 
+    private val recorded get() = app.history.items.value.map { it.message }
+
+    private fun keepHistory(enabled: Boolean) = app.notificationSettings.update { it.copy(keepHistory = enabled) }
+
+    /** 放不下的，手錶上只剩通知紀錄看得到。紀錄最多 50 則，不能為了舊的擠掉剛收到的。 */
+    @Test
+    fun `the ones that do not fit are kept in the history`() {
+        keepHistory(true)
+        catchUp()
+        send(200, "剛到")
+        answerAll()
+        assertEquals(listOf("剛到") + (0..48).map { "補 $it" }, recorded.sortedBy { if (it == "剛到") -1 else it.drop(2).toInt() })
+        assertEquals("每則的編號都不同", 50, app.history.items.value.map { it.id }.toSet().size)
+        assertEquals("最新的在最上面", "補 0", recorded.first())
+        assertEquals("放不下的排在列出的後面", (LIMIT - 1..48).map { "補 $it" }, recorded.filter { it != "剛到" }.takeLast(50 - LIMIT))
+    }
+
+    @Test
+    fun `filtered ones and a history turned off keep nothing`() {
+        catchUp()
+        answerAll()
+        assertEquals(emptyList<String>(), recorded)
+
+        service.destroy()
+        startOver()
+        manager.cancelAll()
+        keepHistory(true)
+        app.notificationSettings.update { it.copy(appRules = mapOf("app" to AppRule.BLOCKED)) }
+        catchUp()
+        answerAll()
+        assertEquals(emptyList<String>(), recorded)
+    }
+
     /** 手錶的清單照貼出的先後排的話，最新的也要在最上面。 */
     @Test
     fun `they are posted from the oldest to the newest after the card`() {

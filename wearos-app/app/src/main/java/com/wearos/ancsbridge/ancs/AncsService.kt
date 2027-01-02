@@ -602,7 +602,11 @@ class AncsService : Service() {
         val missed = missedBatch.take(isDone)
         // 放不下的也算處理過了，已經寫在卡片上
         missed.forEach { redeliveryFilter.remember(it.notification, it.receivedAt.elapsed) }
-        shownNotifications.choose(missed).forEach { it.show() }
+        val chosen = shownNotifications.choose(missed)
+        // 放不下的，手錶上只剩通知紀錄看得到
+        val left = (missed - chosen.toSet()).mapNotNull { it.historyItem() }
+        if (left.isNotEmpty()) app.history.recordOlder(left, enabled = settings.keepHistory)
+        chosen.forEach { it.show() }
     }
 
     /** 等待時不佔用佇列，其他訊息照常處理。 */
@@ -687,7 +691,11 @@ class AncsService : Service() {
 
         // 通話中的要馬上看得到，那是用手錶掛斷的入口
         if (queued.isMissed && notification.categoryId != AncsConstants.CATEGORY_ACTIVE_CALL) {
-            missedBatch.add(MissedBatch.Message(notification, queued.receivedAt) { show(queued, notification, delivery, card) })
+            missedBatch.add(
+                MissedBatch.Message(notification, queued.receivedAt, historyItem = { historyItem(nextUnlistedId--, notification, card) }) {
+                    show(queued, notification, delivery, card)
+                }
+            )
         } else {
             // 確定要處理了才記下。等 App 名稱時斷線的話，重連後 iPhone 會再送一次，那時還要顯示
             redeliveryFilter.remember(notification, receivedAt)
@@ -711,7 +719,7 @@ class AncsService : Service() {
         // Layout: contentTitle = sender, contentText = message preview, subText = app name
         val senderName = card.plan.title
         val messagePreview = card.plan.text
-        val notifTime = AncsSession.parseDate(notification.date) ?: System.currentTimeMillis()
+        val notifTime = timeOf(notification)
         val notifId = shownNotifications.idFor(notification.uid)
 
         val builder = NotificationCompat.Builder(this, card.plan.channelId)
@@ -756,11 +764,17 @@ class AncsService : Service() {
             isLast = unfinishedEvents.size == 1
         )
         diagnostics.record(DiagnosticEvent.NOTIFICATION_SHOWN)
-        app.history.record(
-            HistoryItem(notifId, card.appLabel, senderName, messagePreview, notifTime),
-            enabled = settings.keepHistory
-        )
+        app.history.record(historyItem(notifId, notification, card), enabled = settings.keepHistory)
     }
+
+    private fun historyItem(id: Int, notification: AncsNotification, card: Card) =
+        HistoryItem(id, card.appLabel, card.plan.title, card.plan.text, timeOf(notification))
+
+    /** 沒有列在手錶上的沒有通知編號，在通知紀錄裡用負數，才不會和列出的相同。 */
+    private var nextUnlistedId = -1
+
+    private fun timeOf(notification: AncsNotification) =
+        AncsSession.parseDate(notification.date) ?: System.currentTimeMillis()
 
     private fun deliveryOf(queued: QueuedEvent, notification: AncsNotification): Delivery {
         val delivery = settings.delivery(
