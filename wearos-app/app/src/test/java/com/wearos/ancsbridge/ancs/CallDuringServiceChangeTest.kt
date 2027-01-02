@@ -190,18 +190,80 @@ class CallDuringServiceChangeTest {
         assertEquals(0, rings())
     }
 
+    /** 真的送出去，再把系統廣播的交給接收端：模擬環境不會自己啟動 Manifest 裡的接收端。 */
+    private fun PendingIntent.tap() = press {
+        send()
+        idle()
+        val receiver = NotificationActionReceiver::class.java.name
+        NotificationActionReceiver().onReceive(app, shadowOf(app).broadcastIntents.last { it.component?.className == receiver })
+    }
+
+    private fun callButton(name: String) = callCard!!.notification.extras.getParcelable(name, PendingIntent::class.java)!!
+
     @Test
     fun `buttons from before send nothing`() {
         ring()
-        val button = callCard!!.notification.extras.getParcelable(Notification.EXTRA_DECLINE_INTENT, PendingIntent::class.java)
-        val decline = Intent(shadowOf(button).savedIntent) // 之後的來電會更新同一個 PendingIntent
+        val decline = callButton(Notification.EXTRA_DECLINE_INTENT)
         val screen = screen()
         changeServices()
         iPhone.notify(1, flags = OLD) // 現在 1 是一則訊息
+        iPhone.answer(1, "app", "標題", "內容", time = started - 3_600_000)
         ring(7, flags = OLD)
+        answerWithName(7, "小華") // 沒有在等 iPhone 回答，按了就會送出去
         screen.tap(AncsConstants.ACTION_POSITIVE)
-        press { NotificationActionReceiver().onReceive(app, decline) }
+        decline.tap()
         assertNull(performed)
+    }
+
+    /** 插播時，兩通的工作階段相同。手指正要按的是甲，按下去不能變成乙。 */
+    @Test
+    fun `the decline button always declines the call it was shown for`() {
+        ring(1)
+        answerWithName(1, "小明")
+        val decline = callButton(Notification.EXTRA_DECLINE_INTENT)
+        ring(2)
+        answerWithName(2, "小華")
+        decline.tap()
+        assertEquals(1 to AncsConstants.ACTION_NEGATIVE, performed)
+    }
+
+    /** 全螢幕畫面與接聽都是打開來電畫面，畫面上的按鈕操作 Intent 裡寫的那一通。 */
+    @Test
+    fun `opening the call screen always opens the call it was shown for`() {
+        ring(1)
+        val answer = callButton(Notification.EXTRA_ANSWER_INTENT)
+        val fullScreen = callCard!!.notification.fullScreenIntent
+        changeServices()
+        ring(7, flags = OLD)
+        starts()
+        for (button in listOf(answer, fullScreen)) {
+            button.send()
+            idle()
+            assertEquals(1L, starts().single().getLongExtra(IncomingCallActivity.EXTRA_NOTIFICATION_UID, -1))
+        }
+    }
+
+    /** 一般訊息與通話中的用各張卡片自己的編號，本來就不會互相更新。 */
+    @Test
+    fun `cards of messages and calls in progress keep their own buttons`() {
+        fun message(uid: Int, flags: Int = 0) {
+            iPhone.notify(uid, flags = flags or POSITIVE or NEGATIVE)
+            iPhone.answer(uid, "app", "標題", "訊息 $uid", actions = listOf("好", "不好"), time = started)
+            if (iPhone.lastCommand == AncsConstants.COMMAND_GET_APP_ATTRIBUTES) iPhone.answerAppName("app", "App")
+        }
+        fun uidOf(button: PendingIntent) =
+            shadowOf(button).savedIntent.getLongExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_UID, -1)
+        message(1)
+        talk(2, "小明")
+        val buttons = app.messages.single { it.message == "訊息 1" }.actions.map { it.actionIntent }
+        val touch = app.messages.single { it.title == "小明" }.contentIntent
+        changeServices()
+        talk(1, "小華", OLD)
+        message(2)
+        assertEquals(listOf(1L, 1L), buttons.map(::uidOf))
+        assertEquals(2L, shadowOf(touch).savedIntent.getLongExtra(ActiveCallActivity.EXTRA_NOTIFICATION_UID, -1))
+        buttons[0].tap()
+        assertNull("舊的按鈕什麼都不做", performed)
     }
 
     /**

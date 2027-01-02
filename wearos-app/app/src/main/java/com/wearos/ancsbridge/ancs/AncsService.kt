@@ -1058,17 +1058,21 @@ class AncsService : Service() {
         }
 
         // 3. Post CallStyle notification as fallback
+        // 每一通用自己的識別，否則下一通會把這張卡片的按鈕更新成它的：手指正要拒接甲，掛掉的卻是乙
+        val callId = "${session.id}-${notification.uid}"
+        val screenIntent = Intent(callIntent).setIdentifier(callId)
         val fullScreenPendingIntent = PendingIntent.getActivity(
-            this, 0, callIntent,
+            this, 0, screenIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val answerPendingIntent = PendingIntent.getActivity(
-            this, 1, callIntent,
+            this, 1, screenIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val declinePendingIntent = PendingIntent.getBroadcast(
             this, 2,
-            NotificationActionReceiver.intent(this, NotificationActionReceiver.ACTION_NEGATIVE, notification.uid, session.id),
+            NotificationActionReceiver.intent(this, NotificationActionReceiver.ACTION_NEGATIVE, notification.uid, session.id)
+                .setIdentifier(callId),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val caller = androidx.core.app.Person.Builder()
