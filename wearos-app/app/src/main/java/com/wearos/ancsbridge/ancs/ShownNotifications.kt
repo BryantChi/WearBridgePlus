@@ -98,7 +98,9 @@ class ShownNotifications(
         val notification = builder.build()
         val now = System.currentTimeMillis()
         // 行事曆的時間可能在未來，不能讓它一直排在新訊息前面
-        notification.extras.putLong(RANK, if (alerts) now else minOf(notification.`when`, now))
+        // 提醒過的，安靜地更新後仍照提醒的時間排
+        val quietRank = maxOf(minOf(notification.`when`, now), listed[id]?.rank ?: 0)
+        notification.extras.putLong(RANK, if (alerts) now else quietRank)
         notification.extras.putBoolean(MISSED, isMissed)
         manager.notify(id, notification)
         posted[id] = Posted(notification, SystemClock.uptimeMillis())

@@ -93,6 +93,17 @@ class ShownNotificationsTest {
         get() = manager.activeNotifications.single { it.id == UnlistedNotice.NOTIFICATION_ID }
             .notification.extras.getString(Notification.EXTRA_TITLE)
 
+    /** 剛提醒過的，內容靜音更新後（例如到了勿擾時段）仍是剛提醒過的。照 iPhone 的時間排的話，下一則就把它擠掉。 */
+    @Test
+    fun `a quiet update keeps the time of the alert`() {
+        val shown = shownNotifications(capacity = 2)
+        shown.show(shown.idFor(1), notification(900), alerts = false)
+        shown.show(shown.idFor(2), notification(100), alerts = true)
+        shown.show(shown.idFor(2), notification(100), alerts = false)
+        shown.show(shown.idFor(3), notification(950), alerts = false)
+        assertEquals(listOf(100L, 950L), times.sorted())
+    }
+
     /** 通話中的是用手錶掛斷的入口，再舊也要留著，但仍佔一個位置。 */
     @Test
     fun `a call in progress is never pushed out but takes a place`() {
