@@ -19,6 +19,23 @@
 5. `BOND_BONDED` → `discoverServices()` again → ANCS visible
 6. Subscribe DS CCCD → Subscribe NS CCCD → session active (guard against double subscription)
 7. NS events → fetch attributes via CP → parse DS → post Android notification
+8. Service Changed while subscribed → `Resubscription` on the same link: wait (1, 2, 5, 10, 30, 60 s; 60 s without a change starts over), discover, turn the NS CCCD off, subscribe DS and NS again. The user sees a change only after 30 s. Three rounds without any answer drop the link; an iPhone that answers without ANCS keeps it and is looked at every 10 min
+9. Every successful subscription is a new session (`BleConnectionManager.session`), reconnected or not: UIDs, buttons, queued events and calls of the old one are void
+
+## Keeping Track of Whether Notifications Arrive
+
+`LinkCheck` decides, `LinkKeeper` acts, once a minute while the watch is awake anyway (from 60 s after subscribing):
+
+| When | What |
+|---|---|
+| 30 min without any NS event (5 min when the app is opened) | Check: read the NS CCCD back, then ask for the name of up to 3 apps that answered before (kept across connections) |
+| CCCD was on before and is now off or not answered, or 2 apps do not answer | Failed; check again after 2 min |
+| 2 failures in a row | Recover: subscribe again on the same link → reconnect → reconnect 30 min later → stop and show `not_receiving`. Counted across connections |
+| Live NS event (not pre-existing, over 60 s after subscribing) or a passed check | Counts start over |
+| 3 h without a live event although checks pass | Subscribe again; next after 6 h, then never until a live event |
+| Reading: nothing finished for 5 min awake, or 2 given up in a row | Recover, as above; only reading a live one starts the count over |
+
+Nothing is done while a call rings or is in progress (2 h at most) or while messages are being read.
 
 ## Reconnection
 
@@ -30,6 +47,7 @@
   - Service start and Reconnect also make one visible 15 s attempt (`reachOut(quietly = false)`)
   - `scheduleReconnect()` and `onBluetoothOn()` do nothing in this mode. Paused while the pairing screen advertises (one shared `AncsAdvertiser`, one GATT server). Removing the bond on the watch forgets the saved address. User Disconnect stops everything (`isUserDisconnected`) until the app reopens or Reconnect is tapped
 - **Xiaomi Watch 5** (`isXiaomiWatch5`, gotchas 35, 40, 41, 45): random addresses are marked as random; the saved address stays valid while any BLE bond exists that is not a headset or keyboard; when the stack renames the iPhone, `LinkWatcher` finds the new address and the last two are remembered; when the iPhone is already linked to the system, the address in use is taken from there (`linkedToSystem`); after a pairing the stack reports as failed, the app keeps waiting for the iPhone when the system does hold a BLE bond. The first pairing is the same as on other watches: iPhone Settings → Bluetooth → Other Devices, once
+- **Linked but the iPhone never answers the subscription** (`SilentLinkPause`, both modes): given up after 20 s; the first two retries are immediate, then 1, 2, 4, 8, 15 min. Only a live event or a passed check resets the count. It applies right after such a failure only, never to an ordinary disconnection; Reconnect and Bluetooth turned on skip the wait
 - `AUTO_CONNECT` backoff: 3s → 6s → 12s → 24s → 30s cap; resets once ANCS is subscribed, not on link-up
 - Bonded but no ANCS service: a known iPhone keeps the link and waits for `onServiceChanged`, then drops it and retries with the backoff (never gives up); an unknown device gets 2 quick retries, then an error
 - `START_STICKY` service + `BootReceiver` for persistence
@@ -41,10 +59,12 @@
 
 ## Silent/Pre-existing Notification Handling
 
-- iOS replays everything in its Notification Center on every connection, with new UIDs. `MissedMessages` finds the ones that came while disconnected: dated after the newest message handled before (iPhone time on both sides; only that time is stored, never content). They go to the `quiet` channel and never ring. Pre-existing calls, and everything on the very first connection, are skipped without reading
+- iOS replays everything in its Notification Center on every connection, with new UIDs. `MissedMessages` finds the ones that came while disconnected: dated after the newest message handled before (iPhone time on both sides; only that time is stored, never content). They go to the `quiet` channel and never ring. Pre-existing incoming calls ring only after subscribing again on the same link, unless already answered; calls in progress are always listed quietly. Everything else on the very first connection is skipped without reading
+- **Messages that came while subscribing again alert** although iOS flags them as old: gap of 2 min at most, dated no earlier than 2 min before it began, not handled before (`AncsSession.isFromGap`). Alert or quiet is decided in `AncsService.deliveryOf` only
+- Missed messages are held in memory (`MissedBatch`) until everything is read or 60 s have passed, then only the ones that fit are posted, oldest first, yielding after each so a call is not held up. Flush them before the session changes
 - That time is saved only when nothing is left to read (queue, retries) and the session is 60 s old, otherwise a drop in between loses messages. The start of the search is fixed when the session starts
 - `ReadingQueue` reads new notifications before old ones. A read without an answer is tried 3 times, 1 s apart, without blocking the queue; calls are not retried (they would ring again)
-- `ShownNotifications` keeps the 20 newest by date, not by posting order, hands out the watch notification IDs (gotcha 53), and posts them through `MessageGroup` (gotcha 13)
+- `ShownNotifications` keeps 38: ones that alerted rank by arrival, the rest by the iPhone's date, never by posting order; calls in progress are never pushed out. Missed ones that do not fit are counted on one quiet card (`UnlistedNotice`, ID 994), which goes down when they are cleared on the iPhone. It hands out the watch notification IDs (gotcha 53), and posts them through `MessageGroup` (gotcha 13)
 - Messages dated before the connection but not flagged as old alert once per connection; the rest go to `quiet` (`AncsSession.isAnotherFromBefore`)
 - Backlog that iOS re-sends without the flag is recognised by its Date attribute (`AncsSession.isBacklog`: first 60 s, dated more than 2 min before the session). It is fetched but not shown. The old rule — drop every non-call event for 60 s — lost real messages
 - One Control Point request at a time (`AncsRequester`, 5 s timeout); responses for another UID are discarded
