@@ -8,6 +8,8 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.telecom.Connection
 import android.telecom.ConnectionRequest
 import android.telecom.TelecomManager
@@ -282,6 +284,26 @@ class CallDuringServiceChangeTest {
             listOf(first, second).forEach { iPhone.remove(it, INCOMING) }
             idle()
         }
+    }
+
+    /** 甲已經在 iPhone 接聽，乙正在插播。甲又更新時，只有甲的事，乙要繼續響。 */
+    @Test
+    fun `an update of the answered call leaves the waiting one ringing`() {
+        ring(1)
+        answerWithName(1, "小明")
+        iPhone.notify(1, AncsConstants.EVENT_ID_MODIFIED, INCOMING)
+        starts()
+        ring(2)
+        val screen = screen()
+        answerWithName(2, "小華")
+        val vibrator = app.getSystemService(Vibrator::class.java)
+        vibrator.vibrate(VibrationEffect.createOneShot(60_000, 100))
+        iPhone.notify(1, AncsConstants.EVENT_ID_MODIFIED, INCOMING)
+        pass(6) // 接聽後的畫面 5 秒後會自己關掉
+        assertTrue("畫面與卡片", !screen.isFinishing && callCard != null)
+        assertTrue("震動", shadowOf(vibrator).isVibrating)
+        screen.tap(AncsConstants.ACTION_NEGATIVE)
+        assertEquals(2 to AncsConstants.ACTION_NEGATIVE, performed)
     }
 
     /** 來電畫面只有一個，乙插播時換成乙的。 */

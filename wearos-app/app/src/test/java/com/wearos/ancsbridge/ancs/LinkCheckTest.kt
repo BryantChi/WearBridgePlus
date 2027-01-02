@@ -451,6 +451,16 @@ class LinkCheckTest {
         run(1)
     }
 
+    /** 讀不到內容時不必查證，所以第三次恢復前的半小時只靠恢復自己守住。太快再連一次，小米 Watch 5 可能會卡住。 */
+    @Test
+    fun `broken reading also waits half an hour before the third recovery`() {
+        subscribe()
+        failToRead()
+        val (first, second, third) = minutesOf(Step.RESUBSCRIBE, Step.RECONNECT)
+        assertTrue("$steps", second - first < 10)
+        assertEquals("$steps", 30, third - second)
+    }
+
     /** 讀得到重列的，只能收掉因為讀不到而提示的。兩種都不讓次數歸零。 */
     @Test
     fun `a relisted notification that can be read only takes back the notice about reading`() {
