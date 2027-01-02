@@ -1,13 +1,16 @@
 package com.wearos.ancsbridge.ancs
 
+import android.app.Notification
 import android.app.NotificationManager
 import androidx.core.app.NotificationCompat
+import com.wearos.ancsbridge.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** 完整流程在 [MessageRecoveryTest]，這裡只有不容易用流程重現的情況。 */
@@ -21,7 +24,7 @@ class ShownNotificationsTest {
     private fun notification(time: Long) = NotificationCompat.Builder(app, "test")
         .setSmallIcon(android.R.drawable.ic_dialog_info).setWhen(time)
 
-    private fun shownNotifications(capacity: Int) = ShownNotifications(manager, capacity, MessageGroup(app))
+    private fun shownNotifications(capacity: Int) = ShownNotifications(app, capacity, MessageGroup(app))
 
     private fun ShownNotifications.show(uid: Long, time: Long) = idFor(uid).also { show(it, notification(time), alerts = false) }
 
@@ -48,5 +51,48 @@ class ShownNotificationsTest {
         assertEquals(listOf(400L), times)
         shown.cancelAll()
         assertNotNull(manager.activeNotifications.singleOrNull())
+    }
+
+    /** 手錶最久過了 1.51 秒才處理完。這段時間裡，剛移除的仍查得到，不能再算一次。 */
+    @Test
+    @Config(shadows = [QueueingNotificationManager::class])
+    fun `one that is still being removed is counted only once`() {
+        val system = shadowOf(manager) as QueueingNotificationManager
+        val shown = shownNotifications(capacity = 2)
+        fun showMissed(uid: Long, isLast: Boolean = false) =
+            shown.show(shown.idFor(uid), notification(uid * 100), alerts = false, isMissed = true, isLast = isLast)
+        showMissed(1)
+        showMissed(2)
+        system.drain()
+        showMissed(3)
+        showMissed(4)
+        system.drain()
+        showMissed(5, isLast = true)
+        system.drain()
+        assertEquals(listOf(400L, 500L), times.sorted())
+        assertEquals(app.getString(R.string.unlisted_title, 3), cardTitle)
+        // 卡片剛貼出、還查不到時又多一則，不能從零算起
+        shown.skipMissed()
+        shown.updateUnlisted(isDone = true)
+        shown.skipMissed()
+        shown.updateUnlisted(isDone = true)
+        system.drain()
+        assertEquals(app.getString(R.string.unlisted_title, 5), cardTitle)
+    }
+
+    private val cardTitle
+        get() = manager.activeNotifications.single { it.id == UnlistedNotice.NOTIFICATION_ID }
+            .notification.extras.getString(Notification.EXTRA_TITLE)
+
+    /** 被擠掉的訊息內容有改時會再列出，之後一樣佔一個位置。 */
+    @Test
+    fun `one that is listed again counts towards the limit`() {
+        val shown = shownNotifications(capacity = 2)
+        shown.show(1, time = 100)
+        shown.show(2, time = 200)
+        shown.show(3, time = 300)
+        shown.show(1, time = 400)
+        shown.show(4, time = 500)
+        assertEquals(listOf(400L, 500L), times.sorted())
     }
 }

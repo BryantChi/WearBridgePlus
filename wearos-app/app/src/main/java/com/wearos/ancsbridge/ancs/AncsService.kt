@@ -168,7 +168,7 @@ class AncsService : Service() {
         pausedCheck = { connectionManager.isUserDisconnected }
         waiter = IPhoneWaiter(this, scope, connectionManager, advertiser, diagnostics::record)
         notificationManager = getSystemService(NotificationManager::class.java)
-        shownNotifications = ShownNotifications(notificationManager, MAX_ACTIVE_NOTIFICATIONS, app.messageGroup)
+        shownNotifications = ShownNotifications(this, MAX_ACTIVE_NOTIFICATIONS, app.messageGroup)
         missedMessages = MissedMessages(this)
         vibrator = getSystemService(Vibrator::class.java)
 
@@ -380,6 +380,8 @@ class AncsService : Service() {
         connectionManager.destroy()
         advertiser.close()
         scope.cancel()
+        // 訊息會留在手錶上，已經數到的也要留下
+        shownNotifications.updateUnlisted(isDone = true)
     }
 
     /**
@@ -589,6 +591,7 @@ class AncsService : Service() {
                 } else {
                     readAgainLater(queued)
                 }
+                shownNotifications.updateUnlisted(isDone = unfinishedEvents.isEmpty())
             }
         }
     }
@@ -682,7 +685,10 @@ class AncsService : Service() {
         val senderName = plan.title
         val messagePreview = plan.text
         val notifTime = AncsSession.parseDate(notification.date) ?: System.currentTimeMillis()
-        if (queued.isMissed && shownNotifications.isFullOfNewerThan(notifTime)) return
+        if (queued.isMissed && shownNotifications.isFullOfNewerThan(notifTime)) {
+            shownNotifications.skipMissed()
+            return
+        }
         val notifId = shownNotifications.idFor(notification.uid)
 
         val builder = NotificationCompat.Builder(this, plan.channelId)
@@ -720,7 +726,12 @@ class AncsService : Service() {
             showAsOngoingCall(notification, senderName, notifId, builder)
         }
 
-        shownNotifications.show(notifId, builder, alerts = delivery == Delivery.ALERT)
+        shownNotifications.show(
+            notifId, builder,
+            alerts = delivery == Delivery.ALERT,
+            isMissed = queued.isMissed,
+            isLast = unfinishedEvents.size == 1
+        )
         diagnostics.record(DiagnosticEvent.NOTIFICATION_SHOWN)
         app.history.record(
             HistoryItem(notifId, appLabel, senderName, messagePreview, notifTime),

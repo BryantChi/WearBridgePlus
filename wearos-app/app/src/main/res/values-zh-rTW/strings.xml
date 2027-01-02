@@ -72,6 +72,8 @@
     <string name="action_expired">這則通知已失效，請改用 iPhone 操作。</string>
     <string name="action_failed">沒有送出，請檢查與 iPhone 的連線。</string>
     <string name="new_notification">新通知</string>
+    <string name="unlisted_title">還有 %1$d 則沒有列出</string>
+    <string name="unlisted_text">補收的訊息較多，較早的請在 iPhone 上看</string>
 
     <!-- 通知頻道 -->
     <string name="channel_service">連線服務</string>

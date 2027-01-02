@@ -35,18 +35,19 @@ class MessageGroup(private val context: Context) {
 
     /** 貼出訊息之前呼叫。 */
     fun add(id: Int, builder: NotificationCompat.Builder) {
+        builder.setGroup(groupOf(id)).setDeleteIntent(NotificationActionReceiver.dismissed(context))
         if (!needsSummary) {
-            // 各自一組，系統才不會自動併組並靜音
-            builder.setGroup("ancs_$id").setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
+            builder.setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
             return
         }
         postSummaryIfMissing()
         messageAt = SystemClock.uptimeMillis()
-        builder.setGroup(GROUP)
-            // 交給摘要提醒的話，系統會把訊息靜音
-            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
-            .setDeleteIntent(NotificationActionReceiver.dismissed(context))
+        // 交給摘要提醒的話，系統會把訊息靜音
+        builder.setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
     }
+
+    /** 較舊的 Android 各自一組，系統才不會自動併組並靜音。 */
+    private fun groupOf(id: Int) = if (needsSummary) GROUP else "${GROUP}_$id"
 
     /**
      * 最後一則訊息消失後，摘要不會自己離開，清單會留下一張空的卡片；3 秒後系統還會把它併組，
@@ -55,9 +56,10 @@ class MessageGroup(private val context: Context) {
      * 不能當場決定：貼出與取消都要等系統處理，馬上查詢會漏掉剛貼出的，也會看到剛取消的。
      * 而取消摘要時，系統會連同群組裡的訊息一起取消，剛到的那一則就無聲無息地消失了。
      * 所以每次變動都重新計時，等到安靜下來才檢查；剛貼過訊息時要等得更久，見 [PROCESSED_MS]。
+     *
+     * 「還有幾則沒有列出」的卡片也一樣，不能在訊息都離開後單獨留下。
      */
     fun checkLater() {
-        if (!needsSummary) return
         changedAt = SystemClock.uptimeMillis()
         handler.removeCallbacks(check)
         val untilProcessed = messageAt?.let { it + PROCESSED_MS - SystemClock.uptimeMillis() } ?: 0
@@ -66,17 +68,19 @@ class MessageGroup(private val context: Context) {
 
     private fun removeLoneSummary() {
         val listed = manager.activeNotifications.filter { it.tag == null }
-        if (listed.none { it.id == NOTIFICATION_ID }) {
+        if (needsSummary && listed.none { it.id == NOTIFICATION_ID }) {
             // 摘要比訊息先貼，連它都看不到，代表系統可能還沒處理，不能當成沒有訊息。
             // 訊息也可能在系統恢復前就被清除，那時不會再有變動，所以自己再看幾次
             if (isWithin(GIVE_UP_MS, postedAt)) checkLater()
             return
         }
-        if (listed.any { it.id != NOTIFICATION_ID && it.notification.group == GROUP }) {
+        val others = setOf(NOTIFICATION_ID, UnlistedNotice.NOTIFICATION_ID)
+        if (listed.any { it.id !in others && it.notification.group == groupOf(it.id) }) {
             // 訊息的移除可能還在排隊
             if (isWithin(PROCESSED_MS, changedAt)) handler.postDelayed(check, SETTLE_MS)
             return
         }
+        manager.cancel(UnlistedNotice.NOTIFICATION_ID)
         manager.cancel(NOTIFICATION_ID)
         removedAt = SystemClock.uptimeMillis()
     }
@@ -125,7 +129,7 @@ class MessageGroup(private val context: Context) {
          * 沒有別的訊息時，新訊息仍可能連同摘要一起被取消。清除最後一則時卡住這麼久，
          * 則會留下空的卡片，到下一次變動才清掉。
          */
-        private const val PROCESSED_MS = 2_000L
+        const val PROCESSED_MS = 2_000L
 
         /** 貼出這麼久摘要還沒列出就不再等，避免一直耗電。 */
         private const val GIVE_UP_MS = 10_000L

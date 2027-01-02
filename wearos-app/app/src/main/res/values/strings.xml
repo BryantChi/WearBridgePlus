@@ -73,6 +73,8 @@
     <string name="action_expired">This notification is out of date. Use your iPhone instead.</string>
     <string name="action_failed">Not sent. Check the connection to your iPhone.</string>
     <string name="new_notification">New notification</string>
+    <string name="unlisted_title">%1$d more not listed</string>
+    <string name="unlisted_text">Many came in while catching up. See the earlier ones on your iPhone.</string>
 
     <!-- 通知頻道 -->
     <string name="channel_service">Connection</string>

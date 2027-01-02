@@ -284,7 +284,7 @@ class MessageGroupTest {
         receive(1)
         settle()
         system.swipe { it.message == "第 1 則" }
-        ShownNotifications(manager, capacity = 5, app.messageGroup)
+        ShownNotifications(app, capacity = 5, app.messageGroup)
         settle()
         assertNoCard()
     }
@@ -531,7 +531,7 @@ class MessageGroupTest {
     /** 較舊的 Android 不會強制併組，用摘要只會多出風險，維持每則各自一組。 */
     @Test
     fun `before Android 16 every message stays on its own`() {
-        val shown = ShownNotifications(manager, capacity = 5, MessageGroup(app))
+        val shown = ShownNotifications(app, capacity = 5, MessageGroup(app))
         (1L..2L).forEach { shown.show(shown.idFor(it), builder(), alerts = false) }
         settle()
         assertNoCard()

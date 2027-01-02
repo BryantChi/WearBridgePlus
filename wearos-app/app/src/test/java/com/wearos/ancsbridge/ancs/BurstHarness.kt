@@ -25,9 +25,13 @@ internal data class Post(val text: String?, val alerts: Boolean)
 class PostLog : ShadowNotificationManager() {
     internal val posts = mutableListOf<Post>()
 
+    /** 所有貼出的編號與內容，依先後順序。 */
+    internal val all = mutableListOf<Pair<Int, Notification>>()
+
     @Implementation
     override fun notify(tag: String?, id: Int, notification: Notification) {
         if (id >= 1000) posts += Post(notification.message, notification.channelId != AncsApplication.CHANNEL_QUIET)
+        all += id to notification
         super.notify(tag, id, notification)
     }
 }
@@ -72,9 +76,19 @@ abstract class BurstHarness {
     /** 手錶重新開機或 App 更新：程序裡的記憶全部消失。 */
     protected fun restart() {
         service.destroy()
+        startAgain()
+    }
+
+    /** 服務已經結束，再次啟動並連線。 */
+    protected fun startAgain() {
         idle()
         service = Robolectric.buildService(AncsService::class.java)
         connect()
+    }
+
+    protected fun dropLink() {
+        iPhone.dropLink()
+        idle()
     }
 
     protected fun reconnect() {
@@ -134,6 +148,26 @@ abstract class BurstHarness {
             }
             idleFor(Duration.ofMillis(1_100)) // 沒有回答的，手錶隔 1 秒再讀一次
         }
+    }
+
+    /** 除了 [uid] 都回答。手錶一次只讀一則，所以輪到它時就停住。 */
+    protected fun answerAllBut(uid: Int) {
+        var last: ByteArray? = null
+        while (iPhone.link.latestWrittenBytes !== last && iPhone.lastReadUid != uid) {
+            last = iPhone.link.latestWrittenBytes
+            answerOne()
+            idle()
+        }
+    }
+
+    /** 回答下一則的內容。手錶先問 App 名稱的話，也一起回答。 */
+    protected fun answerNextMessage() {
+        if (iPhone.lastCommand == AncsConstants.COMMAND_GET_APP_ATTRIBUTES) {
+            answerOne()
+            idle()
+        }
+        answerOne()
+        idle()
     }
 
     /** 只回答手錶目前的要求：某一則的內容，或 App 的名稱。 */
