@@ -1,16 +1,13 @@
 package com.wearos.ancsbridge.ancs
 
-import android.Manifest
 import android.app.NotificationManager
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.content.Intent
-import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.ams.AmsConstants
 import com.wearos.ancsbridge.ble.AncsConstants
-import com.wearos.ancsbridge.ble.BleConnectionManager
 import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
@@ -18,7 +15,6 @@ import com.wearos.ancsbridge.model.ConnectionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -26,9 +22,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
@@ -45,63 +39,7 @@ import java.util.UUID
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], shadows = [TrackingBluetoothManager::class, ServiceGatt::class, PostLog::class])
-class ServiceChangeTest {
-
-    private val app = RuntimeEnvironment.getApplication() as AncsApplication
-    private val iPhone: FakeIPhone
-    private val service = Robolectric.buildService(AncsService::class.java)
-    private val link get() = iPhone.link as ServiceGatt
-    private val state get() = AncsService.sharedConnectionState.value
-    private val manager: BleConnectionManager get() = field("connectionManager")
-
-    /** 真的收得到通知。剛開始重新訂閱的幾秒，畫面仍顯示「已連線」，不能只看畫面。 */
-    private val isConnected get() = state is ConnectionState.Connected && field("isSessionActive")
-
-    private fun <T> field(name: String): T {
-        @Suppress("UNCHECKED_CAST")
-        return AncsService::class.java.getDeclaredField(name).apply { isAccessible = true }.get(service.get()) as T
-    }
-
-    init {
-        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
-        iPhone = FakeIPhone(app)
-        PairedIPhone.remember(app, iPhone.device)
-    }
-
-    @After
-    fun stop() {
-        service.destroy()
-        idle()
-    }
-
-    private fun start() {
-        service.create()
-        send(AncsService.ACTION_START)
-    }
-
-    private fun connect() {
-        start()
-        iPhone.accept()
-        pass(70)
-        assertTrue("$state", isConnected)
-        link.writes.clear()
-        link.searches = 0
-    }
-
-    private fun send(action: String) {
-        service.get().onStartCommand(Intent(action), 0, 0)
-        idle()
-    }
-
-    private fun pass(seconds: Long) = idleFor(Duration.ofSeconds(seconds))
-
-    private fun receive(uid: Int, text: String) {
-        iPhone.notify(uid)
-        iPhone.answer(uid, "jp.naver.line", "小明", text)
-        iPhone.answerAppName("jp.naver.line", "LINE")
-    }
-
-    private val listed get() = app.messages.map { it.message }
+class ServiceChangeTest : ServiceChangeHarness() {
 
     /** 先取消再訂閱，才確定是新的工作階段，iPhone 會把通知中心重列一次。DS 要先於 NS（Apple 的要求）。 */
     private fun assertSubscribedAgainOnce() {
@@ -229,59 +167,6 @@ class ServiceChangeTest {
         pass(5)
         receive(1, "訊息")
         assertEquals(listOf("訊息"), listed)
-    }
-
-    /** 第一次訂閱的時限不能繼續算，否則等 ANCS 出現時會被斷線。 */
-    @Test
-    fun `ANCS that goes away during the first subscription is waited for too`() {
-        start()
-        link.answersSubscriptions = false
-        iPhone.accept()
-        iPhone.changeServices(hasAncs = false)
-        link.answersSubscriptions = true
-        pass(300)
-        assertTrue(link.isConnected)
-        iPhone.changeServices()
-        pass(5)
-        assertTrue("$state", isConnected)
-        assertEquals(1, iPhone.connectionAttempts)
-    }
-
-    /** 使用者關掉再打開「分享系統通知」，或 iPhone 重新開機後還沒解鎖。 */
-    @Test
-    fun `ANCS that goes away is waited for on the same link`() {
-        connect()
-        iPhone.changeServices(hasAncs = false)
-        pass(600)
-        assertFalse("收不到通知，不能說已連線", isConnected)
-        assertTrue(link.isConnected)
-        iPhone.changeServices()
-        pass(5)
-        receive(1, "訊息")
-        assertEquals(listOf("訊息"), listed)
-        assertEquals(1, iPhone.connectionAttempts)
-    }
-
-    /** 它回來時沒有通知手錶的話，自己隔一陣子再看。 */
-    @Test
-    fun `ANCS that comes back unannounced is found`() {
-        connect()
-        iPhone.changeServices(hasAncs = false)
-        pass(60)
-        assertFalse("前提", isConnected)
-        iPhone.returnsAncsSilently()
-        pass(15 * 60)
-        assertTrue("$state", isConnected)
-        assertEquals(1, iPhone.connectionAttempts)
-    }
-
-    @Test
-    fun `waiting for ANCS searches rarely`() {
-        connect()
-        iPhone.changeServices(hasAncs = false)
-        pass(3600)
-        assertTrue("${link.searches}", link.searches in 2..8)
-        assertEquals(1, iPhone.connectionAttempts)
     }
 
     // endregion
@@ -508,30 +393,6 @@ class ServiceChangeTest {
         assertEquals(1, iPhone.connectionAttempts)
     }
 
-    /** 少了 Control Point 就讀不到任何內容，不能顯示已連線。剛連上與重新訂閱都一樣。 */
-    @Test
-    fun `ANCS without a control point is not taken for connected`() {
-        iPhone.lacksControlPoint = true
-        start()
-        iPhone.accept()
-        pass(5)
-        assertFalse("$state", isConnected)
-        assertFalse("訂閱了也沒有用", NS to true in link.writes)
-    }
-
-    @Test
-    fun `ANCS that loses its control point is not taken for connected`() {
-        connect()
-        iPhone.lacksControlPoint = true
-        iPhone.changeServices()
-        pass(5)
-        assertFalse("$state", isConnected)
-        iPhone.lacksControlPoint = false
-        iPhone.changeServices()
-        pass(10)
-        assertTrue("$state", isConnected)
-    }
-
     /** 剛連上時也一樣。原本沒有時限，會永遠停在「正在連線」。 */
     @Test
     fun `a first subscription without an answer is given up`() {
@@ -545,16 +406,19 @@ class ServiceChangeTest {
         assertTrue(first.isClosed)
     }
 
-    /** iPhone 一直改變服務時，不能每秒重新訂閱一次。 */
+    /** iPhone 一直改變服務時，不能每秒重新訂閱一次。它都有回應，所以也不必斷線，停下來後就要恢復。 */
     @Test
     fun `endless changes do not subscribe endlessly`() {
         connect()
         val first = link
         repeat(120) {
-            if (!first.isClosed) iPhone.changeServices()
+            iPhone.changeServices()
             pass(1)
         }
-        assertTrue("${first.searches}", first.searches <= 3)
+        assertTrue("${first.searches}", first.searches <= 6)
+        pass(61)
+        assertTrue("$state", isConnected)
+        assertFalse(first.isClosed)
     }
 
     /** 每天改變幾次是正常的，次數不能一直累積。 */

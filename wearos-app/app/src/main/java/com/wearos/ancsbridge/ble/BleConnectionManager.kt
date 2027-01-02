@@ -602,7 +602,10 @@ class BleConnectionManager(
             reconnectJob?.cancel()
             reconnectJob = scope.launch {
                 delay(nextReconnectDelay())
-                if (this@BleConnectionManager.gatt === gatt && notificationSourceChar == null) gatt.disconnect()
+                // 重新訂閱時也沒有，但那是 ANCS 出現過之後的事，有自己的時限
+                if (this@BleConnectionManager.gatt === gatt && notificationSourceChar == null && !resubscription.isActive) {
+                    gatt.disconnect()
+                }
             }
             return
         }

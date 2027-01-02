@@ -25,7 +25,12 @@ internal class Resubscription(
 ) {
     private var job: Job? = null
     private var slowTimer: Job? = null
-    private var tries = 0
+
+    /** 最近做了幾次，決定下次先等多久。 */
+    private var rounds = 0
+
+    /** 連續幾次沒有得到結果。iPhone 有回答就重新計算，即使回答的是現在沒有 ANCS。 */
+    private var unanswered = 0
 
     /** 從決定要重新訂閱，到訂閱成功為止。 */
     var isActive = false
@@ -55,8 +60,8 @@ internal class Resubscription(
         isPausing = true
         job?.cancel()
         job = scope.launch {
-            val pause = PAUSES_MS.getOrNull(tries++) ?: return@launch giveUp()
-            delay(pause)
+            if (unanswered++ >= MAX_UNANSWERED) return@launch giveUp()
+            delay(PAUSES_MS.getOrElse(rounds++) { PAUSES_MS.last() })
             isPausing = false
             if (search()) delay(ANSWER_TIMEOUT_MS)
             request()
@@ -68,20 +73,23 @@ internal class Resubscription(
      * 怕漏掉那次通知，所以隔一陣子也自己看一次；iPhone 都有回應，不算失敗。
      */
     fun awaitAncs() {
+        unanswered = 0
         job?.cancel()
         job = scope.launch {
-            delay(LOOK_AGAIN_MS)
-            tries = 0
+            delay(STABLE_MS)
+            rounds = 0
+            delay(LOOK_AGAIN_MS - STABLE_MS)
             request()
         }
     }
 
-    /** 訂閱成功。穩定一陣子才重新計算次數：iPhone 不停改變服務時，不能每秒重新訂閱一次。 */
+    /** 訂閱成功。穩定一陣子才恢復原本的間隔：iPhone 不停改變服務時，不能每秒重新訂閱一次。 */
     fun onSubscribed() {
         end()
+        unanswered = 0
         job = scope.launch {
             delay(STABLE_MS)
-            tries = 0
+            rounds = 0
         }
     }
 
@@ -89,7 +97,8 @@ internal class Resubscription(
     fun cancel() {
         end()
         isPausing = false
-        tries = 0
+        rounds = 0
+        unanswered = 0
     }
 
     private fun end() {
@@ -100,8 +109,11 @@ internal class Resubscription(
     }
 
     private companion object {
-        /** 第幾次要先等多久。用完就放掉這條連線。 */
-        val PAUSES_MS = listOf(1_000L, 2_000L, 5_000L)
+        /** 第幾次要先等多久，之後都等最後一個。 */
+        val PAUSES_MS = listOf(1_000L, 2_000L, 5_000L, 10_000L, 30_000L, 60_000L)
+
+        /** 這麼多次都沒有結果，就放掉這條連線。 */
+        const val MAX_UNANSWERED = 3
 
         /** 尋找服務加上訂閱通常只要幾秒。 */
         const val ANSWER_TIMEOUT_MS = 20_000L
