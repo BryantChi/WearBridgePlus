@@ -129,7 +129,7 @@ abstract class BurstHarness {
     protected fun moveSessionBack(seconds: Long) = moveBack(field(service.get(), "session"), "startedAt", seconds)
 
     /** 這次連線到現在多久，毫秒。 */
-    protected fun connectedFor(): Long = System.currentTimeMillis() - field<AncsSession>(service.get(), "session").id
+    protected fun connectedFor(): Long = System.currentTimeMillis() - field<Long>(field(service.get(), "session"), "startedAt")
 
     private fun <T> field(of: Any, name: String): T {
         @Suppress("UNCHECKED_CAST")

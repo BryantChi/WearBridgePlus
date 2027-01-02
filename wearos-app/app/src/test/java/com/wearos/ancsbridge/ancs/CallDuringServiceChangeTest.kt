@@ -6,7 +6,9 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import androidx.compose.runtime.State
 import com.wearos.ancsbridge.AncsApplication
+import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.ui.ActiveCallActivity
@@ -31,8 +33,8 @@ private const val POSITIVE = AncsConstants.EVENT_FLAG_POSITIVE_ACTION
 private const val NEGATIVE = AncsConstants.EVENT_FLAG_NEGATIVE_ACTION
 
 /**
- * 響鈴或通話中，iPhone 的服務改變了。重新訂閱後，同一通電話換了新編號，而舊的編號可能已經是別則通知：
- * 按「拒接」卻清除了一則訊息，或訊息被清除時關掉來電畫面，都不能發生。
+ * 響鈴或通話中，iPhone 的服務改變了。重新訂閱後，iPhone 會替同一通電話換編號，舊的編號可能已經是別則通知或別通電話。
+ * 所以不猜是不是同一通：舊的畫面全部收掉，照 iPhone 重列的重新顯示。畫面上的姓名和按鈕操作到的，一定是同一通。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], shadows = [TrackingBluetoothManager::class, ServiceGatt::class])
@@ -90,78 +92,102 @@ class CallDuringServiceChangeTest {
 
     // region 響鈴
 
-    private fun ring(uid: Int = 1) {
-        iPhone.notify(uid, category = INCOMING, flags = POSITIVE or NEGATIVE)
-        iPhone.answer(uid, "com.apple.mobilephone", "小明", "來電", actions = listOf("接聽", "拒絕"))
-    }
+    private fun ring(uid: Int = 1, flags: Int = 0) =
+        iPhone.notify(uid, category = INCOMING, flags = flags or POSITIVE or NEGATIVE)
 
-    private fun screen(): IncomingCallActivity {
-        val intent = generateSequence { shadowOf(app).nextStartedActivity }
-            .last { it.component?.className == IncomingCallActivity::class.java.name }
-        return Robolectric.buildActivity(IncomingCallActivity::class.java, intent).create().get()
-    }
+    private fun answerWithName(uid: Int, name: String) =
+        iPhone.answer(uid, "com.apple.mobilephone", name, "來電", actions = listOf("接聽", "拒絕"))
+
+    /** 上次問過之後，來電畫面啟動了幾次。 */
+    private fun rings() = starts().size
+
+    private fun starts() = generateSequence { shadowOf(app).nextStartedActivity }
+        .filter { it.component?.className == IncomingCallActivity::class.java.name }.toList()
+
+    private fun screen() = Robolectric.buildActivity(IncomingCallActivity::class.java, starts().single()).create().get()
 
     private fun IncomingCallActivity.tap(action: Int) = press {
         IncomingCallActivity::class.java.getDeclaredMethod("performAction", Int::class.java)
             .apply { isAccessible = true }.invoke(this, action)
     }
 
-    private fun relistCall(uid: Int) = iPhone.notify(uid, category = INCOMING, flags = OLD or POSITIVE or NEGATIVE)
+    private val IncomingCallActivity.shownName: Any?
+        get() = (IncomingCallActivity::class.java.getDeclaredField("callerNameState").apply { isAccessible = true }
+            .get(this) as State<*>).value
 
     @Test
-    fun `the call screen follows the call to its new number`() {
+    fun `a call that still rings is shown again under its new number`() {
         ring()
+        val before = screen()
+        changeServices()
+        assertTrue("按鈕已經失效", before.isFinishing && callCard == null)
+        ring(7, flags = OLD)
+        val screen = screen()
+        answerWithName(7, "小明")
+        assertEquals("小明", screen.shownName)
+        screen.tap(AncsConstants.ACTION_POSITIVE)
+        assertEquals(7 to AncsConstants.ACTION_POSITIVE, performed)
+        assertEquals("不能變成一般訊息", 0, app.messages.size)
+    }
+
+    /** 還沒讀到姓名時，畫面也不能寫著上一通是誰。 */
+    @Test
+    fun `the name on screen is never the one of the previous call`() {
+        ring()
+        screen()
+        answerWithName(1, "小明")
+        changeServices()
+        ring(7, flags = OLD)
+        val screen = screen()
+        assertEquals(app.getString(R.string.incoming_call), screen.shownName)
+        answerWithName(7, "小華")
+        assertEquals("小華", screen.shownName)
+    }
+
+    /** 上一通在中間掛斷，或在手錶上拒接了而移除的事件漏掉。之後打來的是另一通。 */
+    @Test
+    fun `another call afterwards rings`() {
+        for (isDeclined in listOf(false, true)) {
+            ring()
+            val screen = screen()
+            if (isDeclined) screen.tap(AncsConstants.ACTION_NEGATIVE)
+            changeServices()
+            ring(7)
+            assertEquals(1, rings())
+            iPhone.remove(7, INCOMING)
+            pass(70)
+        }
+    }
+
+    /** 重新訂閱的幾秒內打來的，iPhone 會標成既有的。 */
+    @Test
+    fun `a call that comes while subscribing again rings`() {
+        changeServices()
+        ring(7, flags = OLD)
+        assertEquals(1, rings())
+    }
+
+    @Test
+    fun `buttons from before send nothing`() {
+        ring()
+        val button = callCard!!.notification.extras.getParcelable(Notification.EXTRA_DECLINE_INTENT, PendingIntent::class.java)
+        val decline = Intent(shadowOf(button).savedIntent) // 之後的來電會更新同一個 PendingIntent
         val screen = screen()
         changeServices()
         iPhone.notify(1, flags = OLD) // 現在 1 是一則訊息
-        relistCall(7)
-        assertNull("不能又響一次", shadowOf(app).nextStartedActivity)
+        ring(7, flags = OLD)
         screen.tap(AncsConstants.ACTION_POSITIVE)
-        assertEquals(7 to AncsConstants.ACTION_POSITIVE, performed)
-    }
-
-    @Test
-    fun `the decline button on the call notification follows too`() {
-        ring()
-        val button = callCard!!.notification.extras.getParcelable(Notification.EXTRA_DECLINE_INTENT, PendingIntent::class.java)
-        val decline = shadowOf(button).savedIntent
-        changeServices()
-        relistCall(7)
         press { NotificationActionReceiver().onReceive(app, decline) }
-        assertEquals(7 to AncsConstants.ACTION_NEGATIVE, performed)
-    }
-
-    /** 服務改變兩次，第一個畫面上的按鈕仍然有效。 */
-    @Test
-    fun `the call screen follows through several changes`() {
-        ring()
-        val screen = screen()
-        changeServices()
-        relistCall(7)
-        pass(60)
-        changeServices()
-        relistCall(3)
-        screen.tap(AncsConstants.ACTION_NEGATIVE)
-        assertEquals(3 to AncsConstants.ACTION_NEGATIVE, performed)
-    }
-
-    /** 還不知道新編號：寧可說沒有成功，也不能送給別則。 */
-    @Test
-    fun `nothing is sent before the new number is known`() {
-        ring()
-        val screen = screen()
-        changeServices()
-        iPhone.notify(1, flags = OLD)
-        screen.tap(AncsConstants.ACTION_POSITIVE)
         assertNull(performed)
     }
 
     @Test
     fun `a message with the old number does not end the call`() {
         ring()
-        val screen = screen()
+        screen()
         changeServices()
-        relistCall(7)
+        ring(7, flags = OLD)
+        val screen = screen()
         iPhone.remove(1)
         assertTrue(!screen.isFinishing && callCard != null)
         iPhone.remove(7, INCOMING)
@@ -169,77 +195,69 @@ class CallDuringServiceChangeTest {
         assertTrue("真的結束了", screen.isFinishing && callCard == null)
     }
 
+    /** 接聽後 iPhone 仍把它列為來電，直到掛斷。講到一半不能又響起來，服務改變幾次都一樣。 */
+    @Test
+    fun `an answered call does not ring again`() {
+        for (isAnsweredOnWatch in listOf(false, true)) {
+            ring()
+            val screen = screen()
+            if (isAnsweredOnWatch) screen.tap(AncsConstants.ACTION_POSITIVE)
+            else iPhone.notify(1, event = AncsConstants.EVENT_ID_MODIFIED, category = INCOMING)
+            for (uid in listOf(7, 3)) {
+                changeServices()
+                iPhone.notify(uid, category = INCOMING, flags = OLD or NEGATIVE)
+                assertEquals(0, rings())
+                assertNull(callCard)
+                pass(70)
+            }
+            iPhone.remove(3, INCOMING)
+            ring(4)
+            assertEquals("下一通要響", 1, rings())
+            iPhone.remove(4, INCOMING)
+            changeServices()
+            ring(5, flags = OLD)
+            assertEquals("已經掛斷的那一通不再算數", 1, rings())
+            iPhone.remove(5, INCOMING)
+        }
+    }
+
     @Test
     fun `answering on the iPhone is still noticed`() {
         ring()
         screen()
         changeServices()
-        relistCall(7)
+        ring(7, flags = OLD)
         iPhone.notify(7, event = AncsConstants.EVENT_ID_MODIFIED, category = INCOMING)
         assertNull(callCard)
     }
 
-    /** 中間就掛斷的話，iPhone 不會再列出它，也不會再通知移除。 */
     @Test
-    fun `a call that ended in between is dismissed`() {
+    fun `losing the link dismisses the call`() {
         ring()
         val screen = screen()
-        changeServices()
-        assertTrue("還不能確定", !screen.isFinishing)
-        pass(11)
-        assertTrue(screen.isFinishing)
-        assertNull(callCard)
-    }
-
-    @Test
-    fun `a name that was not read yet is filled in afterwards`() {
-        iPhone.notify(1, category = INCOMING, flags = POSITIVE or NEGATIVE)
-        val screen = screen()
-        changeServices()
-        relistCall(7)
-        iPhone.answer(7, "com.apple.mobilephone", "小明", "來電", actions = listOf("接聽", "拒絕"))
-        val shown = IncomingCallActivity::class.java.getDeclaredField("callerNameState").apply { isAccessible = true }.get(screen)
-        assertEquals("小明", (shown as androidx.compose.runtime.State<*>).value)
-        assertEquals("不能變成一般訊息", 0, app.messages.size)
-    }
-
-    @Test
-    fun `losing the link while waiting dismisses the call`() {
-        ring()
-        val screen = screen()
-        iPhone.changeServices()
         iPhone.dropLink()
         idle()
         assertTrue(screen.isFinishing)
         assertNull(callCard)
     }
 
-    /** ANCS 消失了好幾分鐘，回來時的是另一通電話，一定要響鈴。 */
-    @Test
-    fun `a later call rings even though the earlier one never ended`() {
-        ring()
-        screen()
-        iPhone.changeServices(hasAncs = false)
-        pass(5 * 60)
-        changeServices()
-        iPhone.notify(7, category = INCOMING, flags = POSITIVE or NEGATIVE)
-        assertEquals(IncomingCallActivity::class.java.name, shadowOf(app).nextStartedActivity?.component?.className)
-    }
-
     // endregion
 
     // region 通話中
 
-    private fun talk(uid: Int = 1, flags: Int = NEGATIVE) {
-        iPhone.notify(uid, category = ACTIVE, flags = flags)
-        iPhone.answer(uid, "com.apple.mobilephone", "小明", "通話中", actions = listOf("掛斷"), time = started)
+    private fun talk(uid: Int = 1, name: String = "小明", flags: Int = 0) {
+        iPhone.notify(uid, category = ACTIVE, flags = flags or NEGATIVE)
+        iPhone.answer(uid, "com.apple.mobilephone", name, "通話中", actions = listOf("掛斷"), time = started)
         if (iPhone.lastCommand == AncsConstants.COMMAND_GET_APP_ATTRIBUTES) iPhone.answerAppName("com.apple.mobilephone", "電話")
     }
 
     private val started = System.currentTimeMillis()
 
-    private fun hangUpScreen() = Robolectric.buildActivity(
-        ActiveCallActivity::class.java, shadowOf(app.messages.single().contentIntent).savedIntent
+    private val Notification.title get() = extras.getCharSequence(Notification.EXTRA_TITLE).toString()
+    private val calls get() = app.messages.map { it.title }
+
+    private fun hangUpScreen(name: String = "小明") = Robolectric.buildActivity(
+        ActiveCallActivity::class.java, shadowOf(app.messages.single { it.title == name }.contentIntent).savedIntent
     ).create().get()
 
     private fun ActiveCallActivity.hangUp() = press {
@@ -249,26 +267,51 @@ class CallDuringServiceChangeTest {
     @Test
     fun `hanging up works after the change`() {
         talk()
-        val id = manager.activeNotifications.single { it.id >= 1000 }.id
-        val openBefore = hangUpScreen()
+        val before = hangUpScreen()
         changeServices()
+        assertTrue("按鈕已經失效", before.isFinishing && calls.isEmpty())
         iPhone.notify(1, flags = OLD)
-        talk(7, OLD or NEGATIVE)
-        assertEquals("同一張卡片", listOf(id), manager.activeNotifications.filter { it.id >= 1000 }.map { it.id })
+        iPhone.answer(1, "app", "標題", "內容", time = started - 3_600_000)
+        talk(7, flags = OLD)
+        before.hangUp()
+        assertNull("之前就開著的畫面", performed)
+        assertEquals("安靜地重新列出", AncsApplication.CHANNEL_QUIET, app.messages.single().channelId)
         hangUpScreen().hangUp()
         assertEquals(7 to AncsConstants.ACTION_NEGATIVE, performed)
-        iPhone.notify(200) // 蓋掉上一筆寫入
-        openBefore.hangUp()
-        assertEquals("之前就開著的畫面", 7 to AncsConstants.ACTION_NEGATIVE, performed)
+    }
+
+    /** 保留一通、正在講另一通。每張卡片掛斷的都要是上面寫的那一通，結束後也都要消失。 */
+    @Test
+    fun `two calls keep their own buttons`() {
+        talk(1, "小明")
+        talk(2, "小華")
+        changeServices()
+        talk(11, "小明", OLD)
+        talk(12, "小華", OLD)
+        assertEquals(setOf("小明", "小華"), calls.toSet())
+        hangUpScreen("小華").hangUp()
+        assertEquals(12 to AncsConstants.ACTION_NEGATIVE, performed)
+        iPhone.remove(12, ACTIVE)
+        iPhone.remove(11, ACTIVE)
+        assertEquals(emptyList<String>(), calls)
     }
 
     @Test
-    fun `a call in progress that ended in between leaves the list`() {
-        talk()
-        val screen = hangUpScreen()
+    fun `the next call is not shown under the name of the previous one`() {
+        talk(1, "小明")
         changeServices()
-        pass(11)
-        assertEquals(0, app.messages.size)
+        talk(7, "小華")
+        assertEquals(listOf("小華"), calls)
+    }
+
+    @Test
+    fun `no call stays listed while ANCS is gone`() {
+        talk(1, "小明")
+        talk(2, "小華")
+        val screen = hangUpScreen("小華")
+        iPhone.changeServices(hasAncs = false)
+        pass(5)
+        assertEquals(emptyList<String>(), calls)
         assertTrue(screen.isFinishing)
     }
 
@@ -276,21 +319,24 @@ class CallDuringServiceChangeTest {
     fun `a message with the old number does not remove the call in progress`() {
         talk()
         changeServices()
-        talk(7, OLD or NEGATIVE)
+        talk(7, flags = OLD)
         iPhone.remove(1)
-        assertEquals(1, app.messages.size)
+        assertEquals(1, calls.size)
         iPhone.remove(7, ACTIVE)
-        assertEquals(0, app.messages.size)
+        assertEquals(0, calls.size)
     }
 
-    /** 沒有在通話時，重列的舊電話照舊略過。 */
+    /** 平常斷線重連也一樣：沒有這張卡片，就不能用手錶掛斷。 */
     @Test
-    fun `relisted calls are skipped when none was shown`() {
-        changeServices()
-        relistCall(7)
-        talk(8, OLD or NEGATIVE)
-        assertNull(callCard)
-        assertEquals(0, app.messages.size)
+    fun `a call in progress comes back after reconnecting`() {
+        talk()
+        iPhone.dropLink()
+        idle()
+        assertEquals(0, calls.size)
+        pass(4)
+        iPhone.accept()
+        talk(7, flags = OLD)
+        assertEquals(listOf("小明"), calls)
     }
 
     // endregion

@@ -103,15 +103,14 @@ class RepeatedBacklogTest : BurstHarness() {
         assertEquals("同一個人又打來，是新的", listOf(Post("未接來電", alerts = true)), shown())
     }
 
-    /** 手錶連上時已經講了一陣子的電話會被略過。之後 iPhone 更新它時要列出來，那是用手錶掛斷的唯一入口。 */
+    /** 手錶連上時已經講了一陣子的電話也要列出來，那是用手錶掛斷的唯一入口。不管有沒有標成既有的。 */
     @Test
-    fun `a call in progress skipped on connecting is listed when the iPhone updates it`() {
-        connect()
-        send(1, "通話中", now - 600_000, category = AncsConstants.CATEGORY_ACTIVE_CALL)
-        assertEquals(emptyList<Post>(), shown())
-        pass(170)
-        send(1, "通話中", now - 600_000, event = AncsConstants.EVENT_ID_MODIFIED, category = AncsConstants.CATEGORY_ACTIVE_CALL)
-        assertEquals(1, shown().size)
+    fun `a call in progress is listed on connecting`() {
+        for (flags in listOf(0, OLD)) {
+            connect()
+            send(1, "通話中", now - 600_000, flags, category = AncsConstants.CATEGORY_ACTIVE_CALL)
+            assertEquals(listOf(Post("通話中", alerts = false)), shown())
+        }
     }
 
     /** 沒有時間就無法確定是同一則。多顯示一則，好過漏掉一則。 */

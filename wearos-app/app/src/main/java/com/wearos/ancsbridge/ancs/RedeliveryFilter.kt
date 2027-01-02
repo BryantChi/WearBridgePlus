@@ -25,13 +25,19 @@ class RedeliveryFilter(
 
     private val seen = LinkedHashSet<String>()
 
+    /** 通話中的只記這一次工作階段：換了之後 iPhone 重列的要再列出來，那是用手錶掛斷的入口。 */
+    private val ongoingCalls = HashSet<String>()
+
     private class Shown(val key: String, val receivedAt: Long)
 
     /** 這次連線顯示過、還在 iPhone 上的，依編號。連線時略過的不在這裡，它們再送來一定是重送。 */
     private val onIPhone = HashMap<Long, Shown>()
 
     /** 新的連線，之前的編號全部失效。 */
-    fun onConnected() = onIPhone.clear()
+    fun onConnected() {
+        onIPhone.clear()
+        ongoingCalls.clear()
+    }
 
     fun onRemoved(uid: Long) {
         onIPhone -= uid
@@ -43,7 +49,7 @@ class RedeliveryFilter(
      */
     fun isRedelivery(notification: AncsNotification, receivedAt: Long? = null): Boolean {
         val key = keyOf(notification)
-        return key in seen && !(receivedAt != null && isOneOfSeveral(notification, key, receivedAt))
+        return (key in seen || key in ongoingCalls) && !(receivedAt != null && isOneOfSeveral(notification, key, receivedAt))
     }
 
     private fun isOneOfSeveral(notification: AncsNotification, key: String?, receivedAt: Long): Boolean =
@@ -59,6 +65,10 @@ class RedeliveryFilter(
      */
     fun remember(notification: AncsNotification, receivedAt: Long? = null) {
         val key = keyOf(notification) ?: return
+        if (notification.categoryId == AncsConstants.CATEGORY_ACTIVE_CALL) {
+            ongoingCalls += key
+            return
+        }
         if (receivedAt != null) onIPhone[notification.uid] = Shown(key, receivedAt)
         if (seen.add(key) && seen.size > capacity) {
             val oldest = seen.iterator()

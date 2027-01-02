@@ -96,7 +96,7 @@ class AncsService : Service() {
         // App 名稱只是輔助資訊，等太久會拖慢通知，寧可先用內建名稱
         private const val APP_NAME_TIMEOUT_MS = 1_500L
         private const val STABLE_CONNECTION_MS = 60_000L
-        private const val CALL_RELIST_MS = 10_000L
+        private const val NO_CALL = -1L
 
         /** Shared connection state observable by the ViewModel */
         private val _sharedConnectionState = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
@@ -134,13 +134,15 @@ class AncsService : Service() {
     private var session = AncsSession(startedAt = 0)
     private var isSessionActive = false
     private var wasConnected = false
-    private val ringingCall = ShownCall()
 
-    /** 通話中的那一則，也是手錶上用來掛斷的入口。 */
-    private val ongoingCall = ShownCall()
+    /** iPhone 列出來電的編號。接聽後它仍列為來電，直到掛斷。 */
+    private var callUid = NO_CALL
 
-    /** [ongoingCall] 在手錶上的編號。換了工作階段也要更新同一張卡片。 */
-    private var ongoingCallId = 0
+    /** 換了工作階段也保留，那時重列的就是這一通，不能又響起來。 */
+    private var isCallAnswered = false
+
+    /** ANCS uid of the "call in progress" notification, shown as an ongoing activity */
+    private var ongoingCallUid = NO_CALL
 
     // 記下事件所屬的連線，斷線後排隊中的舊事件就不會再拿去查詢。
     private val eventQueue = ReadingQueue<QueuedEvent>()
@@ -155,8 +157,8 @@ class AncsService : Service() {
         var isRemoved = false
         var failedReads = 0
 
-        /** 正在響的電話換了新編號，重讀只是為了補上姓名。不是舊通知。 */
-        var isSameCall = false
+        /** 可以晚一點讀。電話不行。 */
+        val isOld = event.isPreExisting && !event.isIncomingCall && !event.isOngoingCall
 
         /** 斷線期間收到的，現在才補上。 */
         var isMissed = false
@@ -225,9 +227,9 @@ class AncsService : Service() {
 
         // 每次訂閱成功就是新的工作階段，但不一定重新連線過：iPhone 的服務改變後，是在同一條連線上重新訂閱
         scope.launch {
-            connectionManager.session.collectLatest { number ->
+            connectionManager.session.collectLatest { subscription ->
                 if (isSessionActive) endSession()
-                if (number != null) runSession()
+                if (subscription != null) runSession(subscription.isSameLink)
             }
         }
 
@@ -253,17 +255,6 @@ class AncsService : Service() {
                 }
                 wasConnected = isConnected
                 if (state is ConnectionState.Error) diagnostics.record(DiagnosticEvent.CONNECTION_ERROR)
-                // The link dropped while a call was ringing: its REMOVED will never come.
-                if (state !is ConnectionState.Connected && state !is ConnectionState.Connecting && ringingCall.isShown) {
-                    Log.i(TAG, "Link lost during a call; dismissing the call screen")
-                    endActiveCall()
-                }
-                // Its REMOVED will never come either, and the notification is not
-                // dismissable by hand.
-                if (state !is ConnectionState.Connected && state !is ConnectionState.Connecting && ongoingCall.isShown) {
-                    Log.i(TAG, "Link lost during a call in progress; removing its ongoing activity")
-                    endOngoingCall()
-                }
                 notificationManager.notify(SERVICE_NOTIFICATION_ID, buildServiceNotification(text))
 
                 // ReconnectMode.ADVERTISE: advertise while the link is down so the iPhone can
@@ -295,14 +286,14 @@ class AncsService : Service() {
         startEventProcessor()
     }
 
-    private suspend fun runSession() {
+    private suspend fun runSession(isSameLink: Boolean) {
         val now = System.currentTimeMillis()
-        session = AncsSession(now)
+        session = AncsSession(now, previousId = session.id, isSameLink)
         missedMessages.onConnected(now)
         shownNotifications.onConnected()
         redeliveryFilter.onConnected()
         isSessionActive = true
-        if (ringingCall.isAwaited || ongoingCall.isAwaited) endCallsNotRelisted(session)
+        if (!isSameLink) isCallAnswered = false
         delay(STABLE_CONNECTION_MS)
         session.isSettled = true
         saveProgress()
@@ -312,8 +303,7 @@ class AncsService : Service() {
         // 已經讀到的先列出來，iPhone 不知道多久才會回來。要在換工作階段之前：按鈕用的是這一次的編號
         showMissed(isDone = true)
         isSessionActive = false
-        ringingCall.onSessionEnded(session.id)
-        ongoingCall.onSessionEnded(session.id)
+        endCallsOnScreen()
         requester.onLinkLost()
     }
 
@@ -445,29 +435,24 @@ class AncsService : Service() {
         if (!advertiser.isPairing.value) advertiser.close()
     }
 
-    /** 重新訂閱後，iPhone 幾秒內就會重列還在進行的電話。沒有列出就是中間已經結束了，不會再通知移除。 */
-    private fun endCallsNotRelisted(current: AncsSession) = scope.launch {
-        delay(CALL_RELIST_MS)
-        if (!isSessionActive || session !== current) return@launch
-        if (ringingCall.isAwaited) endActiveCall()
-        if (ongoingCall.isAwaited) endOngoingCall()
+    /**
+     * 工作階段結束後，編號不再有效，iPhone 也不會再通知移除。電話還在的話，下一個工作階段會重列，
+     * 那時重新顯示，畫面上的姓名與按鈕才一定是同一通。不猜重列的是不是原本那一通。
+     */
+    private fun endCallsOnScreen() {
+        if (callUid != NO_CALL) dismissCallScreen()
+        shownNotifications.cancelOngoing()
+        clearOngoingCall()
     }
 
-    /** @return true 表示是正在顯示的那通電話，只是換了新編號，不能再響一次或另外列出來 */
-    private fun takeOverCall(event: AncsEvent): Boolean {
-        val uid = event.notificationUid
-        if (event.isIncomingCall && ringingCall.takeOver(uid)) {
-            enqueue(QueuedEvent(event, session).apply { isSameCall = true }) // 可能還沒讀到姓名就換了
-            return true
-        }
-        if (event.categoryId != AncsConstants.CATEGORY_ACTIVE_CALL || !ongoingCall.takeOver(uid)) return false
-        shownNotifications.keepId(uid, ongoingCallId)
-        return true
+    private fun endActiveCall() {
+        isCallAnswered = false
+        dismissCallScreen()
     }
 
     /** Dismisses the call screen, Telecom call and call notification. */
-    private fun endActiveCall() {
-        ringingCall.clear()
+    private fun dismissCallScreen() {
+        callUid = NO_CALL
         vibrator.cancel()
         notificationManager.cancel(NOTIFICATION_ID_CALL)
         AncsConnectionService.endActiveCall()
@@ -500,6 +485,14 @@ class AncsService : Service() {
         }
     }
 
+    /** 既有的通知要讀到時間，才知道是不是斷線期間漏掉的。沒有上次可比就不必讀。 */
+    private fun isWorthReading(event: AncsEvent): Boolean = when {
+        event.isOngoingCall -> true // 沒有列出來就不能用手錶掛斷
+        !event.isIncomingCall -> missedMessages.isPossible
+        // 只有同一條連線上重列的才可能還在響。分不清是不是已經接聽時，寧可再響一次
+        else -> session.isSameLink && !isCallAnswered
+    }
+
     private fun handleNotificationSourceEvent(data: ByteArray) {
         val event = NotificationSourceParser.parse(data) ?: run {
             Log.w(TAG, "Failed to parse NS event")
@@ -510,22 +503,21 @@ class AncsService : Service() {
 
         when {
             event.isAdded || event.isModified -> {
-                if (takeOverCall(event)) {
-                    Log.i(TAG, "The call on screen is now uid=${event.notificationUid}")
-                    return
-                }
-
-                // 既有的通知要讀到時間，才知道是不是斷線期間漏掉的。沒有上次可比，或是電話，就不必讀
-                val isCall = event.isIncomingCall || event.categoryId == AncsConstants.CATEGORY_ACTIVE_CALL
-                if (event.isPreExisting && (isCall || !missedMessages.isPossible)) {
+                if (event.isPreExisting && !isWorthReading(event)) {
+                    if (event.isIncomingCall) {
+                        // 當作已經接聽了：服務再改變一次時，也不能響起來
+                        callUid = event.notificationUid
+                        isCallAnswered = true
+                    }
                     Log.d(TAG, "Skipping pre-existing NS event uid=${event.notificationUid}")
                     return
                 }
 
                 // MODIFIED on active call = call was answered on iPhone.
                 // Transition the call overlay to "Active on iPhone" state.
-                if (event.isModified && event.isIncomingCall && ringingCall.uid == event.notificationUid) {
+                if (event.isModified && event.isIncomingCall && callUid == event.notificationUid) {
                     Log.i(TAG, "Call MODIFIED (answered on iPhone) uid=${event.notificationUid}")
+                    isCallAnswered = true
                     vibrator.cancel()
                     // Cancel the CallStyle notification — no longer ringing
                     notificationManager.cancel(NOTIFICATION_ID_CALL)
@@ -573,14 +565,14 @@ class AncsService : Service() {
                 missedBatch.remove(event.notificationUid)
                 shownNotifications.cancel(event.notificationUid)
                 redeliveryFilter.onRemoved(event.notificationUid)
-                if (event.notificationUid == ongoingCall.uid) {
+                if (event.notificationUid == ongoingCallUid) {
                     Log.i(TAG, "Call in progress ended uid=${event.notificationUid}")
                     clearOngoingCall()
                 }
 
                 // If this was the call on screen, dismiss everything (not for another
                 // call ending while a second one rings: call waiting).
-                if (ringingCall.uid == event.notificationUid) {
+                if (callUid == event.notificationUid) {
                     Log.i(TAG, "Call ended (REMOVE) uid=${event.notificationUid}")
                     endActiveCall()
                 }
@@ -606,8 +598,9 @@ class AncsService : Service() {
         when (state) {
             AncsConstants.CALL_STATE_ACTIVE -> {
                 // Call was answered on iPhone — transition overlay
-                if (ringingCall.isShown) {
+                if (callUid != NO_CALL) {
                     Log.i(TAG, "Companion: call answered on iPhone, transitioning overlay")
+                    isCallAnswered = true
                     vibrator.cancel()
                     notificationManager.cancel(NOTIFICATION_ID_CALL)
                     AncsConnectionService.endActiveCall()
@@ -618,9 +611,9 @@ class AncsService : Service() {
             }
             AncsConstants.CALL_STATE_ENDED -> {
                 // Call ended on iPhone — dismiss everything
-                if (ringingCall.isShown) {
+                if (callUid != NO_CALL) {
                     Log.i(TAG, "Companion: call ended on iPhone, dismissing overlay")
-                    dropUnfinished(ringingCall.uid)
+                    dropUnfinished(callUid)
                     endActiveCall()
                 }
             }
@@ -653,13 +646,13 @@ class AncsService : Service() {
 
     private fun enqueue(queued: QueuedEvent) {
         unfinishedEvents += queued
-        eventQueue.add(queued, isOld = queued.event.isPreExisting && !queued.isSameCall)
+        eventQueue.add(queued, isOld = queued.isOld)
     }
 
     /** 等待時不佔用佇列，其他訊息照常處理。 */
     private fun readAgainLater(queued: QueuedEvent) = scope.launch {
         delay(READ_RETRY_DELAY_MS)
-        eventQueue.add(queued, isOld = queued.event.isPreExisting)
+        eventQueue.add(queued, isOld = queued.isOld)
     }
 
     /** 全部處理完才記錄收到哪裡：中途斷線的話，下次要從同一個地方重新找。 */
@@ -682,15 +675,14 @@ class AncsService : Service() {
         }
         val time = AncsSession.parseDate(notification.date)
         val now = System.currentTimeMillis()
-        val isOld = !queued.isSameCall &&
-            (event.isPreExisting || !event.isIncomingCall && queued.session.isBacklog(time, queued.receivedAt.time))
+        val isOld = !event.isIncomingCall &&
+            (event.isPreExisting || queued.session.isBacklog(time, queued.receivedAt.time))
         missedMessages.onHandled(time, now)
-        if (isOld && !missedMessages.isMissed(time)) {
+        if (isOld && !event.isOngoingCall && !missedMessages.isMissed(time)) {
             Log.d(TAG, "Skipping notification from before the disconnection uid=${event.notificationUid}")
             diagnostics.record(DiagnosticEvent.NOTIFICATION_BACKLOG_SKIPPED)
             // iPhone 之後可能整批再送一次，而且沒有標成舊通知，那時只能靠內容認出來，否則上百則都會當成新訊息。
-            // 通話中的不記：之後 iPhone 更新它時還要列出來，那是用手錶掛斷的入口
-            if (event.categoryId != AncsConstants.CATEGORY_ACTIVE_CALL) redeliveryFilter.remember(notification)
+            redeliveryFilter.remember(notification)
             return true
         }
         queued.isMissed = isOld
@@ -906,7 +898,7 @@ class AncsService : Service() {
         val appName = notification.appDisplayName ?: getString(R.string.phone)
 
         // Track active call UID to avoid duplicate showIncomingCall calls
-        if (ringingCall.uid == notification.uid) {
+        if (callUid == notification.uid) {
             // Already showing — just update caller name if it changed
             if (notification.title.isNotEmpty()) {
                 AncsConnectionService.activeConnection?.updateCallerName(callerName)
@@ -921,7 +913,8 @@ class AncsService : Service() {
             }
             return
         }
-        ringingCall.show(notification.uid)
+        callUid = notification.uid
+        isCallAnswered = false
         diagnostics.record(DiagnosticEvent.INCOMING_CALL)
 
         // 1. Report to Telecom framework — self-managed connection allows
@@ -1008,19 +1001,11 @@ class AncsService : Service() {
         Toast.makeText(this, R.string.action_failed, Toast.LENGTH_LONG).show()
     }
 
-    /** 按鈕帶的編號在目前工作階段裡是哪一個；null 表示已經對不上。 */
-    private fun currentUid(uid: Long, sessionId: Long): Long? = when {
-        !isSessionActive -> null
-        session.accepts(sessionId) -> uid
-        else -> listOf(ringingCall, ongoingCall).find { it.wasCalled(uid, sessionId) && !it.isAwaited }?.uid
-    }
-
-    private fun performNotificationAction(shownUid: Long, actionId: Int, sessionId: Long) {
+    private fun performNotificationAction(uid: Long, actionId: Int, sessionId: Long) {
         // Cancel vibration (in case this is a call answer/decline)
         vibrator.cancel()
-        val uid = currentUid(shownUid, sessionId)
-        if (uid == null) {
-            Log.w(TAG, "Refusing action $actionId for uid=$shownUid from an earlier connection")
+        if (!isSessionActive || !session.accepts(sessionId)) {
+            Log.w(TAG, "Refusing action $actionId for uid=$uid from an earlier connection")
             Toast.makeText(this, R.string.action_expired, Toast.LENGTH_LONG).show()
             return
         }
@@ -1032,6 +1017,7 @@ class AncsService : Service() {
                 reportFailedAction()
                 return@launch
             }
+            if (uid == callUid && actionId == AncsConstants.ACTION_POSITIVE) isCallAnswered = true
             shownNotifications.cancel(uid)
         }
     }
@@ -1103,18 +1089,12 @@ class AncsService : Service() {
             .build()
             .apply(applicationContext)
 
-        ongoingCall.show(notification.uid)
-        ongoingCallId = notifId
+        ongoingCallUid = notification.uid
         Log.i(TAG, "Showing call in progress as ongoing activity uid=${notification.uid}")
     }
 
-    private fun endOngoingCall() {
-        shownNotifications.cancelId(ongoingCallId)
-        clearOngoingCall()
-    }
-
     private fun clearOngoingCall() {
-        ongoingCall.clear()
+        ongoingCallUid = NO_CALL
         sendBroadcast(Intent(ActiveCallActivity.ACTION_ACTIVE_CALL_ENDED).apply {
             setPackage(packageName)
         })

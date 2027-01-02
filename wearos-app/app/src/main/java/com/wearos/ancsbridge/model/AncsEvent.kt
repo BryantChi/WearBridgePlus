@@ -23,4 +23,5 @@ data class AncsEvent(
     val hasNegativeAction get() = eventFlags and AncsConstants.EVENT_FLAG_NEGATIVE_ACTION != 0
 
     val isIncomingCall get() = categoryId == AncsConstants.CATEGORY_INCOMING_CALL
+    val isOngoingCall get() = categoryId == AncsConstants.CATEGORY_ACTIVE_CALL
 }

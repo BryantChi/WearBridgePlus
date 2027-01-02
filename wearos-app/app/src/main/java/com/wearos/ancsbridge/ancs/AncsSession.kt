@@ -10,11 +10,13 @@ import java.util.TimeZone
  *
  * Apple 規格明訂通知編號（NotificationUID）只在同一次連線內有效，
  * 因此跨連線保存的編號不能再拿來操作通知。
+ *
+ * @param isSameLink 在同一條連線上重新訂閱的，不是重新連線
  */
-class AncsSession(private val startedAt: Long) {
+class AncsSession(private val startedAt: Long, previousId: Long = 0, val isSameLink: Boolean = false) {
 
-    /** 連線的識別碼，會跟著通知按鈕一起保存。用開始時間，服務重啟後也不會重複。 */
-    val id: Long get() = startedAt
+    /** 工作階段的識別碼，會跟著通知按鈕一起保存。用開始時間，服務重啟後也不會重複；時鐘往回調時也不能和上一個相同。 */
+    val id: Long = maxOf(startedAt, previousId + 1)
 
     /** 連線已經穩定一陣子，iPhone 重送的舊通知應該都到了。 */
     var isSettled = false

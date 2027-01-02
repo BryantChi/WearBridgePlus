@@ -68,6 +68,9 @@ class IncomingCallActivity : ComponentActivity() {
     }
 
     private var notificationUid: Long = -1
+
+    /** 編號只在同一個工作階段內有效。 */
+    private var sessionId: Long = -1
     private var showingReplies = mutableStateOf(false)
     private var callerNameState = mutableStateOf("")
     private var appNameState = mutableStateOf("")
@@ -110,9 +113,7 @@ class IncomingCallActivity : ComponentActivity() {
         // Keep screen on while call screen is showing
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        callerNameState.value = intent.getStringExtra(EXTRA_CALLER_NAME) ?: getString(R.string.unknown_caller)
-        appNameState.value = intent.getStringExtra(EXTRA_APP_NAME) ?: getString(R.string.phone)
-        notificationUid = intent.getLongExtra(EXTRA_NOTIFICATION_UID, -1)
+        readCall(intent)
 
         val filter = IntentFilter().apply {
             addAction(ACTION_CALL_ENDED)
@@ -168,6 +169,13 @@ class IncomingCallActivity : ComponentActivity() {
         }
     }
 
+    private fun readCall(intent: Intent) {
+        callerNameState.value = intent.getStringExtra(EXTRA_CALLER_NAME) ?: getString(R.string.unknown_caller)
+        appNameState.value = intent.getStringExtra(EXTRA_APP_NAME) ?: getString(R.string.phone)
+        notificationUid = intent.getLongExtra(EXTRA_NOTIFICATION_UID, -1)
+        sessionId = intent.getLongExtra(NotificationActionReceiver.EXTRA_SESSION_ID, -1)
+    }
+
     /** A new call while this screen is still up (singleInstance): start over with it. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -175,9 +183,7 @@ class IncomingCallActivity : ComponentActivity() {
         handler.removeCallbacksAndMessages(null)
         callAnsweredOnPhone.value = false
         showingReplies.value = false
-        callerNameState.value = intent.getStringExtra(EXTRA_CALLER_NAME) ?: getString(R.string.unknown_caller)
-        appNameState.value = intent.getStringExtra(EXTRA_APP_NAME) ?: getString(R.string.phone)
-        notificationUid = intent.getLongExtra(EXTRA_NOTIFICATION_UID, -1)
+        readCall(intent)
         handler.postDelayed({ finish() }, AUTO_DISMISS_TIMEOUT_MS)
     }
 
@@ -194,11 +200,7 @@ class IncomingCallActivity : ComponentActivity() {
         val intent = Intent(this, AncsService::class.java).apply {
             action = AncsService.ACTION_PERFORM_NOTIFICATION_ACTION
             putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_UID, notificationUid)
-            // 編號只在同一個工作階段內有效
-            putExtra(
-                NotificationActionReceiver.EXTRA_SESSION_ID,
-                this@IncomingCallActivity.intent.getLongExtra(NotificationActionReceiver.EXTRA_SESSION_ID, -1)
-            )
+            putExtra(NotificationActionReceiver.EXTRA_SESSION_ID, sessionId)
             putExtra(AncsService.EXTRA_ACTION_ID, actionId)
         }
         startService(intent)
