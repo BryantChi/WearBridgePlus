@@ -485,6 +485,30 @@ class ServiceChangeTest {
         assertEquals(1, iPhone.connectionAttempts)
     }
 
+    /** 少了 Control Point 就讀不到任何內容，不能顯示已連線。剛連上與重新訂閱都一樣。 */
+    @Test
+    fun `ANCS without a control point is not taken for connected`() {
+        iPhone.lacksControlPoint = true
+        start()
+        iPhone.accept()
+        pass(5)
+        assertFalse("$state", isConnected)
+        assertFalse("訂閱了也沒有用", NS to true in link.writes)
+    }
+
+    @Test
+    fun `ANCS that loses its control point is not taken for connected`() {
+        connect()
+        iPhone.lacksControlPoint = true
+        iPhone.changeServices()
+        pass(5)
+        assertFalse("$state", isConnected)
+        iPhone.lacksControlPoint = false
+        iPhone.changeServices()
+        pass(10)
+        assertTrue("$state", isConnected)
+    }
+
     /** 剛連上時也一樣。原本沒有時限，會永遠停在「正在連線」。 */
     @Test
     fun `a first subscription without an answer is given up`() {

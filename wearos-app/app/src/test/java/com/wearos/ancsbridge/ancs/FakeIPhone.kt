@@ -111,6 +111,11 @@ class FakeIPhone(private val app: Application) {
     private val ancs = service(
         AncsConstants.ANCS_SERVICE_UUID, source, data, characteristic(AncsConstants.CONTROL_POINT_UUID)
     )
+    private val withoutControlPoint = service(AncsConstants.ANCS_SERVICE_UUID, source, data)
+
+    /** ANCS 服務只少了 Control Point。 */
+    var lacksControlPoint = false
+    private val offeredAncs get() = if (lacksControlPoint) withoutControlPoint else ancs
     private val quickReply = characteristic(AncsConstants.QUICK_REPLY_CHARACTERISTIC_UUID)
     private val callState = characteristic(AncsConstants.CALL_STATE_CHARACTERISTIC_UUID)
     private val companion = service(AncsConstants.COMPANION_SERVICE_UUID, quickReply, callState)
@@ -439,7 +444,7 @@ class FakeIPhone(private val app: Application) {
 
     private fun offerServices(link: ShadowBluetoothGatt) {
         link.addDiscoverableService(unrelated)
-        if (offersAncs) link.addDiscoverableService(if (isAncsIncomplete) service(AncsConstants.ANCS_SERVICE_UUID) else ancs)
+        if (offersAncs) link.addDiscoverableService(if (isAncsIncomplete) service(AncsConstants.ANCS_SERVICE_UUID) else offeredAncs)
         if (offersCompanion) link.addDiscoverableService(companion)
         if (offersMusic) link.addDiscoverableService(music)
         listOf(source, data).forEach(link::allowCharacteristicNotification)
@@ -498,7 +503,7 @@ class FakeIPhone(private val app: Application) {
      */
     fun changeServices(hasAncs: Boolean = true) {
         offersAncs = hasAncs
-        link.removeDiscoverableService(ancs)
+        listOf(ancs, withoutControlPoint).forEach(link::removeDiscoverableService)
         if (hasAncs) returnsAncsSilently()
         (link as ServiceGatt).forgetSubscriptions()
         link.gattCallback.onServiceChanged(gatt)
@@ -512,7 +517,7 @@ class FakeIPhone(private val app: Application) {
     }
 
     /** ANCS 又出現了，但手錶沒有收到通知。 */
-    fun returnsAncsSilently() = link.addDiscoverableService(ancs)
+    fun returnsAncsSilently() = link.addDiscoverableService(offeredAncs)
 
     fun notify(uid: Int, event: Int = AncsConstants.EVENT_ID_ADDED, category: Int = AncsConstants.CATEGORY_SOCIAL, flags: Int = 0) {
         change(source, event(uid, event, category, flags))

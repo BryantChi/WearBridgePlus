@@ -473,7 +473,8 @@ class BleConnectionManager(
         controlPointChar = ancs.getCharacteristic(AncsConstants.CONTROL_POINT_UUID)
         dataSourceChar = ancs.getCharacteristic(AncsConstants.DATA_SOURCE_UUID)
 
-        if (notificationSourceChar == null || dataSourceChar == null) {
+        // 少了 Control Point 的話訂閱得到，但要不到任何內容
+        if (notificationSourceChar == null || dataSourceChar == null || controlPointChar == null) {
             Log.e(TAG, "Missing ANCS characteristics")
             if (resubscription.isActive) return resubscription.request()
             _connectionState.value = ConnectionState.Error(context.getString(R.string.error_ancs_incomplete))
