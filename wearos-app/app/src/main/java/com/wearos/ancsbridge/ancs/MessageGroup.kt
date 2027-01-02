@@ -131,7 +131,7 @@ class MessageGroup(private val context: Context) {
          */
         const val PROCESSED_MS = 2_000L
 
-        /** 貼出這麼久摘要還沒列出就不再等，避免一直耗電。 */
-        private const val GIVE_UP_MS = 10_000L
+        /** 貼出這麼久還沒列出就不再等，它不會出現了。 */
+        const val GIVE_UP_MS = 10_000L
     }
 }

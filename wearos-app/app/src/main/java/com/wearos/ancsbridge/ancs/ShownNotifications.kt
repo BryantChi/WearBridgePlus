@@ -1,8 +1,9 @@
 package com.wearos.ancsbridge.ancs
 
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
-import android.service.notification.StatusBarNotification
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 
 /**
@@ -26,12 +27,33 @@ class ShownNotifications(
     /** 已經要求移除的。系統還沒處理時它們仍查得到，不能再移除並多算一次。 */
     private val pushedOut = HashSet<Int>()
 
+    private class Posted(val notification: Notification, val at: Long)
+
+    /**
+     * 貼出後還沒在系統的清單上看到的。不算進去的話會少移除幾則，超過系統的上限後，新訊息會被直接丟掉。
+     * 看到了就不再記，之後滑掉的才會馬上空出位置。
+     */
+    private val posted = HashMap<Int, Posted>()
+
     // 系統自動併組時會用本 App 的名義多貼一則摘要，它有 tag，App 自己貼的沒有
-    private val listed
+    private val visible: Map<Int, Notification>
         get() = manager.activeNotifications.filter { it.id >= FIRST_ID && it.tag == null && it.id !in pushedOut }
+            .associate { it.id to it.notification }
+
+    private val listed: Map<Int, Notification>
+        get() {
+            val visible = visible
+            val now = SystemClock.uptimeMillis()
+            posted.entries.removeAll { (id, new) ->
+                // 排序時間相同才是同一份，更新還沒處理完時，看到的是舊的。
+                // 被系統丟掉或馬上滑掉的永遠不會出現，不能一直佔著位置
+                visible[id]?.rank == new.notification.rank || now - new.at >= MessageGroup.GIVE_UP_MS
+            }
+            return visible + posted.mapValues { it.value.notification }
+        }
 
     /** 接在還留著的通知後面，服務重新啟動後也不會重複。 */
-    private var nextId = (listed.maxOfOrNull { it.id } ?: (FIRST_ID - 1)) + 1
+    private var nextId = (listed.keys.maxOrNull() ?: (FIRST_ID - 1)) + 1
 
     init {
         // 服務停止期間，最後一則訊息可能已經不在了
@@ -45,19 +67,22 @@ class ShownNotifications(
     fun idFor(uid: Long): Int = ids.getOrPut(uid) { nextId++ }
 
     /** 已經放滿，而且全部都比 [time] 新。 */
-    fun isFullOfNewerThan(time: Long): Boolean = listed.let { all -> all.size >= capacity && all.all { it.rank > time } }
+    fun isFullOfNewerThan(time: Long): Boolean = listed.values.let { all -> all.size >= capacity && all.all { it.rank > time } }
 
     /**
      * 系統限制每個 App 的通知數量，放滿時移除最舊的。
      * 依 [rank] 而不是依顯示的順序：補收的舊訊息比較晚才顯示，不能擠掉剛收到的。
      */
     private fun makeRoomFor(id: Int) {
-        val others = listed.filter { it.id != id }
-        val leaving = others.sortedBy { it.rank }.take((others.size - capacity + 1).coerceAtLeast(0))
-        leaving.forEach { manager.cancel(it.id) }
-        pushedOut += leaving.map { it.id }
+        val others = (listed - id).entries
+        val leaving = others.sortedBy { it.value.rank }.take((others.size - capacity + 1).coerceAtLeast(0))
+        leaving.forEach {
+            manager.cancel(it.key)
+            posted -= it.key
+            pushedOut += it.key
+        }
         // 提醒過的使用者已經知道了。每來一則就算一次的話，數字會一直增加，看起來像漏收
-        unlisted.add(leaving.count { it.notification.extras.getBoolean(MISSED) })
+        unlisted.add(leaving.count { it.value.extras.getBoolean(MISSED) })
     }
 
     /**
@@ -77,27 +102,32 @@ class ShownNotifications(
         notification.extras.putLong(RANK, if (alerts) now else minOf(notification.`when`, now))
         notification.extras.putBoolean(MISSED, isMissed)
         manager.notify(id, notification)
+        posted[id] = Posted(notification, SystemClock.uptimeMillis())
         group.checkLater()
     }
 
     /** 補收的這一則比清單上的都舊，放不下。 */
     fun skipMissed() = unlisted.add(1)
 
-    fun updateUnlisted(isDone: Boolean) = unlisted.update(isDone) { listed.minOfOrNull { it.notification.`when` } }
+    fun updateUnlisted(isDone: Boolean) = unlisted.update(isDone) { visible.values.minOfOrNull { it.`when` } }
 
     fun cancel(uid: Long) {
-        ids.remove(uid)?.let(manager::cancel)
+        ids.remove(uid)?.let {
+            manager.cancel(it)
+            posted -= it
+        }
         group.checkLater()
     }
 
     fun cancelAll() {
-        listed.forEach { manager.cancel(it.id) }
+        // 還看不到的可能是剛到的新訊息，不能一起清掉
+        visible.keys.forEach(manager::cancel)
         unlisted.clear()
         group.checkLater()
     }
 
     /** 存在通知裡，服務重新啟動後也還在。沒有的是舊版貼的。 */
-    private val StatusBarNotification.rank get() = notification.extras.getLong(RANK, notification.`when`)
+    private val Notification.rank get() = extras.getLong(RANK, `when`)
 
     private companion object {
         const val RANK = "wearbridge.rank"
