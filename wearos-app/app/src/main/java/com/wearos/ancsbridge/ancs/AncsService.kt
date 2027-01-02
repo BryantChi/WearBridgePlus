@@ -107,6 +107,11 @@ class AncsService : Service() {
 
         private var pausedCheck: () -> Boolean = { true }
 
+        private var openedListener: () -> Unit = {}
+
+        /** 使用者打開了 App。只是通知正在執行的服務，不會啟動它。 */
+        fun onAppOpened() = openedListener()
+
         /**
          * 服務沒有在執行，或已經中斷而不會等 iPhone 回來：按了「中斷連線」、清除所有資料，或配對失敗。
          * 從 [sharedConnectionState] 看不出來，配對失敗與關過藍牙後，狀態和還在等的時候一樣。
@@ -124,6 +129,12 @@ class AncsService : Service() {
     private lateinit var amsMediaSession: AmsMediaSession
 
     private val requester = AncsRequester { data -> writeControlPointWithRetry(data) }
+    private val linkKeeper = LinkKeeper(
+        scope,
+        LinkProbe({ connectionManager.readSubscription() }, requester, onPassed = { connectionManager.silentLinkPause.reset() }),
+        isInCall = { callUid != NO_CALL || ongoingCallUid != NO_CALL },
+        isReading = { unfinishedEvents.isNotEmpty() }
+    )
     private val redeliveryFilter = RedeliveryFilter()
     private val app get() = application as AncsApplication
     private val settings get() = app.notificationSettings.settings.value
@@ -185,6 +196,7 @@ class AncsService : Service() {
         scanner = BleScanner(this)
         advertiser = (application as AncsApplication).advertiser
         pausedCheck = { connectionManager.isUserDisconnected }
+        openedListener = { linkKeeper.look(isOpened = true) }
         waiter = IPhoneWaiter(this, scope, connectionManager, advertiser, diagnostics::record)
         notificationManager = getSystemService(NotificationManager::class.java)
         shownNotifications = ShownNotifications(this, ShownNotifications.CAPACITY, app.messageGroup)
@@ -302,9 +314,11 @@ class AncsService : Service() {
         redeliveryFilter.onConnected()
         isSessionActive = true
         if (!isSameLink) isCallAnswered = false
+        linkKeeper.onSubscribed()
         delay(STABLE_CONNECTION_MS)
         session.isSettled = true
         saveProgress()
+        linkKeeper.watch()
     }
 
     private fun endSession() {
@@ -312,6 +326,7 @@ class AncsService : Service() {
         showMissed()
         isSessionActive = false
         sessionEndedAt = System.currentTimeMillis()
+        linkKeeper.onLost()
         endCallsOnScreen()
         requester.onLinkLost()
     }
@@ -387,6 +402,7 @@ class AncsService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         pausedCheck = { true }
+        openedListener = {}
         try {
             unregisterReceiver(connectionManager.bondStateReceiver)
         } catch (_: IllegalArgumentException) { }
@@ -509,6 +525,7 @@ class AncsService : Service() {
         }
 
         if (!event.isPreExisting) connectionManager.silentLinkPause.reset()
+        linkKeeper.onEvent()
         Log.d(TAG, "NS event: id=${event.eventId} cat=${event.categoryId} uid=${event.notificationUid}")
 
         when {

@@ -161,6 +161,7 @@ class BleConnectionManager(
     private val subscriptions = SubscriptionQueue(scope, ::onSubscriptionRefused) { gatt }
     private val companion = CompanionClient(subscriptions) { gatt }
     private val gapName = GapDeviceName { gatt }
+    private val subscriptionReader = SubscriptionReader { gatt }
     private val resubscription = Resubscription(
         scope,
         forget = ::forgetServices,
@@ -430,7 +431,10 @@ class BleConnectionManager(
                 else -> resubscription.request()
             }
         }
-    ).also { it.isCurrent = { link -> link === gatt } }
+    ).also {
+        it.isCurrent = { link -> link === gatt }
+        it.onDescriptorReadCallback = subscriptionReader::onRead
+    }
 
     /** 要求配對；完成後由 [bondStateReceiver] 重新探索服務並訂閱。 */
     private fun requestBond(device: BluetoothDevice) {
@@ -834,6 +838,10 @@ class BleConnectionManager(
             if (sent) lastControlPointCommand = data[0].toInt()
         }
     }
+
+    /** iPhone 上的通知訂閱是不是還開著。 */
+    internal suspend fun readSubscription(): SubscriptionReader.State =
+        notificationSourceChar?.let { subscriptionReader.read(it) } ?: SubscriptionReader.State.UNKNOWN
 
     private fun resolveDeviceName(): String =
         gapName.known ?: (targetDevice ?: gatt?.device)?.displayName ?: "iPhone"

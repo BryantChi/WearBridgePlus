@@ -36,6 +36,8 @@ class GattCallback(
     /** 換成別的連線之後，舊的那條遲到的結果不能算數。接通與斷線除外：斷線時還要由它自己關閉。 */
     var isCurrent: (BluetoothGatt) -> Boolean = { true }
 
+    var onDescriptorReadCallback: (BluetoothGattDescriptor, Int) -> Unit = { _, _ -> }
+
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
         Log.d(TAG, "Connection state changed: status=$status newState=$newState")
         when (newState) {
@@ -116,6 +118,11 @@ class GattCallback(
         if (!isCurrent(gatt)) return
         Log.d(TAG, "Descriptor written: ${descriptor.characteristic.uuid} status=$status")
         onDescriptorWritten(descriptor, status)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onDescriptorRead(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+        if (isCurrent(gatt)) onDescriptorReadCallback(descriptor, status)
     }
 
     @Deprecated("Deprecated in Java")

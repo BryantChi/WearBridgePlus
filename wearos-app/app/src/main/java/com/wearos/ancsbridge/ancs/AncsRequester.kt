@@ -30,6 +30,15 @@ class AncsRequester(
     private val assembler = DataSourceAssembler()
     private val appNames = mutableMapOf<String, String>()
 
+    /**
+     * 問過而且有回答的 App，最近回答的在前。跨連線保留：App 的識別碼不像通知編號，重新連線後仍然有效，
+     * 而且剛連上就收不到時，這次連線一個 App 都還沒見過。
+     */
+    val answeredApps: List<String> get() = answered.toList().asReversed()
+    private val answered = LinkedHashSet<String>()
+
+    enum class Answer { ANSWERED, SILENT, REJECTED, NOT_ASKED }
+
     suspend fun fetchNotification(event: AncsEvent): AncsNotification? {
         val attributes = buildList {
             add(AncsConstants.ATTR_APP_IDENTIFIER)
@@ -62,13 +71,27 @@ class AncsRequester(
     /** iPhone 上顯示的 App 名稱（會跟著 iPhone 的語言）。讀不到時回傳 null，下次會再問一次。 */
     suspend fun fetchAppName(appIdentifier: String): String? {
         appNames[appIdentifier]?.let { return it }
+        askAppName(appIdentifier)
+        return appNames[appIdentifier]
+    }
+
+    /** 一定去問 iPhone，不用記住的名稱：要知道的是它現在會不會回答。 */
+    suspend fun ask(appIdentifier: String): Answer = askAppName(appIdentifier)
+
+    private suspend fun askAppName(appIdentifier: String): Answer {
         val response = AppNameResponse(appIdentifier)
+        var answer = Answer.NOT_ASKED
         val name = request(
             ControlPointWriter.buildGetAppAttributes(appIdentifier),
             prepare = {},
-            onData = response::onDataReceived
+            onData = response::onDataReceived,
+            onEnd = { answer = it }
         ) as String?
-        return name?.takeIf { it.isNotBlank() }?.also { appNames[appIdentifier] = it }
+        if (name == null) return answer
+        answered -= appIdentifier
+        answered += appIdentifier
+        if (name.isNotBlank()) appNames[appIdentifier] = name
+        return answer
     }
 
     fun onDataSource(data: ByteArray) {
@@ -89,15 +112,24 @@ class AncsRequester(
     private suspend fun request(
         command: ByteArray,
         prepare: () -> Unit,
-        onData: (ByteArray) -> Any?
+        onData: (ByteArray) -> Any?,
+        onEnd: (Answer) -> Unit = {}
     ): Any? = mutex.withLock {
         prepare()
         val current = Pending(CompletableDeferred(), onData)
         // 必須在寫入之前就緒：回應可能比寫入完成的 callback 更早到
         pending = current
         try {
-            if (!writeControlPoint(command)) null
-            else withTimeoutOrNull(responseTimeoutMs) { current.result.await() }
+            if (!writeControlPoint(command)) return@withLock null
+            val value = withTimeoutOrNull(responseTimeoutMs) { current.result.await() }
+            onEnd(
+                when {
+                    value != null -> Answer.ANSWERED
+                    current.result.isCompleted -> Answer.REJECTED
+                    else -> Answer.SILENT
+                }
+            )
+            value
         } finally {
             pending = null
             assembler.reset()

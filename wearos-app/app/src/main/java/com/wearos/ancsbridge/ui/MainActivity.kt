@@ -133,6 +133,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (missingPermissions() != viewModel.missingPermissions.value) startIfPossible()
+        AncsService.onAppOpened()
         // 點開通知會進到這裡，系統隨後移除那則通知，但不會告訴 App。
         // 使用者可能一直停在畫面上，等到離開才檢查就太晚了
         (application as AncsApplication).messageGroup.checkLater()

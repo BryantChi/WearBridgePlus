@@ -148,4 +148,34 @@ class AncsRequesterTest {
         requester.onDataSource(appResponse("jp.naver.line", "LINE"))
         assertEquals("LINE", retry.await())
     }
+
+    @Test
+    fun `asking goes to the iPhone even when the name is known`() = runTest {
+        val first = async { requester.fetchAppName("jp.naver.line") }
+        runCurrent()
+        requester.onDataSource(appResponse("jp.naver.line", "LINE"))
+        assertEquals("LINE", first.await())
+        assertEquals("LINE", requester.fetchAppName("jp.naver.line"))
+        assertEquals("平常用記住的", 1, written.size)
+
+        val asked = async { requester.ask("jp.naver.line") }
+        runCurrent()
+        assertEquals(2, written.size)
+        requester.onDataSource(appResponse("jp.naver.line", "LINE"))
+        assertEquals(AncsRequester.Answer.ANSWERED, asked.await())
+    }
+
+    /** 沒回答過的不能列入，否則查證時會把它當成「以前會回答」。 */
+    @Test
+    fun `only apps that answered are remembered, latest first`() = runTest {
+        listOf("a" to true, "b" to false, "c" to true).forEach { (app, answers) ->
+            val asked = async { requester.ask(app) }
+            runCurrent()
+            if (answers) requester.onDataSource(appResponse(app, app)) else advanceTimeBy(5_001)
+            asked.await()
+        }
+        assertEquals(listOf("c", "a"), requester.answeredApps)
+        requester.onLinkLost()
+        assertEquals("重新連線後仍然可以問", listOf("c", "a"), requester.answeredApps)
+    }
 }
