@@ -84,8 +84,11 @@ class ScreensTest {
         compose.onNodeWithText(text).assertIsDisplayed()
     }
 
-    private fun home(state: ConnectionState, paired: Boolean = true, missing: List<String> = emptyList(), onOpenSettings: () -> Unit = {}) =
-        show { HomeScreen(state, paired, missing, {}, {}, {}, {}, {}, false, {}, onOpenSettings) }
+    private fun home(
+        state: ConnectionState, paired: Boolean = true, missing: List<String> = emptyList(), isNotReceiving: Boolean = false,
+        onOpenSettings: () -> Unit = {}
+    ) =
+        show { HomeScreen(state, isNotReceiving, paired, missing, {}, {}, {}, {}, {}, false, {}, onOpenSettings) }
 
     @Test
     fun `home when connected`() {
@@ -97,6 +100,17 @@ class ScreensTest {
         scrollTo("設定")
         compose.onNodeWithText("設定").performClick()
         assertEquals(true, opened)
+    }
+
+    /** 手錶自己試過都沒有用時，不能還顯示正在接收，要說明怎麼做。 */
+    @Test
+    fun `home says what to do when nothing arrives`() {
+        home(ConnectionState.Connected("iPhone"), isNotReceiving = true)
+        save("home_not_receiving")
+        compose.onNodeWithText("已連線，但收不到通知").assertIsDisplayed()
+        compose.onNodeWithText("正在接收通知").assertDoesNotExist()
+        scrollTo("中斷連線")
+        save("home_not_receiving_end")
     }
 
     @Test
@@ -123,7 +137,7 @@ class ScreensTest {
     fun `home offers a way out while connecting`() {
         var stopped = false
         show {
-            HomeScreen(ConnectionState.Connecting("iPhone"), true, emptyList(), {}, {}, { stopped = true }, {}, {}, false, {}, {})
+            HomeScreen(ConnectionState.Connecting("iPhone"), false, true, emptyList(), {}, {}, { stopped = true }, {}, {}, false, {}, {})
         }
         save("home_connecting")
         scrollTo("停止連線")

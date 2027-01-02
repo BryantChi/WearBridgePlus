@@ -107,6 +107,11 @@ class AncsService : Service() {
 
         private var pausedCheck: () -> Boolean = { true }
 
+        private val _isNotReceiving = MutableStateFlow(false)
+
+        /** 已連線，卻確定收不到通知，而且自動恢復的次數用完了。要請使用者處理。 */
+        val isNotReceiving: StateFlow<Boolean> = _isNotReceiving.asStateFlow()
+
         private var openedListener: () -> Unit = {}
 
         /** 使用者打開了 App。只是通知正在執行的服務，不會啟動它。 */
@@ -133,7 +138,8 @@ class AncsService : Service() {
         scope,
         LinkProbe({ connectionManager.readSubscription() }, requester, onPassed = { connectionManager.silentLinkPause.reset() }),
         isInCall = { callUid != NO_CALL || ongoingCallUid != NO_CALL },
-        isReading = { unfinishedEvents.isNotEmpty() }
+        isReading = { unfinishedEvents.isNotEmpty() },
+        renew = { isNewLink -> if (isNewLink) connectionManager.startOver() else connectionManager.resubscribe() }
     )
     private val redeliveryFilter = RedeliveryFilter()
     private val app get() = application as AncsApplication
@@ -264,7 +270,7 @@ class AncsService : Service() {
                     is ConnectionState.Scanning -> getString(R.string.scanning)
                     is ConnectionState.Connecting -> getString(R.string.connecting_to, state.deviceName ?: "iPhone")
                     is ConnectionState.Bonding -> getString(R.string.pairing_with, state.deviceName ?: "iPhone")
-                    is ConnectionState.Connected -> getString(R.string.connected_to, state.deviceName ?: "iPhone")
+                    is ConnectionState.Connected -> connectedText(state)
                     is ConnectionState.Disconnected -> getString(R.string.disconnected)
                     is ConnectionState.Error -> getString(R.string.error_with_reason, state.message)
                 }
@@ -297,6 +303,17 @@ class AncsService : Service() {
             }
         }
 
+        scope.launch {
+            linkKeeper.isFailing.collect { isFailing ->
+                if (isFailing == _isNotReceiving.value) return@collect
+                _isNotReceiving.value = isFailing
+                val state = connectionManager.connectionState.value
+                if (state is ConnectionState.Connected) {
+                    notificationManager.notify(SERVICE_NOTIFICATION_ID, buildServiceNotification(connectedText(state)))
+                }
+            }
+        }
+
         // Mirror the iPhone's playback (AMS) as a local media session
         amsMediaSession = AmsMediaSession(this) { command -> connectionManager.ams.sendCommand(command) }
         scope.launch {
@@ -305,6 +322,10 @@ class AncsService : Service() {
 
         startEventProcessor()
     }
+
+    private fun connectedText(state: ConnectionState.Connected) =
+        if (linkKeeper.isFailing.value) getString(R.string.not_receiving)
+        else getString(R.string.connected_to, state.deviceName ?: "iPhone")
 
     private suspend fun runSession(isSameLink: Boolean) {
         val now = System.currentTimeMillis()
@@ -403,6 +424,7 @@ class AncsService : Service() {
         super.onDestroy()
         pausedCheck = { true }
         openedListener = {}
+        _isNotReceiving.value = false
         try {
             unregisterReceiver(connectionManager.bondStateReceiver)
         } catch (_: IllegalArgumentException) { }
@@ -525,7 +547,7 @@ class AncsService : Service() {
         }
 
         if (!event.isPreExisting) connectionManager.silentLinkPause.reset()
-        linkKeeper.onEvent()
+        linkKeeper.onEvent(event.isPreExisting)
         Log.d(TAG, "NS event: id=${event.eventId} cat=${event.categoryId} uid=${event.notificationUid}")
 
         when {

@@ -42,6 +42,7 @@ import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.ancs.AncsService
 import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.viewmodel.MainViewModel
 
@@ -69,6 +70,7 @@ fun MainScreen(
         onUpdateShown()
     }
     val connectionState by viewModel.connectionState.collectAsState()
+    val isNotReceiving by AncsService.isNotReceiving.collectAsState()
     val missingPermissions by viewModel.missingPermissions.collectAsState()
     val liveWorkout by app().workouts.live.collectAsState()
 
@@ -77,6 +79,7 @@ fun MainScreen(
             composable(Routes.HOME) {
                 HomeScreen(
                     connectionState = connectionState,
+                    isNotReceiving = isNotReceiving,
                     // 每次連線狀態改變都重新查詢：配對是在別的畫面完成的
                     hasPairedIPhone = viewModel.hasBondedIPhone(),
                     missingPermissions = missingPermissions,
@@ -168,6 +171,7 @@ private fun BusyBlock(text: String) {
 @Composable
 fun HomeScreen(
     connectionState: ConnectionState,
+    isNotReceiving: Boolean,
     hasPairedIPhone: Boolean,
     missingPermissions: List<String>,
     onFixPermissions: () -> Unit,
@@ -202,14 +206,7 @@ fun HomeScreen(
 
         when (connectionState) {
             is ConnectionState.Connected -> {
-                item {
-                    StatusBlock(
-                        Icons.Rounded.CheckCircle,
-                        title = connectionState.deviceName ?: "iPhone",
-                        detail = stringResource(R.string.notifications_active),
-                        tint = ConnectedGreen
-                    )
-                }
+                item { ConnectedBlock(connectionState, isNotReceiving) }
                 item {
                     FilledTonalButton(onClick = onClearNotifications, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.clear_notifications))
@@ -264,6 +261,25 @@ fun HomeScreen(
                 Text(stringResource(R.string.settings), modifier = Modifier.padding(start = 6.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun ConnectedBlock(connectionState: ConnectionState.Connected, isNotReceiving: Boolean) {
+    if (isNotReceiving) {
+        StatusBlock(
+            Icons.Rounded.Warning,
+            title = stringResource(R.string.not_receiving),
+            detail = stringResource(R.string.not_receiving_hint),
+            tint = MaterialTheme.colorScheme.error
+        )
+    } else {
+        StatusBlock(
+            Icons.Rounded.CheckCircle,
+            title = connectionState.deviceName ?: "iPhone",
+            detail = stringResource(R.string.notifications_active),
+            tint = ConnectedGreen
+        )
     }
 }
 

@@ -12,6 +12,8 @@
     <string name="disconnected">Disconnected</string>
     <string name="error_with_reason">Error: %1$s</string>
     <string name="notifications_active">Notifications active</string>
+    <string name="not_receiving">Connected, but no notifications arrive</string>
+    <string name="not_receiving_hint">The watch tried to fix this by itself. Tap Disconnect, then Reconnect. If that does not help, restart the watch.</string>
     <string name="iphone_not_connected">Not connected to iPhone</string>
     <string name="iphone_not_connected_hint">If your iPhone is nearby, tap Reconnect. If that keeps failing, tap Pair New Device to pair again.</string>
     <string name="no_iphone_paired">No iPhone paired</string>

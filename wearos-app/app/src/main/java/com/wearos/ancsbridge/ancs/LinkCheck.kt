@@ -3,30 +3,45 @@ package com.wearos.ancsbridge.ancs
 import com.wearos.ancsbridge.diagnostics.Moment
 
 /**
- * 判斷「已連線，卻收不到 iPhone 的通知」。何時查證只在這裡決定。
+ * 判斷「已連線，卻收不到 iPhone 的通知」。何時查證、何時恢復、最多幾次、何時告訴使用者，都只在這裡決定。
  *
  * 「藍牙已連線」不等於「收得到」：2027-01-02 曾連線 14 小時都沒有事件，原因未確認。安靜很久多半只是沒有通知，
- * 單看時間分不出來，所以先問 iPhone（[LinkProbe]）。
+ * 單看時間分不出來，所以先問 iPhone（[LinkProbe]），問得出問題才恢復。
+ *
+ * 恢復的次數跨連線計算，訂閱成功不歸零。否則「訂閱成功卻收不到」會一直重來，小米 Watch 5 的藍牙會卡死。
  *
  * 間隔用包含睡眠的時間，但只在手錶本來就醒著時才會來問，不會為此叫醒手錶。只在主執行緒使用，只記時間與次數。
  */
+@Suppress("TooManyFunctions") // 計時與次數都只在這裡管理，拆開就分不清哪一個算數
 internal class LinkCheck(private val now: () -> Moment = Moment::now) {
 
     enum class Step {
         /** 問 iPhone，結果交給 [onChecked]。 */
-        CHECK
+        CHECK,
+
+        /** 確定收不到。先在同一條連線上重新訂閱，不行才斷線重連。 */
+        RESUBSCRIBE,
+        RECONNECT
     }
 
     /** null 表示現在沒有訂閱。 */
     private var subscribedAt: Moment? = null
     private var lastEventAt: Moment? = null
     private var lastCheckAt: Moment? = null
+    private var isCheckedSinceSubscribing = false
 
     /** 連續幾次查證失敗。 */
     private var failures = 0
+    private var recoveries = 0
+    private var lastRecoveryAt: Moment? = null
+
+    /** 恢復的次數用完了還是收不到，該告訴使用者了。 */
+    var isFailing = false
+        private set
 
     fun onSubscribed() {
         subscribedAt = now()
+        isCheckedSinceSubscribing = false
         failures = 0
     }
 
@@ -34,26 +49,42 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         subscribedAt = null
     }
 
-    /** 收到 iPhone 的事件。 */
-    fun onEvent() {
+    /** 收到 iPhone 的事件。重列的舊通知只證明剛訂閱時收得到，不能當成恢復了。 */
+    fun onEvent(isPreExisting: Boolean) {
         lastEventAt = now()
         failures = 0
+        if (isLive(isPreExisting)) onRecovered()
+    }
+
+    /** iOS 剛連上時重送的舊通知，不一定標成舊的。 */
+    private fun isLive(isPreExisting: Boolean): Boolean {
+        val since = subscribedAt ?: return false
+        return !isPreExisting && now().elapsed - since.elapsed >= RELISTING_MS
+    }
+
+    private fun onRecovered() {
+        recoveries = 0
+        isFailing = false
     }
 
     fun onChecked(result: LinkProbe.Result) {
         lastCheckAt = now()
+        isCheckedSinceSubscribing = true
         when (result) {
-            LinkProbe.Result.PASSED -> failures = 0
+            LinkProbe.Result.PASSED -> {
+                failures = 0
+                onRecovered()
+            }
             LinkProbe.Result.NOT_SUBSCRIBED, LinkProbe.Result.NO_ANSWER -> failures++
             LinkProbe.Result.UNKNOWN -> Unit
         }
     }
 
     /**
-     * 現在該做什麼，null 表示不必做。
+     * 現在該做什麼，null 表示不必做。回傳恢復時就算用掉一次。
      *
      * @param isReading 還有通知在等內容。這時不查證，免得和它搶
-     * @param isInCall 響鈴或通話中。藍牙操作要留給接聽與掛斷，所以延後。
+     * @param isInCall 響鈴或通話中。藍牙操作要留給接聽與掛斷，重新訂閱還會讓按鈕的編號失效，所以延後。
      * 但掛斷的事件也可能收不到，不能因此永遠不查
      * @param isOpened 使用者剛打開 App
      */
@@ -61,13 +92,31 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         val since = subscribedAt ?: return null
         if (isInCall && !hasPassed(latest(since, lastEventAt), LONGEST_CALL_MS)) return null
         if (isReading) return null
-        return if (isCheckDue(since, isOpened)) Step.CHECK else null
+        return when {
+            failures >= FAILURES_TO_RECOVER -> recover()
+            isCheckDue(since, isOpened) -> Step.CHECK
+            else -> null
+        }
     }
 
     private fun isCheckDue(since: Moment, isOpened: Boolean): Boolean {
+        val isInDoubt = recoveries > 0 || isFailing
+        if (isInDoubt && !isCheckedSinceSubscribing) return hasPassed(since, RELISTING_MS)
         val check = lastCheckAt
-        if (failures == 1 && check != null) return hasPassed(check, CHECK_AGAIN_MS)
+        if (failures > 0 && check != null) return hasPassed(check, CHECK_AGAIN_MS)
         return hasPassed(latest(since, lastEventAt, check), if (isOpened) OPENED_MS else QUIET_MS)
+    }
+
+    private fun recover(): Step? {
+        val pause = RECOVERY_PAUSES_MS.getOrNull(recoveries)
+        if (pause == null) {
+            isFailing = true
+            failures = 0
+            return null
+        }
+        if (lastRecoveryAt?.let { !hasPassed(it, pause) } == true) return null
+        lastRecoveryAt = now()
+        return if (recoveries++ == 0) Step.RESUBSCRIBE else Step.RECONNECT
     }
 
     private fun latest(vararg moments: Moment?) = moments.filterNotNull().maxBy { it.elapsed }
@@ -86,5 +135,12 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
 
         /** 第一次失敗後隔多久再確認。訊號差或系統忙碌只有幾秒，隔開才不會被同一次短暫的狀況算成兩次。 */
         const val CHECK_AGAIN_MS = 2 * 60_000L
+        const val FAILURES_TO_RECOVER = 2
+
+        /** 訂閱後這段時間內，iPhone 在重列舊通知。 */
+        const val RELISTING_MS = 60_000L
+
+        /** 第幾次恢復要和上一次隔多久。用完就不再試：每次都要重新連線，小米 Watch 5 可能會卡住。 */
+        val RECOVERY_PAUSES_MS = listOf(0L, 0L, 30 * 60_000L)
     }
 }

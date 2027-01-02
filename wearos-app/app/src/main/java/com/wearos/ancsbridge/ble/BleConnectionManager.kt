@@ -72,6 +72,8 @@ class BleConnectionManager(
         /** Without these there is no ANCS session. */
         private val REQUIRED = setOf(AncsConstants.DATA_SOURCE_UUID, AncsConstants.NOTIFICATION_SOURCE_UUID)
         private const val REACH_OUT_TIMEOUT_MS = 15_000L
+        /** 要求斷線後，系統多久沒有回覆就自己放掉。 */
+        private const val DISCONNECT_TIMEOUT_MS = 5_000L
         private const val MAX_QUICK_RETRIES = 3
         private const val QUICK_RETRY_DELAY_MS = 500L
     }
@@ -267,10 +269,7 @@ class BleConnectionManager(
             linkedGatt = gatt
             quietGatt = null
             _connectionState.value = ConnectionState.Connecting(gatt.device.displayName)
-            silenceTimeout = scope.launch {
-                delay(SILENT_LINK_TIMEOUT_MS)
-                giveUpSilentLink(gatt)
-            }
+            giveUpAfter(SILENT_LINK_TIMEOUT_MS, gatt)
             linkWatcher.onReached(gatt.device)
 
             // Request higher MTU for less fragmentation
@@ -499,10 +498,7 @@ class BleConnectionManager(
         }
         // 配對途中有自己的時限，見 [subscribeAfterBonding]
         if (_connectionState.value is ConnectionState.Connecting) {
-            silenceTimeout = scope.launch {
-                delay(SUBSCRIBE_TIMEOUT_MS)
-                giveUpSilentLink(gatt)
-            }
+            giveUpAfter(SUBSCRIBE_TIMEOUT_MS, gatt)
         }
         subscribeTo(dataSourceChar!!)
     }
@@ -521,6 +517,14 @@ class BleConnectionManager(
     /** 沒有這一項就收不到通知。重新訂閱時先在同一條連線上再試，第一次就失敗則斷線重來。 */
     private fun onSubscribeFailed() {
         if (resubscription.isActive) resubscription.request() else gatt?.disconnect()
+    }
+
+    private fun giveUpAfter(ms: Long, link: BluetoothGatt) {
+        silenceTimeout?.cancel()
+        silenceTimeout = scope.launch {
+            delay(ms)
+            giveUpSilentLink(link)
+        }
     }
 
     /**
@@ -837,6 +841,19 @@ class BleConnectionManager(
         return gatt.writeCharacteristic(char).also { sent ->
             if (sent) lastControlPointCommand = data[0].toInt()
         }
+    }
+
+    /** 已連線卻收不到通知：在同一條連線上重新尋找服務並訂閱，iPhone 會把通知中心重列一次。 */
+    fun resubscribe() {
+        // 沒有工作階段時，正在做的事本來就會訂閱
+        if (_session.value != null) resubscription.request()
+    }
+
+    /** 重新訂閱也收不到：放掉這條連線，照平常斷線後的方式重新連線。 */
+    fun startOver() {
+        val link = gatt ?: return
+        link.disconnect()
+        giveUpAfter(DISCONNECT_TIMEOUT_MS, link)
     }
 
     /** iPhone 上的通知訂閱是不是還開著。 */

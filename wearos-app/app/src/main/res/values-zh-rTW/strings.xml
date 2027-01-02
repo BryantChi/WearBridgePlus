@@ -11,6 +11,8 @@
     <string name="disconnected">已中斷連線</string>
     <string name="error_with_reason">錯誤：%1$s</string>
     <string name="notifications_active">正在接收通知</string>
+    <string name="not_receiving">已連線，但收不到通知</string>
+    <string name="not_receiving_hint">手錶試過自動恢復，沒有成功。請按「中斷連線」，再按「重新連線」。還是收不到，請重新啟動手錶。</string>
     <string name="iphone_not_connected">尚未連上 iPhone</string>
     <string name="iphone_not_connected_hint">iPhone 就在旁邊時，請按「重新連線」。一直連不上，請按「配對新裝置」重新配對。</string>
     <string name="no_iphone_paired">尚未配對 iPhone</string>
