@@ -37,11 +37,14 @@ class AncsSession(private val startedAt: Long, previousId: Long = 0, private val
 
     /**
      * 重新訂閱的空檔裡才到 iPhone 的，就是剛到的新訊息，只是晚了幾秒才收到。
-     * 空檔太久就和斷線一樣：一次補上好幾則，手錶會震個不停。
+     * 空檔太久就和斷線一樣：一次補上好幾則，手錶會震個不停。但手錶可能在途中睡著，被新訊息叫醒才繼續，
+     * 所以空檔再久，剛到的還是要提醒。[now] 同 [isBacklog]。
      */
-    fun isFromGap(notificationTime: Long?): Boolean =
-        resubscribedSince != null && startedAt - resubscribedSince <= LONGEST_GAP_MS &&
-            notificationTime != null && notificationTime >= resubscribedSince - CLOCK_TOLERANCE_MS
+    fun isFromGap(notificationTime: Long?, now: Long): Boolean {
+        if (resubscribedSince == null || notificationTime == null) return false
+        val isShort = startedAt - resubscribedSince <= LONGEST_GAP_MS
+        return notificationTime >= (if (isShort) resubscribedSince else now) - CLOCK_TOLERANCE_MS
+    }
 
     private var hasOneFromBefore = false
 
@@ -50,7 +53,7 @@ class AncsSession(private val startedAt: Long, previousId: Long = 0, private val
      * 其餘的列出來就好，否則手錶會震個不停。[now] 同 [isBacklog]。
      */
     fun isAnotherFromBefore(notificationTime: Long?, now: Long): Boolean {
-        if (now - startedAt >= GRACE_PERIOD_MS || notificationTime == null || isFromGap(notificationTime)) return false
+        if (now - startedAt >= GRACE_PERIOD_MS || notificationTime == null || isFromGap(notificationTime, now)) return false
         if (notificationTime >= startedAt - ROUNDING_MS) return false
         return hasOneFromBefore.also { hasOneFromBefore = true }
     }

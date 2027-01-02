@@ -799,7 +799,7 @@ class AncsService : Service() {
             redeliveryFilter.remember(notification)
             return true
         }
-        queued.isMissed = isOld && (event.isOngoingCall || !queued.session.isFromGap(time))
+        queued.isMissed = isOld && (event.isOngoingCall || !queued.session.isFromGap(time, queued.receivedAt.time))
         postNotification(queued, notification)
         return true
     }

@@ -1,5 +1,6 @@
 package com.wearos.ancsbridge.ancs
 
+import android.os.SystemClock
 import com.wearos.ancsbridge.notification.AppRule
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -86,6 +87,49 @@ class GapTest : ReceivingHarness() {
         receive("早就寄出的", time = now - 150_000)
         pass(10)
         assertEquals(listOf(Post("早就寄出的", alerts = false)), posts)
+    }
+
+    /** iPhone 晚了一兩分鐘才收到的，也是剛到的。已知的取捨：空檔前 2 分鐘內沒有處理過的都會提醒。 */
+    @Test
+    fun `one dated within two minutes before the gap alerts`() {
+        connect()
+        pass(300)
+        iPhone.changeServices()
+        receive("晚了一點", time = now - 110_000)
+        pass(10)
+        assertEquals(listOf(Post("晚了一點", alerts = true)), posts)
+    }
+
+    /**
+     * 重新訂閱到一半手錶睡著，10 分鐘後新訊息把它叫醒。模擬環境的時刻不含睡眠，所以直接往後調。
+     * 空檔很長，但剛到的還是剛到的；睡著時到的晚了太久，只列出來。
+     */
+    @Test
+    fun `a message that arrives as the watch wakes up in the middle alerts`() {
+        connectWithFullCenter()
+        iPhone.changeServices()
+        val start = now
+        arrive("睡著時", time = start + 300_000)
+        arrive("剛到的", time = start + 600_000)
+        SystemClock.setCurrentTimeMillis(start + 600_000)
+        pass(20)
+        assertEquals(setOf(Post("睡著時", alerts = false), Post("剛到的", alerts = true)), posts.toSet())
+        assertEquals("重列的 400 則都不算", 2, posts.size)
+    }
+
+    /** 「剛到」看的是收到重列的時候。iPhone 晚了十幾秒才回答內容，不能因此變成不提醒。 */
+    @Test
+    fun `how long the reading takes does not matter`() {
+        connectWithFullCenter(3)
+        iPhone.changeServices(hasAncs = false)
+        pass(300)
+        receive("剛到的", time = now - 115_000)
+        neverReads = { it == "剛到的" }
+        iPhone.changeServices()
+        pass(9)
+        neverReads = { false }
+        pass(10)
+        assertEquals(listOf(Post("剛到的", alerts = true)), posts)
     }
 
     @Test
