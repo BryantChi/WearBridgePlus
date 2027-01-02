@@ -72,6 +72,11 @@ class BleConnectionManager(
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
+    /** 第幾個 ANCS 工作階段；null 表示現在沒有訂閱。編號、按鈕與排隊中的通知都只屬於一個工作階段。 */
+    private val _session = MutableStateFlow<Int?>(null)
+    val session: StateFlow<Int?> = _session.asStateFlow()
+    private var sessions = 0
+
     // 不設上限：剛連上時，iPhone 會把通知中心的上百則一口氣送來，放不下的會直接消失
     private val _notificationSourceEvents = MutableSharedFlow<ByteArray>(extraBufferCapacity = Int.MAX_VALUE)
     val notificationSourceEvents: SharedFlow<ByteArray> = _notificationSourceEvents.asSharedFlow()
@@ -149,11 +154,12 @@ class BleConnectionManager(
     private val gapName = GapDeviceName { gatt }
     private val resubscription = Resubscription(
         scope,
-        forget = {
-            forgetServices()
+        forget = ::forgetServices,
+        search = { gatt?.discoverServices() == true },
+        onSlow = {
+            ams.dropKeptState()
             _connectionState.value = ConnectionState.Connecting(resolveDeviceName())
         },
-        search = { gatt?.discoverServices() == true },
         giveUp = { gatt?.let(::giveUpSilentLink) }
     )
 
@@ -354,6 +360,7 @@ class BleConnectionManager(
                     reconnectDelay = INITIAL_RECONNECT_DELAY_MS
                     // Show initial name (may be truncated BLE name)
                     val deviceName = resolveDeviceName()
+                    _session.value = ++sessions
                     _connectionState.value = ConnectionState.Connected(deviceName)
                     if (changedWhilePairing) return@GattCallback resubscription.request()
                     // Read the real iPhone name from GAP service
@@ -439,6 +446,7 @@ class BleConnectionManager(
 
     private fun showBonding(device: BluetoothDevice) {
         resubscription.cancel() // 配對有自己的時限
+        _session.value = null
         _connectionState.value = ConnectionState.Bonding(device.displayName)
     }
 
@@ -861,7 +869,8 @@ class BleConnectionManager(
         controlPointChar = null
         dataSourceChar = null
         subscriptions.clear()
-        ams.reset()
+        _session.value = null
+        ams.reset(keepState = resubscription.isBrief)
     }
 
     fun destroy() {

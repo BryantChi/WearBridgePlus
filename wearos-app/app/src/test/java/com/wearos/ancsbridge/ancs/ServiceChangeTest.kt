@@ -1,6 +1,7 @@
 package com.wearos.ancsbridge.ancs
 
 import android.Manifest
+import android.app.NotificationManager
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
@@ -9,14 +10,19 @@ import android.content.Intent
 import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.ams.AmsConstants
 import com.wearos.ancsbridge.ble.AncsConstants
+import com.wearos.ancsbridge.ble.BleConnectionManager
 import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
 import com.wearos.ancsbridge.model.ConnectionState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,6 +34,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowBluetoothGatt
 import java.time.Duration
 import java.util.UUID
@@ -37,7 +44,7 @@ import java.util.UUID
  * 之後 iPhone 送來的都到不了 App，畫面卻還是「已連線」。所以要在同一條連線上重新訂閱。
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], shadows = [TrackingBluetoothManager::class, ServiceGatt::class])
+@Config(sdk = [35], shadows = [TrackingBluetoothManager::class, ServiceGatt::class, PostLog::class])
 class ServiceChangeTest {
 
     private val app = RuntimeEnvironment.getApplication() as AncsApplication
@@ -45,7 +52,15 @@ class ServiceChangeTest {
     private val service = Robolectric.buildService(AncsService::class.java)
     private val link get() = iPhone.link as ServiceGatt
     private val state get() = AncsService.sharedConnectionState.value
-    private val isConnected get() = state is ConnectionState.Connected
+    private val manager: BleConnectionManager get() = field("connectionManager")
+
+    /** 真的收得到通知。剛開始重新訂閱的幾秒，畫面仍顯示「已連線」，不能只看畫面。 */
+    private val isConnected get() = state is ConnectionState.Connected && field("isSessionActive")
+
+    private fun <T> field(name: String): T {
+        @Suppress("UNCHECKED_CAST")
+        return AncsService::class.java.getDeclaredField(name).apply { isAccessible = true }.get(service.get()) as T
+    }
 
     init {
         shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
@@ -295,6 +310,85 @@ class ServiceChangeTest {
         idle()
         assertNotEquals(AncsConstants.COMMAND_PERFORM_NOTIFICATION_ACTION, iPhone.lastCommand)
         assertEquals(listOf("訊息"), listed)
+    }
+
+    // endregion
+
+    // region 使用者看得到的
+
+    private val shownStates = mutableListOf<ConnectionState>()
+    private val statusPosts get() = Shadow.extract<PostLog>(app.getSystemService(NotificationManager::class.java))
+        .all.count { it.first == AncsService.SERVICE_NOTIFICATION_ID }
+
+    private fun watchScreen() = CoroutineScope(Dispatchers.Main).launch {
+        AncsService.sharedConnectionState.collect { shownStates += it }
+    }
+
+    /** 通常幾秒就好。畫面、狀態通知、音樂控制與連線紀錄都不必跟著變動，也不能震動。 */
+    @Test
+    fun `a quick change is not visible`() {
+        iPhone.offersMusic = true
+        connect()
+        link.reportMusic("歌名")
+        val music = mutableListOf<String?>()
+        val watching = listOf(
+            watchScreen(),
+            CoroutineScope(Dispatchers.Main).launch { manager.ams.state.collect { music += it?.title } }
+        )
+        idle()
+        val posts = statusPosts
+        val log = app.diagnostics.state.value.log.map { it.event }
+        iPhone.changeServices()
+        pass(20)
+        watching.forEach { it.cancel() }
+        assertTrue(isConnected)
+        assertEquals(1, shownStates.size)
+        assertEquals(posts, statusPosts)
+        assertEquals("音樂不能消失再出現", listOf<String?>("歌名"), music)
+        val entries = app.diagnostics.state.value.log.map { it.event }
+        assertFalse(entries.take(entries.size - log.size).any { it == DiagnosticEvent.CONNECTED || it == DiagnosticEvent.DISCONNECTED })
+        assertEquals("沒有貼出任何訊息", emptyList<Post>(), Shadow.extract<PostLog>(app.getSystemService(NotificationManager::class.java)).posts)
+    }
+
+    /** 一直沒有好，就要照實說。 */
+    @Test
+    fun `a slow change is shown`() {
+        iPhone.offersMusic = true
+        connect()
+        link.reportMusic("歌名")
+        iPhone.changeServices(hasAncs = false)
+        pass(29)
+        assertTrue("$state", state is ConnectionState.Connected)
+        pass(2)
+        assertTrue("$state", state is ConnectionState.Connecting)
+        assertNull("不知道還有沒有在播", manager.ams.state.value)
+        iPhone.changeServices()
+        pass(5)
+        assertTrue("$state", isConnected)
+    }
+
+    /** 音樂服務沒有跟著回來：不能一直留著舊的歌名。 */
+    @Test
+    fun `music that does not come back is removed`() {
+        iPhone.offersMusic = true
+        connect()
+        link.reportMusic("歌名")
+        iPhone.stopsOfferingMusic()
+        iPhone.changeServices()
+        pass(10)
+        assertTrue(isConnected)
+        assertNull(manager.ams.state.value)
+    }
+
+    /** 斷線不是「幾秒就好」，要馬上顯示。 */
+    @Test
+    fun `losing the link during a quick change is shown at once`() {
+        connect()
+        iPhone.changeServices()
+        iPhone.dropLink()
+        idle()
+        assertTrue("$state", state is ConnectionState.Disconnected)
+        assertNull(manager.ams.state.value)
     }
 
     // endregion
@@ -632,6 +726,14 @@ class ServiceGatt : ShadowBluetoothGatt() {
         characteristic.value = name.toByteArray()
         @Suppress("DEPRECATION")
         gattCallback.onCharacteristicRead(real, characteristic, BluetoothGatt.GATT_SUCCESS)
+        idle()
+    }
+
+    /** iPhone 送來正在播放的歌名（AMS 的 Entity Update）。 */
+    fun reportMusic(title: String) {
+        val update = BluetoothGattCharacteristic(AmsConstants.ENTITY_UPDATE_UUID, 16, 0)
+        val value = byteArrayOf(AmsConstants.ENTITY_TRACK.toByte(), AmsConstants.TRACK_ATTR_TITLE.toByte(), 0) + title.toByteArray()
+        gattCallback.onCharacteristicChanged(real, update, value)
         idle()
     }
 

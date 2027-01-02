@@ -62,6 +62,9 @@ class AmsClient(
     private val _state = MutableStateFlow<AmsState?>(null)
     val state: StateFlow<AmsState?> = _state.asStateFlow()
 
+    /** [state] 是上一條連線留下的。 */
+    private var isKept = false
+
     private var remoteCommandChar: BluetoothGattCharacteristic? = null
     private var entityUpdateChar: BluetoothGattCharacteristic? = null
 
@@ -78,6 +81,7 @@ class AmsClient(
         val service = gatt.getService(AmsConstants.AMS_SERVICE_UUID)
         if (service == null) {
             Log.i(TAG, "AMS service not found")
+            dropKeptState()
             return emptyList()
         }
         remoteCommandChar = service.getCharacteristic(AmsConstants.REMOTE_COMMAND_UUID)
@@ -90,7 +94,8 @@ class AmsClient(
     /** Called by the owner once the Entity Update CCCD write has succeeded. */
     fun onEntityUpdateSubscribed() {
         val char = entityUpdateChar ?: return
-        _state.value = AmsState()
+        // 留著的內容由 iPhone 接下來送的資料逐項更新；先清空的話，音樂通知會消失再出現
+        if (isKept) isKept = false else _state.value = AmsState()
         scope.launch {
             val track = byteArrayOf(
                 AmsConstants.ENTITY_TRACK.toByte(),
@@ -142,11 +147,21 @@ class AmsClient(
         }
     }
 
-    /** Called on disconnect. */
-    fun reset() {
+    /**
+     * Called on disconnect.
+     *
+     * [keepState]：馬上就會連回來，音樂通知維持原樣。之後一定要呼叫 [dropKeptState]，沒連回來時才會收掉。
+     */
+    fun reset(keepState: Boolean = false) {
         remoteCommandChar = null
         entityUpdateChar = null
-        _state.value = null
+        isKept = keepState && _state.value != null
+        if (!isKept) _state.value = null
+    }
+
+    /** 還沒有重新訂閱成功的話，留著的內容已經不可靠。 */
+    fun dropKeptState() {
+        if (isKept) reset()
     }
 
     private fun handleEntityUpdate(data: ByteArray) {

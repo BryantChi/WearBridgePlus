@@ -114,6 +114,7 @@ class FakeIPhone(private val app: Application) {
     private val quickReply = characteristic(AncsConstants.QUICK_REPLY_CHARACTERISTIC_UUID)
     private val callState = characteristic(AncsConstants.CALL_STATE_CHARACTERISTIC_UUID)
     private val companion = service(AncsConstants.COMPANION_SERVICE_UUID, quickReply, callState)
+    private val music = musicService()
     private val unrelated = service(UUID.fromString("0000180a-0000-1000-8000-00805f9b34fb"))
 
     /** 手錶開過的連線，依照先後順序。 */
@@ -440,7 +441,7 @@ class FakeIPhone(private val app: Application) {
         link.addDiscoverableService(unrelated)
         if (offersAncs) link.addDiscoverableService(if (isAncsIncomplete) service(AncsConstants.ANCS_SERVICE_UUID) else ancs)
         if (offersCompanion) link.addDiscoverableService(companion)
-        if (offersMusic) link.addDiscoverableService(musicService())
+        if (offersMusic) link.addDiscoverableService(music)
         listOf(source, data).forEach(link::allowCharacteristicNotification)
     }
 
@@ -502,6 +503,12 @@ class FakeIPhone(private val app: Application) {
         (link as ServiceGatt).forgetSubscriptions()
         link.gattCallback.onServiceChanged(gatt)
         idle()
+    }
+
+    /** 下次尋找服務時就看不到音樂控制。 */
+    fun stopsOfferingMusic() {
+        offersMusic = false
+        link.removeDiscoverableService(music)
     }
 
     /** ANCS 又出現了，但手錶沒有收到通知。 */

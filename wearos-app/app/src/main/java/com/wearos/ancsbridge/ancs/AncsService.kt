@@ -133,6 +133,7 @@ class AncsService : Service() {
     // 目前（或最近一次）的 ANCS 連線；通知編號只在同一次連線內有效
     private var session = AncsSession(startedAt = 0)
     private var isSessionActive = false
+    private var wasConnected = false
     private val ringingCall = ShownCall()
 
     /** 通話中的那一則，也是手錶上用來掛斷的入口。 */
@@ -222,6 +223,14 @@ class AncsService : Service() {
             }
         }
 
+        // 每次訂閱成功就是新的工作階段，但不一定重新連線過：iPhone 的服務改變後，是在同一條連線上重新訂閱
+        scope.launch {
+            connectionManager.session.collectLatest { number ->
+                if (isSessionActive) endSession()
+                if (number != null) runSession()
+            }
+        }
+
         // Update service notification and shared state based on connection state
         scope.launch {
             connectionManager.connectionState.collectLatest { state ->
@@ -238,26 +247,11 @@ class AncsService : Service() {
                     is ConnectionState.Error -> getString(R.string.error_with_reason, state.message)
                 }
                 // 讀到 iPhone 名稱時會再收到一次 Connected，那仍是同一次連線
-                if (state is ConnectionState.Connected) {
-                    if (!isSessionActive) {
-                        val now = System.currentTimeMillis()
-                        session = AncsSession(now)
-                        missedMessages.onConnected(now)
-                        shownNotifications.onConnected()
-                        redeliveryFilter.onConnected()
-                        diagnostics.record(DiagnosticEvent.CONNECTED)
-                        if (ringingCall.isAwaited || ongoingCall.isAwaited) endCallsNotRelisted(session)
-                    }
-                    isSessionActive = true
-                } else if (isSessionActive) {
-                    // 已經讀到的先列出來，iPhone 不知道多久才會回來
-                    showMissed(isDone = true)
-                    isSessionActive = false
-                    ringingCall.onSessionEnded(session.id)
-                    ongoingCall.onSessionEnded(session.id)
-                    requester.onLinkLost()
-                    diagnostics.record(DiagnosticEvent.DISCONNECTED)
+                val isConnected = state is ConnectionState.Connected
+                if (isConnected != wasConnected) {
+                    diagnostics.record(if (isConnected) DiagnosticEvent.CONNECTED else DiagnosticEvent.DISCONNECTED)
                 }
+                wasConnected = isConnected
                 if (state is ConnectionState.Error) diagnostics.record(DiagnosticEvent.CONNECTION_ERROR)
                 // The link dropped while a call was ringing: its REMOVED will never come.
                 if (state !is ConnectionState.Connected && state !is ConnectionState.Connecting && ringingCall.isShown) {
@@ -282,8 +276,6 @@ class AncsService : Service() {
                         // 這段時間內狀態一改變，collectLatest 就會取消這裡
                         delay(STABLE_CONNECTION_MS)
                         waiter.resetPauses()
-                        session.isSettled = true
-                        saveProgress()
                     }
                     is ConnectionState.Disconnected, is ConnectionState.Error -> {
                         releaseLink()
@@ -301,6 +293,28 @@ class AncsService : Service() {
         }
 
         startEventProcessor()
+    }
+
+    private suspend fun runSession() {
+        val now = System.currentTimeMillis()
+        session = AncsSession(now)
+        missedMessages.onConnected(now)
+        shownNotifications.onConnected()
+        redeliveryFilter.onConnected()
+        isSessionActive = true
+        if (ringingCall.isAwaited || ongoingCall.isAwaited) endCallsNotRelisted(session)
+        delay(STABLE_CONNECTION_MS)
+        session.isSettled = true
+        saveProgress()
+    }
+
+    private fun endSession() {
+        // 已經讀到的先列出來，iPhone 不知道多久才會回來。要在換工作階段之前：按鈕用的是這一次的編號
+        showMissed(isDone = true)
+        isSessionActive = false
+        ringingCall.onSessionEnded(session.id)
+        ongoingCall.onSessionEnded(session.id)
+        requester.onLinkLost()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

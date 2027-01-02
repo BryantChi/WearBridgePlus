@@ -13,19 +13,26 @@ import kotlinx.coroutines.launch
  *
  * @param forget 舊的服務與訂閱都不能再用
  * @param search 重新尋找服務；false 表示系統沒有接受
+ * @param onSlow 沒有很快完成，不能再顯示「已連線」了
  * @param giveUp 這條連線沒有回應，放掉它，由平常的重新連線接手
  */
 internal class Resubscription(
     private val scope: CoroutineScope,
     private val forget: () -> Unit,
     private val search: () -> Boolean,
+    private val onSlow: () -> Unit,
     private val giveUp: () -> Unit
 ) {
     private var job: Job? = null
+    private var slowTimer: Job? = null
     private var tries = 0
 
     /** 從決定要重新訂閱，到訂閱成功為止。 */
     var isActive = false
+        private set
+
+    /** 才剛開始，通常幾秒就好，使用者不必知道。 */
+    var isBrief = false
         private set
 
     /** 還沒開始尋找。這時到的尋找結果是上一次的，不能拿來訂閱。 */
@@ -34,6 +41,14 @@ internal class Resubscription(
 
     /** 服務改變了，或這次沒有成功。iPhone 常一次送來好幾個改變，等一下再做，合併成一次。 */
     fun request() {
+        if (!isActive) {
+            isBrief = true
+            slowTimer = scope.launch {
+                delay(BRIEF_MS)
+                isBrief = false
+                onSlow()
+            }
+        }
         isActive = true
         forget()
         if (isPausing) return
@@ -63,8 +78,7 @@ internal class Resubscription(
 
     /** 訂閱成功。穩定一陣子才重新計算次數：iPhone 不停改變服務時，不能每秒重新訂閱一次。 */
     fun onSubscribed() {
-        isActive = false
-        job?.cancel()
+        end()
         job = scope.launch {
             delay(STABLE_MS)
             tries = 0
@@ -73,10 +87,16 @@ internal class Resubscription(
 
     /** 連線沒有了，或換成別的連線。 */
     fun cancel() {
-        job?.cancel()
-        isActive = false
+        end()
         isPausing = false
         tries = 0
+    }
+
+    private fun end() {
+        job?.cancel()
+        slowTimer?.cancel()
+        isActive = false
+        isBrief = false
     }
 
     private companion object {
@@ -85,6 +105,7 @@ internal class Resubscription(
 
         /** 尋找服務加上訂閱通常只要幾秒。 */
         const val ANSWER_TIMEOUT_MS = 20_000L
+        const val BRIEF_MS = 30_000L
         const val LOOK_AGAIN_MS = 10 * 60_000L
         const val STABLE_MS = 60_000L
     }
