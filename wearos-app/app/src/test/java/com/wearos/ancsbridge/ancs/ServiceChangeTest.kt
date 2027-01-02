@@ -622,6 +622,10 @@ class ServiceGatt : ShadowBluetoothGatt() {
     private val enabled = mutableSetOf<UUID>()
     private val unconfirmed = ArrayDeque<BluetoothGattDescriptor>()
 
+    /** 讀取訂閱狀態的結果；null 表示不回答。 */
+    var readStatus: Int? = BluetoothGatt.GATT_SUCCESS
+    var reads = 0
+
     var searches = 0
 
     /** App 寫入的訂閱（true）與取消訂閱（false），依照先後。 */
@@ -643,7 +647,27 @@ class ServiceGatt : ShadowBluetoothGatt() {
     /** 前一筆還沒有結果時，拒絕下一筆。Android 就是這樣（BluetoothGatt 的 mDeviceBusy）。 */
     var takesOneAtATime = false
 
+    @Implementation
+    @Suppress("DEPRECATION")
+    public override fun readDescriptor(descriptor: BluetoothGattDescriptor): Boolean {
+        if (isBusy) return false
+        reads++
+        val status = readStatus ?: return true
+        val isOn = descriptor.characteristic.uuid in enabled
+        descriptor.value =
+            if (isOn) BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE
+        gattCallback.onDescriptorRead(real, descriptor, status, descriptor.value)
+        return true
+    }
+
     fun isReceiving(uuid: UUID) = uuid in registered && uuid in enabled
+
+    val isWaiting get() = !isClosed && !isConnected
+
+    /** 只有手錶系統忘記，iPhone 那邊的訂閱還在。 */
+    fun forgetRegistrations() = registered.clear()
+
+    fun subscriptionsTo(uuid: UUID) = writes.count { it == uuid to true }
 
     fun forgetSubscriptions() {
         registered.clear()

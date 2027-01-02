@@ -133,6 +133,7 @@ class FakeIPhone(private val app: Application) {
     val openLinks get() = opened.count { !shadowOf(it).isClosed }
     private val gatt: BluetoothGatt get() = opened.lastOrNull { !shadowOf(it).isClosed } ?: opened.last()
     val link: ShadowBluetoothGatt get() = shadowOf(gatt)
+    val links: List<ShadowBluetoothGatt> get() = opened.map { shadowOf(it) }
 
     init {
         gattServers.clear()
@@ -521,6 +522,12 @@ class FakeIPhone(private val app: Application) {
 
     fun notify(uid: Int, event: Int = AncsConstants.EVENT_ID_ADDED, category: Int = AncsConstants.CATEGORY_SOCIAL, flags: Int = 0) {
         change(source, event(uid, event, category, flags))
+    }
+
+    /** 送出後不等手錶處理，用來一次送很多則。 */
+    fun push(uid: Int, category: Int, flags: Int) {
+        if ((link as? ServiceGatt)?.isReceiving(source.uuid) == false) return
+        link.gattCallback.onCharacteristicChanged(gatt, source, event(uid, AncsConstants.EVENT_ID_ADDED, category, flags))
     }
 
     private fun event(uid: Int, event: Int, category: Int, flags: Int) =

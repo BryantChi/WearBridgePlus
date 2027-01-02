@@ -134,6 +134,7 @@ class AncsService : Service() {
     // 目前（或最近一次）的 ANCS 連線；通知編號只在同一次連線內有效
     private var session = AncsSession(startedAt = 0)
     private var isSessionActive = false
+    private var sessionEndedAt = 0L
     private var wasConnected = false
 
     /** iPhone 列出來電的編號。接聽後它仍列為來電，直到掛斷。 */
@@ -292,7 +293,7 @@ class AncsService : Service() {
 
     private suspend fun runSession(isSameLink: Boolean) {
         val now = System.currentTimeMillis()
-        session = AncsSession(now, previousId = session.id, isSameLink)
+        session = AncsSession(now, previousId = session.id, resubscribedSince = sessionEndedAt.takeIf { isSameLink })
         missedMessages.onConnected(now)
         shownNotifications.onConnected()
         redeliveryFilter.onConnected()
@@ -307,6 +308,7 @@ class AncsService : Service() {
         // 已經讀到的先列出來，iPhone 不知道多久才會回來。要在換工作階段之前：按鈕用的是這一次的編號
         showMissed()
         isSessionActive = false
+        sessionEndedAt = System.currentTimeMillis()
         endCallsOnScreen()
         requester.onLinkLost()
     }
@@ -705,7 +707,7 @@ class AncsService : Service() {
             redeliveryFilter.remember(notification)
             return true
         }
-        queued.isMissed = isOld
+        queued.isMissed = isOld && (event.isOngoingCall || !queued.session.isFromGap(time))
         postNotification(queued, notification)
         return true
     }
