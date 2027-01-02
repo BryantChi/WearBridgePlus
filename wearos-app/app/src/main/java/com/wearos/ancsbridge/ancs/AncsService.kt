@@ -720,9 +720,7 @@ class AncsService : Service() {
             showAsOngoingCall(notification, senderName, notifId, builder)
         }
 
-        val now = System.currentTimeMillis()
-        // 行事曆的時間可能在未來，不能讓它一直排在新訊息前面
-        shownNotifications.show(notifId, builder, rank = if (delivery == Delivery.ALERT) now else minOf(notifTime, now))
+        shownNotifications.show(notifId, builder, alerts = delivery == Delivery.ALERT)
         diagnostics.record(DiagnosticEvent.NOTIFICATION_SHOWN)
         app.history.record(
             HistoryItem(notifId, appLabel, senderName, messagePreview, notifTime),

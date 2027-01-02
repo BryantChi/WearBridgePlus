@@ -51,14 +51,17 @@ class ShownNotifications(
     }
 
     /**
-     * @param rank 放滿時比較新舊用的時間，不會顯示出來。剛提醒過的要給現在的時間：iPhone 標示的可能早了幾小時，
+     * @param alerts 會提醒的，放滿時當成現在才到的來比較，顯示的時間不變。iPhone 標示的可能早了幾小時，
      * 照它排的話，手錶才剛震動，下一則一到就被移除，使用者會找不到。
      */
-    fun show(id: Int, builder: NotificationCompat.Builder, rank: Long) {
+    fun show(id: Int, builder: NotificationCompat.Builder, alerts: Boolean) {
         makeRoomFor(id)
-        builder.extras.putLong(RANK, rank)
         group.add(id, builder)
-        manager.notify(id, builder.build())
+        val notification = builder.build()
+        val now = System.currentTimeMillis()
+        // 行事曆的時間可能在未來，不能讓它一直排在新訊息前面
+        notification.extras.putLong(RANK, if (alerts) now else minOf(notification.`when`, now))
+        manager.notify(id, notification)
         group.checkLater()
     }
 

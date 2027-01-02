@@ -532,7 +532,7 @@ class MessageGroupTest {
     @Test
     fun `before Android 16 every message stays on its own`() {
         val shown = ShownNotifications(manager, capacity = 5, MessageGroup(app))
-        (1L..2L).forEach { shown.show(shown.idFor(it), builder(), rank = it) }
+        (1L..2L).forEach { shown.show(shown.idFor(it), builder(), alerts = false) }
         settle()
         assertNoCard()
         assertEquals(2, app.messages.map { it.group }.toSet().size)
