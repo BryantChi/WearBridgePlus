@@ -288,6 +288,19 @@ class ServiceChangeTest : ServiceChangeHarness() {
         assertNull(manager.ams.state.value)
     }
 
+    /** iPhone 不讓訂閱歌曲資訊的話，之後不會再更新，也不能一直留著舊的歌名。 */
+    @Test
+    fun `music that can no longer be followed is removed`() {
+        iPhone.offersMusic = true
+        connect()
+        link.reportMusic("歌名")
+        link.refusedByIPhone = AmsConstants.ENTITY_UPDATE_UUID
+        iPhone.changeServices()
+        pass(10)
+        assertTrue(isConnected)
+        assertNull(manager.ams.state.value)
+    }
+
     /** 斷線不是「幾秒就好」，要馬上顯示。 */
     @Test
     fun `losing the link during a quick change is shown at once`() {
@@ -620,6 +633,9 @@ class ServiceGatt : ShadowBluetoothGatt() {
     /** 系統一直說正在忙，拒絕寫入。 */
     var isBusy = false
 
+    /** iPhone 拒絕訂閱的那一項。 */
+    var refusedByIPhone: UUID? = null
+
     /** 系統一直拒絕寫入的那一項，以及拒絕了幾次。 */
     var refused: UUID? = null
     var refusals = 0
@@ -708,6 +724,10 @@ class ServiceGatt : ShadowBluetoothGatt() {
         }
         writes += uuid to enable
         if (enable) enabled += uuid else enabled -= uuid
+        if (uuid == refusedByIPhone) {
+            gattCallback.onDescriptorWrite(real, descriptor, 5)
+            return true
+        }
         if (answersSubscriptions) return super.writeDescriptor(descriptor)
         unconfirmed += descriptor
         return true

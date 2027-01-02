@@ -507,7 +507,9 @@ class BleConnectionManager(
 
     /** 音樂與通話狀態沒有也沒關係，跳過它，後面的才輪得到。 */
     private fun onSubscriptionRefused(uuid: UUID) {
-        if (uuid in REQUIRED) onSubscribeFailed() else subscriptions.next()
+        if (uuid in REQUIRED) return onSubscribeFailed()
+        if (uuid == AmsConstants.ENTITY_UPDATE_UUID) ams.dropKeptState() // 之後不會再更新
+        subscriptions.next()
     }
 
     /** 沒有這一項就收不到通知。重新訂閱時先在同一條連線上再試，第一次就失敗則斷線重來。 */
