@@ -35,7 +35,12 @@ class RelistedCallTest : ServiceChangeHarness() {
         val time = nextTime.also { nextTime += 1_000 }
         fun isListed(uid: Int, flags: Int = OLD, isReadable: Boolean = true) {
             iPhone.notify(uid, category = INCOMING, flags = flags or BUTTONS)
-            if (isReadable) iPhone.answer(uid, "com.apple.mobilephone", name, "來電", actions = listOf("接聽", "拒絕"), time = time)
+            if (isReadable) answers(uid)
+            idle()
+        }
+
+        fun answers(uid: Int) {
+            iPhone.answer(uid, "com.apple.mobilephone", name, "來電", actions = listOf("接聽", "拒絕"), time = time)
             idle()
         }
     }
@@ -97,6 +102,93 @@ class RelistedCallTest : ServiceChangeHarness() {
     fun `another call is listed`() = forEachBefore { before ->
         second.isListed(7)
         assertEquals("$before", setOf(7), rung())
+    }
+
+    /** 乙插播後，畫面上是乙，卻用甲自己的卡片接聽或拒接甲。處理過的是甲。 */
+    @Test
+    fun `the first call is handled while a second one rings`() {
+        connect()
+        val rung = listOf(AncsConstants.ACTION_POSITIVE, AncsConstants.ACTION_NEGATIVE)
+            .flatMap { action -> listOf(true, false).map { action to it } }
+            .associateWith { (action, isReadBefore) ->
+                first = Call("小明")
+                second = Call("小華")
+                first.isListed(1, flags = 0, isReadable = isReadBefore)
+                second.isListed(2, flags = 0, isReadable = isReadBefore)
+                rung()
+                press(action)
+                if (!isReadBefore) { // 按了之後才讀到內容
+                    first.answers(1)
+                    second.answers(2)
+                    assertEquals("按過的不能因為讀到姓名又響", emptySet<Int>(), rung())
+                }
+                subscribeAgain()
+                second.isListed(8)
+                first.isListed(7)
+                pass(20)
+                rung().also {
+                    listOf(7, 8).forEach { iPhone.remove(it, INCOMING) }
+                    pass(70)
+                }
+            }
+        assertEquals("只有還沒處理的乙會響", rung.mapValues { setOf(8) }, rung)
+    }
+
+    /** 沒有送出去，iPhone 就還在響。 */
+    @Test
+    fun `an action that was not sent leaves both calls unhandled`() {
+        connect()
+        first.isListed(1, flags = 0)
+        second.isListed(2, flags = 0)
+        link.isBusy = true
+        press(AncsConstants.ACTION_NEGATIVE)
+        pass(20)
+        link.isBusy = false
+        rung()
+        subscribeAgain()
+        first.isListed(7)
+        second.isListed(8)
+        pass(20)
+        assertEquals(setOf(7, 8), rung())
+    }
+
+    /** 對訊息按了按鈕，不算處理了來電，即使是同一個人、同一個時間。 */
+    @Test
+    fun `an action on a message handles no call`() {
+        connect()
+        iPhone.notify(1, flags = BUTTONS)
+        iPhone.answer(1, "app", first.name, "訊息", actions = listOf("好", "不好"), time = first.time)
+        iPhone.answerAppName("app", "App")
+        idle()
+        assertEquals("前提", listOf("訊息"), listed)
+        second.isListed(2, flags = 0)
+        press(AncsConstants.ACTION_NEGATIVE)
+        rung()
+        subscribeAgain()
+        first.isListed(7)
+        second.isListed(8)
+        pass(20)
+        assertEquals(setOf(7, 8), rung())
+    }
+
+    /** 按過按鈕的訊息，之後以同一個編號變成來電，要響。編號在換掉之前是響過的來電也一樣。 */
+    @Test
+    fun `a message that was acted on becomes a call`() {
+        connect()
+        fun update(text: String, event: Int) {
+            iPhone.notify(1, event, AncsConstants.CATEGORY_SOCIAL, BUTTONS)
+            iPhone.answer(1, "net.whatsapp.WhatsApp", "小明", text, actions = listOf("好", "不好"), time = System.currentTimeMillis() + 60_000)
+            iPhone.answerAppName("net.whatsapp.WhatsApp", "WhatsApp")
+            idle()
+        }
+        for (round in listOf("沒有響過", "之前是來電")) {
+            update("訊息", AncsConstants.EVENT_ID_ADDED)
+            press(AncsConstants.ACTION_NEGATIVE)
+            assertEquals(round, emptySet<Int>(), rung())
+            update("Incoming voice call", AncsConstants.EVENT_ID_MODIFIED)
+            assertEquals(round, setOf(1), rung())
+            subscribeAgain()
+        }
     }
 
     /** 正在和甲講電話，乙在空檔中插播。 */

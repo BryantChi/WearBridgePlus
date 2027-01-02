@@ -238,6 +238,11 @@ class CallDuringServiceChangeTest {
         answerWithName(2, "小華")
         decline.tap()
         assertEquals(1 to AncsConstants.ACTION_NEGATIVE, performed)
+        changeServices()
+        rings()
+        ring(7, flags = OLD)
+        answerWithName(7, "小明")
+        assertEquals("剛拒接的那一通又列出來，不能再響", 0, rings())
     }
 
     /** 全螢幕畫面與接聽都是打開來電畫面，畫面上的按鈕操作 Intent 裡寫的那一通。 */

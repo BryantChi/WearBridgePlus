@@ -12,6 +12,9 @@ import com.wearos.ancsbridge.model.AncsNotification
 internal class HandledCalls {
 
     private val callers = HashMap<Long, String>()
+
+    /** 在手錶上響過的，不論讀到內容了沒有。 */
+    private val rung = HashSet<Long>()
     private val handled = HashSet<Long>()
 
     /** 換編號之前處理過的。 */
@@ -28,6 +31,7 @@ internal class HandledCalls {
         val known = handled.mapNotNull { callers[it] }.toSet()
         before = if (wasListed) known else before + known
         callers.clear()
+        rung.clear()
         handled.clear()
     }
 
@@ -39,12 +43,22 @@ internal class HandledCalls {
         if (caller in before) handled += call.uid
     }
 
+    fun onRinging(uid: Long) {
+        rung += uid
+    }
+
+    /** 在手錶上按了按鈕，也已經送出。插播時按的可能不是畫面上那一通；[uid] 是訊息時不算。 */
+    fun onAction(uid: Long) {
+        if (uid in rung) handled += uid
+    }
+
     fun onHandled(uid: Long) {
         handled += uid
     }
 
     fun onEnded(uid: Long) {
         handled -= uid
+        rung -= uid
         callers -= uid
     }
 

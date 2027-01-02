@@ -1032,6 +1032,7 @@ class AncsService : Service() {
             return
         }
         callUid = notification.uid
+        handledCalls.onRinging(callUid)
         diagnostics.record(DiagnosticEvent.INCOMING_CALL)
 
         // 1. Report to Telecom framework — self-managed connection allows
@@ -1138,7 +1139,7 @@ class AncsService : Service() {
                 reportFailedAction()
                 return@launch
             }
-            if (uid == callUid) handledCalls.onHandled(uid) // 接聽或拒接
+            handledCalls.onAction(uid)
             shownNotifications.cancel(uid)
         }
     }
