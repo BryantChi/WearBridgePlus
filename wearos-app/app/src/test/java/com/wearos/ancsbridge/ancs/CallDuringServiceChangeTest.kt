@@ -101,7 +101,7 @@ class CallDuringServiceChangeTest {
         iPhone.notify(uid, category = INCOMING, flags = flags or POSITIVE or NEGATIVE)
 
     private fun answerWithName(uid: Int, name: String) =
-        iPhone.answer(uid, "com.apple.mobilephone", name, "來電", actions = listOf("接聽", "拒絕"))
+        iPhone.answer(uid, "com.apple.mobilephone", name, "來電", actions = listOf("接聽", "拒絕"), time = started)
 
     /** 上次問過之後，來電畫面啟動了幾次。 */
     private fun rings() = starts().size
@@ -182,9 +182,11 @@ class CallDuringServiceChangeTest {
         pass(5)
         rings()
         ring(5, flags = OLD)
+        answerWithName(5, "小明")
         assertEquals(0, rings())
         changeServices()
         ring(7, flags = OLD)
+        answerWithName(7, "小明")
         assertEquals(0, rings())
     }
 
@@ -260,12 +262,14 @@ class CallDuringServiceChangeTest {
     fun `an answered call does not ring again`() {
         for (isAnsweredOnWatch in listOf(false, true)) {
             ring()
+            answerWithName(1, "小明")
             val screen = screen()
             if (isAnsweredOnWatch) screen.tap(AncsConstants.ACTION_POSITIVE)
             else iPhone.notify(1, event = AncsConstants.EVENT_ID_MODIFIED, category = INCOMING)
             for (uid in listOf(7, 3)) {
                 changeServices()
                 iPhone.notify(uid, category = INCOMING, flags = OLD or NEGATIVE)
+                answerWithName(uid, "小明")
                 assertEquals(0, rings())
                 assertNull(callCard)
                 pass(70)
@@ -278,6 +282,7 @@ class CallDuringServiceChangeTest {
             ring(5, flags = OLD)
             assertEquals("已經掛斷的那一通不再算數", 1, rings())
             iPhone.remove(5, INCOMING)
+            pass(6) // 不再等它的內容
         }
     }
 

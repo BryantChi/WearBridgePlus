@@ -319,9 +319,9 @@ class MessageRecoveryTest {
         connectAndReceiveOne()
         iPhone.dropLink()
         reconnect()
-        val before = iPhone.lastReadUid
         iPhone.notify(2, category = AncsConstants.CATEGORY_INCOMING_CALL, flags = OLD)
-        assertEquals("來電不必讀", before, iPhone.lastReadUid)
+        answer(2, later(1), from = "com.apple.mobilephone", text = "來電") // 讀了才認得出之後重列的是同一通
+        assertNull("也不能變成訊息", shown(2))
         iPhone.notify(3, flags = OLD)
         answer(3, later(1), from = WHATSAPP, text = "Incoming voice call")
         val notifications = shadowOf(app.getSystemService(NotificationManager::class.java))

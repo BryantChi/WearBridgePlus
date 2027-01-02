@@ -86,7 +86,7 @@ class RedeliveryFilter(
         )
 
         // Unit separator: cannot appear in notification text, so fields can't run together
-        private const val SEPARATOR = "\u001F"
+        internal const val SEPARATOR = "\u001F"
 
         /** 完全相同才是同一則。沒有時間就不能比，是 null。只能放在記憶體。 */
         internal fun keyOf(notification: AncsNotification): String? {
