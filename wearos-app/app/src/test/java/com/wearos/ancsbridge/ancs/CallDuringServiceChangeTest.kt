@@ -315,6 +315,24 @@ class CallDuringServiceChangeTest {
         assertTrue(screen.isFinishing)
     }
 
+    /** 手錶上只有這張卡片能掛斷。補收的再多、再新，都不能把它擠掉。 */
+    @Test
+    fun `missed messages do not push the call in progress out`() {
+        talk()
+        pass(70) // 記下收到哪裡，之後的才算補收
+        val later = System.currentTimeMillis() + 60_000
+        changeServices()
+        talk(7, flags = OLD)
+        val uids = (10..LIMIT + 14).onEach { iPhone.notify(it, flags = OLD) }
+        repeat(uids.count()) {
+            val uid = iPhone.lastReadUid!!
+            iPhone.answer(uid, "jp.naver.line", "小華", "訊息 $uid", time = later + uid * 1000)
+            if (iPhone.lastCommand == AncsConstants.COMMAND_GET_APP_ATTRIBUTES) iPhone.answerAppName("jp.naver.line", "LINE")
+        }
+        pass(2)
+        assertEquals("掛斷的入口還在，而且算在上限裡", 1 to LIMIT, calls.count { it == "小明" } to calls.size)
+    }
+
     @Test
     fun `a message with the old number does not remove the call in progress`() {
         talk()

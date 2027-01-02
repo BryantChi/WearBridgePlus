@@ -69,10 +69,12 @@ class ShownNotifications(
     /**
      * 系統限制每個 App 的通知數量，放滿時移除最舊的。
      * 依 [rank] 而不是依顯示的順序：補收的舊訊息比較晚才顯示，不能擠掉剛收到的。
+     * 通話中的不移除，手錶上只有它能掛斷；但它一樣佔一個位置。
      */
     private fun makeRoomFor(ids: Set<Int>) {
         val others = (listed - ids).entries
-        val leaving = others.sortedBy { it.value.rank }.take((others.size - capacity + ids.size).coerceAtLeast(0))
+        val leaving = others.filterNot { it.value.isOngoing }.sortedBy { it.value.rank }
+            .take((others.size - capacity + ids.size).coerceAtLeast(0))
         leaving.forEach {
             manager.cancel(it.key)
             posted -= it.key
@@ -111,7 +113,7 @@ class ShownNotifications(
         if (missed.isEmpty()) return missed
         val others = listed - missed.mapNotNull { ids[it.notification.uid] }.toSet()
         val chosen = missed.sortedByDescending { it.time }.filterIndexed { newer, message ->
-            newer + others.values.count { it.rank >= message.time } < capacity
+            newer + others.values.count { it.isOngoing || it.rank >= message.time } < capacity
         }
         makeRoomFor(chosen.map { idFor(it.notification.uid) }.toSet())
         unlisted.add(missed.size - chosen.size)

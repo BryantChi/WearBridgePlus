@@ -91,6 +91,25 @@ class QuotaTest {
         assertEquals("再加上 3 則正在更新", 49, most(updates = 3))
     }
 
+    /** 通話中的不會被移除，但佔一個位置，所以其他的要少一則，不能讓總數變多。 */
+    @Test
+    fun `a call in progress does not add to the total`() {
+        val shown = fullList(LIMIT)
+        shown.show(shown.idFor(500), notification(start).setOngoing(true), alerts = false)
+        idleFor(Duration.ofSeconds(3))
+        system.start(LONGEST_LAG)
+        (1L..60L).forEach { new ->
+            if (new % 5 == 0L) others.take(3).forEach { manager.notify(it, notification(1).build()) }
+            shown.receive(1_000 + new)
+            idleFor(Duration.ofMillis(100))
+        }
+        idleFor(Duration.ofSeconds(5))
+        assertEquals(0, system.dropped)
+        assertEquals(49, system.most)
+        assertEquals(LIMIT, app.messages.size)
+        assertTrue("還在", app.messages.any { it.`when` == start })
+    }
+
     /** 補收時整張清單可能一次換掉，接著又來新訊息。 */
     @Test
     fun `a whole new list posted at once is not dropped either`() {

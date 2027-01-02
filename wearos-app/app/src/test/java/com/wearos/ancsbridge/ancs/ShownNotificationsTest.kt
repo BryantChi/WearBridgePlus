@@ -79,10 +79,12 @@ class ShownNotificationsTest {
         assertEquals(app.getString(R.string.unlisted_title, 5), cardTitle)
     }
 
-    private fun tooOld(uid: Long) = MissedBatch.Message(
+    private fun tooOld(uid: Long) = missed(uid, date = "19600101T000000")
+
+    private fun missed(uid: Long, date: String) = MissedBatch.Message(
         AncsNotification(
             uid, categoryId = 4, eventFlags = 0, appIdentifier = "app", title = "", subtitle = null, message = "",
-            date = "19600101T000000", appDisplayName = null, positiveActionLabel = null, negativeActionLabel = null
+            date = date, appDisplayName = null, positiveActionLabel = null, negativeActionLabel = null
         ),
         receivedAt = Moment.now(), show = {}
     )
@@ -90,6 +92,18 @@ class ShownNotificationsTest {
     private val cardTitle
         get() = manager.activeNotifications.single { it.id == UnlistedNotice.NOTIFICATION_ID }
             .notification.extras.getString(Notification.EXTRA_TITLE)
+
+    /** 通話中的是用手錶掛斷的入口，再舊也要留著，但仍佔一個位置。 */
+    @Test
+    fun `a call in progress is never pushed out but takes a place`() {
+        val shown = shownNotifications(capacity = 3)
+        shown.show(shown.idFor(1), notification(100).setOngoing(true), alerts = false)
+        (2L..6L).forEach { shown.show(it, time = it * 100) }
+        assertEquals(listOf(100L, 500L, 600L), times.sorted())
+        val newer = (10L..14L).map { missed(it, date = "20270102T0000%02d".format(it)) }
+        assertEquals("補收的只能用剩下的兩個位置", listOf(13L, 14L), shown.choose(newer).map { it.notification.uid })
+        assertEquals(listOf(100L), times)
+    }
 
     /** 被擠掉的訊息內容有改時會再列出，之後一樣佔一個位置。 */
     @Test
