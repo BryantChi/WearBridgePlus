@@ -640,6 +640,7 @@ class AncsService : Service() {
     /** iPhone 重列的來電。確定是接聽或拒接過的那一通才不響，[call] 是 null 表示讀不到內容。 */
     private fun ringUnlessHandled(event: AncsEvent, call: AncsNotification?) {
         val uid = event.notificationUid
+        if (!handledCalls.hasRung(uid) && callUid == uid) callUid = NO_CALL // 只是安靜地列出來，現在可能是新的一通
         if (callUid != uid && handledCalls.isHandled(uid)) {
             if (callUid == NO_CALL) callUid = uid // 還在通話中
             return

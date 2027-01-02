@@ -39,7 +39,9 @@ internal class HandledCalls {
         val date = call.date?.ifEmpty { null } ?: return
         // 內文不比：接聽後 iPhone 可能會改寫
         val caller = listOf(call.appIdentifier, call.title, date).joinToString(RedeliveryFilter.SEPARATOR)
-        callers[call.uid] = caller
+        // 有些 App 用更新把同一個編號變成下一通來電，處理過的是上一通
+        val previous = callers.put(call.uid, caller)
+        if (previous != null && previous != caller) handled -= call.uid
         if (caller in before) handled += call.uid
     }
 
@@ -63,4 +65,6 @@ internal class HandledCalls {
     }
 
     fun isHandled(uid: Long) = uid in handled
+
+    fun hasRung(uid: Long) = uid in rung
 }
