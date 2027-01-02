@@ -36,6 +36,14 @@ enum class DiagnosticEvent(val id: Int? = null) {
     STOPPED_REACHING_OUT(14),
     /** App 的程序上次怎麼結束的；代碼是 ApplicationExitInfo 的 REASON_*。 */
     PROCESS_ENDED(15),
+    /** iPhone 說它的服務改變了，App 接著會重新訂閱。 */
+    SERVICES_CHANGED(16),
+    /** 已連線卻收不到，或太久沒有新通知，App 自己重新訂閱；代碼是 [RenewalReason]。 */
+    RENEWED(17),
+    /** 問 iPhone 還收不收得到，結果是收不到；代碼是 LinkProbe.Result 的。 */
+    CHECK_FAILED(18),
+    /** 自動恢復的次數用完，已經提示使用者。 */
+    RECOVERY_GAVE_UP(19),
     NOTIFICATION_SHOWN,
     NOTIFICATION_FILTERED,
     NOTIFICATION_BACKLOG_SKIPPED,
@@ -44,6 +52,12 @@ enum class DiagnosticEvent(val id: Int? = null) {
     ACTION_FAILED
 }
 
+/** [code] 寫在檔案裡，不能更改。 */
+enum class RenewalReason(val code: Int) { SAME_LINK(1), NEW_LINK(2), SAFETY_NET(3) }
+
+/** 最近一次的時間。三個一起看，才分得出是沒有收到、收到了沒處理完，還是真的沒有通知。 */
+enum class LastTime { EVENT_RECEIVED, EVENT_HANDLED, CHECK_PASSED }
+
 data class DiagnosticsState(
     /** 這次啟動之後的次數；[startedAt] 與 [batteryAtStart] 也只屬於這次啟動。 */
     val counts: Map<DiagnosticEvent, Int> = emptyMap(),
@@ -51,7 +65,9 @@ data class DiagnosticsState(
     val log: List<DiagnosticEntry> = emptyList(),
     /** null 表示這個程序還沒有啟動過服務。 */
     val startedAt: Moment? = null,
-    val batteryAtStart: Int? = null
+    val batteryAtStart: Int? = null,
+    /** 只有時間，只留在記憶體。 */
+    val lastTimes: Map<LastTime, Long> = emptyMap()
 ) {
     fun count(event: DiagnosticEvent): Int = counts[event] ?: 0
 }
@@ -96,6 +112,10 @@ class Diagnostics(
         if (start < 0) return
         _state.value = state.copy(log = state.log.mapIndexed { i, entry -> if (i == start) entry.copy(code = reason.code) else entry })
         save(clock())
+    }
+
+    fun happened(kind: LastTime) {
+        _state.value = _state.value.run { copy(lastTimes = lastTimes + (kind to clock().time)) }
     }
 
     fun record(event: DiagnosticEvent, code: Int? = null) = record(event, code, clock())

@@ -38,6 +38,19 @@ class DiagnosticsTest {
         assertEquals(101, state.count(ADVERTISE_FAILED))
     }
 
+    /** 分得出「沒收到」和「收到了卻沒處理完」。 */
+    @Test
+    fun `the last times are kept apart`() {
+        now = 5
+        diagnostics.happened(LastTime.EVENT_RECEIVED)
+        now = 9
+        diagnostics.happened(LastTime.EVENT_HANDLED)
+        now = 20
+        diagnostics.happened(LastTime.EVENT_RECEIVED)
+        assertEquals(mapOf(LastTime.EVENT_RECEIVED to 20L, LastTime.EVENT_HANDLED to 9L), diagnostics.state.value.lastTimes)
+        assertEquals("不佔連線紀錄", 0, diagnostics.state.value.log.size)
+    }
+
     @Test
     fun `a flapping connection keeps the start time`() {
         diagnostics.serviceStarted(batteryPercent = null)

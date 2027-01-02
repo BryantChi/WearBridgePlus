@@ -49,6 +49,7 @@ import com.wearos.ancsbridge.diagnostics.CheckResult
 import com.wearos.ancsbridge.diagnostics.DiagnosticEntry
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
 import com.wearos.ancsbridge.diagnostics.DiagnosticsState
+import com.wearos.ancsbridge.diagnostics.LastTime
 import com.wearos.ancsbridge.diagnostics.Moment
 import com.wearos.ancsbridge.diagnostics.StartReason
 import com.wearos.ancsbridge.diagnostics.SystemCheck
@@ -385,7 +386,7 @@ fun DiagnosticsScreen(checks: List<SystemCheck>, state: DiagnosticsState, batter
         }
 
         subHeader(R.string.diag_since_start)
-        if (state.startedAt == null) message(R.string.diag_not_running) else sinceStart(state, state.startedAt, batteryNow, now)
+        if (state.startedAt == null) message(R.string.diag_not_running) else sinceStart(state, state.startedAt, batteryNow, now, timeFormat)
 
         // 服務沒有在執行時也要列出：那正是要查「為什麼停了」的時候
         subHeader(R.string.diag_log)
@@ -393,7 +394,15 @@ fun DiagnosticsScreen(checks: List<SystemCheck>, state: DiagnosticsState, batter
     }
 }
 
-private fun ScalingLazyListScope.sinceStart(state: DiagnosticsState, startedAt: Moment, batteryNow: Int?, now: Moment) {
+private val LAST_TIMES = listOf(
+    R.string.diag_last_received to LastTime.EVENT_RECEIVED,
+    R.string.diag_last_handled to LastTime.EVENT_HANDLED,
+    R.string.diag_last_check to LastTime.CHECK_PASSED
+)
+
+private fun ScalingLazyListScope.sinceStart(
+    state: DiagnosticsState, startedAt: Moment, batteryNow: Int?, now: Moment, timeFormat: SimpleDateFormat
+) {
     item {
         // 不看時鐘的差：使用者可能調整過手錶的時間
         val minutes = ((now.elapsed - startedAt.elapsed) / 60_000).toInt()
@@ -406,6 +415,10 @@ private fun ScalingLazyListScope.sinceStart(state: DiagnosticsState, startedAt: 
                 stringResource(R.string.diag_battery_change, state.batteryAtStart, batteryNow)
             )
         }
+    }
+    items(LAST_TIMES) { (label, kind) ->
+        val time = state.lastTimes[kind]?.let { timeFormat.format(Date(it)) }
+        ValueRow(stringResource(label), time ?: stringResource(R.string.diag_never))
     }
     items(COUNTERS) { (label, event) -> ValueRow(stringResource(label), state.count(event).toString()) }
 }
@@ -514,7 +527,11 @@ internal val CONNECTION_LABELS = mapOf(
     DiagnosticEvent.ADVERTISING to R.string.event_advertising,
     DiagnosticEvent.ADVERTISING_AGAIN to R.string.event_advertising_again,
     DiagnosticEvent.STOPPED_REACHING_OUT to R.string.event_stopped_reaching_out,
-    DiagnosticEvent.PROCESS_ENDED to R.string.event_process_ended
+    DiagnosticEvent.PROCESS_ENDED to R.string.event_process_ended,
+    DiagnosticEvent.SERVICES_CHANGED to R.string.event_services_changed,
+    DiagnosticEvent.RENEWED to R.string.event_renewed,
+    DiagnosticEvent.CHECK_FAILED to R.string.event_check_failed,
+    DiagnosticEvent.RECOVERY_GAVE_UP to R.string.event_recovery_gave_up
 )
 
 /** 部分手錶拿掉了某些系統設定頁，打不開時要告訴使用者，不能閃退。 */

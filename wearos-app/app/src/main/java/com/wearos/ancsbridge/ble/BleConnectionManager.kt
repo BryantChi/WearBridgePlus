@@ -422,6 +422,7 @@ class BleConnectionManager(
             ams.onCharacteristicChanged(uuid, data)
         },
         onServicesChanged = { gatt ->
+            if (notificationSourceChar != null) record(DiagnosticEvent.SERVICES_CHANGED, null)
             // ANCS 不保證一直存在（例如 iPhone 重新開機後還沒解鎖）。它出現時 iPhone 會通知，不必等下一次重連
             when {
                 notificationSourceChar == null && !resubscription.isActive -> gatt.discoverServices()

@@ -1,5 +1,9 @@
 package com.wearos.ancsbridge.ancs
 
+import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
+import com.wearos.ancsbridge.diagnostics.Diagnostics
+import com.wearos.ancsbridge.diagnostics.LastTime
+import com.wearos.ancsbridge.diagnostics.RenewalReason
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -17,7 +21,8 @@ internal class LinkKeeper(
     /** 還有通知在等內容。 */
     private val isReading: () -> Boolean,
     /** 重新訂閱。true：斷線重新連線；false：在同一條連線上。 */
-    private val renew: (isNewLink: Boolean) -> Unit
+    private val renew: (isNewLink: Boolean) -> Unit,
+    private val diagnostics: () -> Diagnostics
 ) {
     private val check = LinkCheck()
     private var checking: Job? = null
@@ -38,15 +43,24 @@ internal class LinkKeeper(
     fun look(isOpened: Boolean = false) {
         if (checking?.isActive == true) return
         when (check.nextStep(isReading(), isInCall(), isOpened)) {
-            LinkCheck.Step.CHECK -> checking = scope.launch {
-                val result = probe.check()
-                update { onChecked(result) }
-            }
-            LinkCheck.Step.RENEW, LinkCheck.Step.RESUBSCRIBE -> renew(false)
-            LinkCheck.Step.RECONNECT -> renew(true)
+            LinkCheck.Step.CHECK -> checking = scope.launch { onChecked(probe.check()) }
+            LinkCheck.Step.RENEW -> renewBecause(RenewalReason.SAFETY_NET)
+            LinkCheck.Step.RESUBSCRIBE -> renewBecause(RenewalReason.SAME_LINK)
+            LinkCheck.Step.RECONNECT -> renewBecause(RenewalReason.NEW_LINK)
             null -> Unit
         }
         update {} // 恢復的次數可能剛好用完
+    }
+
+    private fun renewBecause(reason: RenewalReason) {
+        diagnostics().record(DiagnosticEvent.RENEWED, reason.code)
+        renew(reason == RenewalReason.NEW_LINK)
+    }
+
+    private fun onChecked(result: LinkProbe.Result) {
+        if (result.code != null) diagnostics().record(DiagnosticEvent.CHECK_FAILED, result.code)
+        if (result == LinkProbe.Result.PASSED) diagnostics().happened(LastTime.CHECK_PASSED)
+        update { onChecked(result) }
     }
 
     fun onSubscribed() = update { onSubscribed() }
@@ -59,6 +73,7 @@ internal class LinkKeeper(
     /** 收到事件就是最好的證明，不必再問，也不能和接下來的讀取搶。 */
     fun onEvent(isPreExisting: Boolean) {
         checking?.cancel()
+        diagnostics().happened(LastTime.EVENT_RECEIVED)
         update { onEvent(isPreExisting) }
     }
 
@@ -70,6 +85,7 @@ internal class LinkKeeper(
 
     private inline fun update(change: LinkCheck.() -> Unit) {
         check.change()
+        if (check.isFailing && !_isFailing.value) diagnostics().record(DiagnosticEvent.RECOVERY_GAVE_UP)
         _isFailing.value = check.isFailing
     }
 

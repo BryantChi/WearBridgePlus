@@ -13,7 +13,8 @@ internal class LinkProbe(
     private val requester: AncsRequester,
     private val onPassed: () -> Unit = {}
 ) {
-    enum class Result { PASSED, NOT_SUBSCRIBED, NO_ANSWER, UNKNOWN }
+    /** [code] 寫進連線紀錄，之後才看得出是哪一種。只有明確失敗才有。 */
+    enum class Result(val code: Int? = null) { PASSED, NOT_SUBSCRIBED(1), NO_ANSWER(2), UNKNOWN }
 
     private var wasSubscribed = false
 

@@ -438,7 +438,11 @@ class SavedLogTest {
             "ADVERTISING" to 12,
             "ADVERTISING_AGAIN" to 13,
             "STOPPED_REACHING_OUT" to 14,
-            "PROCESS_ENDED" to 15
+            "PROCESS_ENDED" to 15,
+            "SERVICES_CHANGED" to 16,
+            "RENEWED" to 17,
+            "CHECK_FAILED" to 18,
+            "RECOVERY_GAVE_UP" to 19
         )
         assertEquals(expected, DiagnosticEvent.entries.filter { it.id != null }.associate { it.name to it.id })
     }

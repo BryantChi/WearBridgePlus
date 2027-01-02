@@ -6,6 +6,8 @@ import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ble.AncsConstants
 import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
+import com.wearos.ancsbridge.diagnostics.LastTime
+import com.wearos.ancsbridge.diagnostics.RenewalReason
 import com.wearos.ancsbridge.model.ConnectionState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -59,6 +61,7 @@ class KeepReceivingTest : ReceivingHarness() {
         assertEquals("同一條連線", 1, iPhone.connectionAttempts)
         assertTrue("${link.reads}", link.reads in 10..16)
         assertEquals("保底一次", 1, resubscriptions)
+        assertEquals(RenewalReason.SAFETY_NET.code, app.diagnostics.state.value.log.first().code)
         assertEquals(1, link.searches - searches)
     }
 
@@ -208,6 +211,27 @@ class KeepReceivingTest : ReceivingHarness() {
         receive("好了")
         assertFalse(isNotReceiving)
         assertNotEquals(app.getString(R.string.not_receiving), statusTexts.last())
+    }
+
+    /** 下次再發生時，要從診斷頁看得出是哪一種原因、App 做了什麼。 */
+    @Test
+    fun `the log tells what was found and done`() {
+        connectAndReceive()
+        minutes(31)
+        val times = app.diagnostics.state.value.lastTimes
+        assertEquals(LastTime.entries.toSet(), times.keys)
+        assertTrue(times.getValue(LastTime.CHECK_PASSED) > times.getValue(LastTime.EVENT_RECEIVED))
+        breakLink(Fault.SILENT_FOREVER)
+        minutes(240)
+        assertEquals(times, app.diagnostics.state.value.lastTimes)
+        val wanted = setOf(DiagnosticEvent.CHECK_FAILED, DiagnosticEvent.RENEWED, DiagnosticEvent.RECOVERY_GAVE_UP)
+        val log = app.diagnostics.state.value.log.reversed().filter { it.event in wanted }.map { it.event to it.code }
+        assertEquals(
+            listOf(RenewalReason.SAME_LINK, RenewalReason.NEW_LINK, RenewalReason.NEW_LINK).map { it.code },
+            log.filter { it.first == DiagnosticEvent.RENEWED }.map { it.second }
+        )
+        assertEquals(1, log.count { it.first == DiagnosticEvent.RECOVERY_GAVE_UP })
+        assertEquals(DiagnosticEvent.CHECK_FAILED to LinkProbe.Result.NO_ANSWER.code, log.first())
     }
 
     /** 使用者自己中斷的，查證與恢復都不能把它連回來。 */

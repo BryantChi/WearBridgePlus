@@ -72,6 +72,7 @@ class ServiceChangeTest : ServiceChangeHarness() {
         }
         pass(1)
         assertSubscribedAgainOnce()
+        assertEquals("一連串的改變只記一次", 1, app.diagnostics.state.value.count(DiagnosticEvent.SERVICES_CHANGED))
     }
 
     /** 重新訂閱途中又改變，剛登記的可能又被清掉，要再來一次。 */

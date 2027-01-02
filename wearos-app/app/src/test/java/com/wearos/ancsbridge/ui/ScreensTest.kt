@@ -25,6 +25,7 @@ import com.wearos.ancsbridge.diagnostics.DiagnosticEntry
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
 import com.wearos.ancsbridge.diagnostics.Diagnostics
 import com.wearos.ancsbridge.diagnostics.DiagnosticsState
+import com.wearos.ancsbridge.diagnostics.LastTime
 import com.wearos.ancsbridge.diagnostics.Moment
 import com.wearos.ancsbridge.diagnostics.StartReason
 import com.wearos.ancsbridge.diagnostics.SystemCheck
@@ -266,6 +267,7 @@ class ScreensTest {
             serviceStarted(90)
             record(DiagnosticEvent.CONNECTED)
             record(DiagnosticEvent.CONNECT_FAILED, 133)
+            happened(LastTime.EVENT_RECEIVED)
             repeat(12) { record(DiagnosticEvent.NOTIFICATION_SHOWN) }
         }
         val checks = listOf(
@@ -279,6 +281,9 @@ class ScreensTest {
         compose.onNodeWithText("需要處理").assertIsDisplayed()
         scrollTo("9 小時 5 分")
         scrollTo("90% → 72%")
+        scrollTo("最後收到 iPhone 事件")
+        save("diagnostics_last_times")
+        scrollTo("最後查證正常")
         scrollTo("連線失敗 · 133")
         scrollTo("12")
         save("diagnostics_counts")

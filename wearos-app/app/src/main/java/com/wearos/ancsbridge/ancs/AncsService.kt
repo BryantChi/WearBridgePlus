@@ -34,6 +34,7 @@ import com.wearos.ancsbridge.ble.LinkWatcher
 import com.wearos.ancsbridge.ble.PairedIPhone
 import com.wearos.ancsbridge.ble.ReconnectMode
 import com.wearos.ancsbridge.diagnostics.DiagnosticEvent
+import com.wearos.ancsbridge.diagnostics.LastTime
 import com.wearos.ancsbridge.diagnostics.Moment
 import com.wearos.ancsbridge.diagnostics.lastExit
 import com.wearos.ancsbridge.diagnostics.readStartMarks
@@ -139,7 +140,8 @@ class AncsService : Service() {
         LinkProbe({ connectionManager.readSubscription() }, requester, onPassed = { connectionManager.silentLinkPause.reset() }),
         isInCall = { callUid != NO_CALL || ongoingCallUid != NO_CALL },
         isReading = { unfinishedEvents.isNotEmpty() },
-        renew = { isNewLink -> if (isNewLink) connectionManager.startOver() else connectionManager.resubscribe() }
+        renew = { isNewLink -> if (isNewLink) connectionManager.startOver() else connectionManager.resubscribe() },
+        diagnostics = { diagnostics }
     )
     private val redeliveryFilter = RedeliveryFilter()
     private val app get() = application as AncsApplication
@@ -675,7 +677,12 @@ class AncsService : Service() {
         scope.launch {
             while (true) {
                 val queued = eventQueue.next()
-                if (process(queued)) unfinishedEvents -= queued else readAgainLater(queued)
+                if (process(queued)) {
+                    unfinishedEvents -= queued
+                    diagnostics.happened(LastTime.EVENT_HANDLED)
+                } else {
+                    readAgainLater(queued)
+                }
                 val isDone = unfinishedEvents.isEmpty()
                 // 要在記錄收到哪裡之前。每貼一則就讓出主執行緒：一次最多 38 則，這時打來的電話不能等全部貼完
                 prepareMissed(isDone)
