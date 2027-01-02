@@ -49,6 +49,9 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
 
     /** 事件收得到、內容卻讀不到。這時收到事件或問得到 App 都不代表好了，要真的讀到一則新的。 */
     private var isReadingBroken = false
+
+    /** 提示是因為讀不到內容，不是因為收不到。兩種要看到的證明不一樣。 */
+    private var isFailingToRead = false
     private var waitingSince: Moment? = null
     private var unreadSince: Moment? = null
 
@@ -75,7 +78,12 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         if (!isLive(isPreExisting)) return
         lastLiveAt = lastEventAt
         renewals = 0
-        if (!isReadingBroken) onRecovered()
+        onReceiving()
+    }
+
+    /** 收得到了。之前讀不到內容的話，次數要等真的讀到才歸零，否則「收得到、讀不到」會一直重新連線。 */
+    private fun onReceiving() {
+        if (!isReadingBroken) onRecovered() else if (!isFailingToRead) isFailing = false
     }
 
     /** iOS 剛連上時重送的舊通知，不一定標成舊的。 */
@@ -99,7 +107,8 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         waitingSince = now()
         unreadSince = null
         unread.clear()
-        if (isLive(isPreExisting)) onRecovered()
+        // 重列的讀得到，就不必再請使用者處理。次數不歸零：可能每次都只有剛連上時讀得到
+        if (isLive(isPreExisting)) onRecovered() else if (isFailingToRead) isFailing = false
     }
 
     /** 有一則試了幾次都讀不到，放棄了。 */
@@ -115,7 +124,7 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         if (isLastFailed) failures++
         if (result == LinkProbe.Result.PASSED) {
             failures = 0
-            if (!isReadingBroken) onRecovered()
+            onReceiving()
         }
     }
 
@@ -132,11 +141,11 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         if (isInCall && !hasPassed(latest(since, lastEventAt), LONGEST_CALL_MS)) return null
         if (isStuck(waiting)) {
             isReadingBroken = true
-            return recover()
+            return recover(isToRead = true)
         }
         if (waiting.isNotEmpty()) return null
         return when {
-            isConfirmed() -> recover()
+            isConfirmed() -> recover(isToRead = false)
             // 在查證之前：重新訂閱本來就會修好查得出來的問題。手錶醒得很短時一次只來得及做一件事，
             // 查證在前的話永遠輪不到保底
             isRenewalDue(since) -> Step.RENEW.also { renewals++ }
@@ -176,9 +185,10 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         return !isFailing && hasPassed(latest(since, lastLiveAt), pause)
     }
 
-    private fun recover(): Step? {
+    private fun recover(isToRead: Boolean): Step? {
         if (recoveries >= RECOVERY_PAUSES_MS.size) {
             isFailing = true
+            isFailingToRead = isToRead
             failures = 0
             return null
         }

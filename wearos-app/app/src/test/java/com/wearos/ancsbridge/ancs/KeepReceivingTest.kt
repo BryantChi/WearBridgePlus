@@ -1,6 +1,8 @@
 package com.wearos.ancsbridge.ancs
 
 import android.app.KeyguardManager
+import android.app.Notification
+import android.content.Intent
 import android.os.SystemClock
 import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ble.AncsConstants
@@ -380,6 +382,75 @@ class KeepReceivingTest : ReceivingHarness() {
         receive("讀不到二")
         minutes(7)
         assertEquals(1, resubscriptions)
+    }
+
+    /** 照提示寫的做。 */
+    private fun reconnectByHand() {
+        send(AncsService.ACTION_DISCONNECT)
+        pass(3)
+        service.get().onStartCommand(Intent(AncsService.ACTION_RECONNECT).putExtra(AncsService.EXTRA_ASKED_BY_USER, true), 0, 0)
+        pass(20)
+    }
+
+    private val isTold get() = isNotReceiving to (statusTexts.last() == app.getString(R.string.not_receiving))
+
+    /** 使用者照提示重新連線，真的好了，提示就要收掉；不能等到下一則新訊息，那可能是隔天。 */
+    @Test
+    fun `the notice goes away once the old notifications can be read`() {
+        connectAndReceive()
+        neverReads = { true }
+        repeatUntil({ isNotReceiving }) {
+            receive("壞")
+            minutes(3)
+        }
+        assertEquals("首頁與常駐通知", true to true, isTold)
+        neverReads = { false }
+        posts.clear()
+        reconnectByHand()
+        assertEquals("首頁與常駐通知", false to false, isTold)
+        assertTrue("$posts", posts.none { it.alerts })
+        val status = manager.activeNotifications.single { it.id == AncsService.SERVICE_NOTIFICATION_ID }.notification
+        assertTrue("不能震動", status.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+    }
+
+    /** 因為收不到而提示的，重列本來就收得到，不能證明好了。 */
+    @Test
+    fun `old notifications do not take back that nothing new arrives`() {
+        connectAndReceive()
+        breakLink(Fault.SILENT_FOREVER)
+        minutes(240)
+        breakLink(Fault.NONE)
+        reconnectByHand()
+        assertTrue(isDoneReading)
+        assertEquals("還沒查證", true to true, isTold)
+        pass(120)
+        assertEquals(false to false, isTold)
+    }
+
+    /** 每次重新連線都讀得到重列的，之後新的又讀不到：次數不能因此歸零，否則會一直重連。 */
+    @Test
+    fun `reading that only works right after connecting is not reconnected forever`() {
+        connectAndReceive()
+        val unreadable = HashSet<String>()
+        neverReads = { it in unreadable }
+        var number = 0
+        fun hours(count: Int) = repeat(count * 20) {
+            val before = resubscriptions
+            unreadable += "壞 ${++number}"
+            receive("壞 $number")
+            minutes(3)
+            if (resubscriptions > before) unreadable.clear()
+        }
+        hours(24)
+        println("RESULT|每次重連都讀得到重列、之後又壞掉，24 小時|重新訂閱 $resubscriptions 次，連線 ${iPhone.connectionAttempts} 次")
+        assertEquals(3, resubscriptions)
+        assertTrue(isNotReceiving)
+        unreadable.clear()
+        reconnectByHand()
+        assertFalse(isNotReceiving)
+        val attempts = iPhone.connectionAttempts
+        hours(2)
+        assertEquals("不再重連，再提示一次", attempts to true, iPhone.connectionAttempts to isNotReceiving)
     }
 
     // endregion

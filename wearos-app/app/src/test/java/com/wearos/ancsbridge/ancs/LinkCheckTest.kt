@@ -405,5 +405,56 @@ class LinkCheckTest {
         assertFalse("讀到新的一則就是好了", check.isFailing)
     }
 
+    private fun failToRead() = repeat(300) {
+        check.onEvent(isPreExisting = false)
+        check.onWaiting(isFirst = true)
+        check.onUnread(it.toLong())
+        run(1)
+    }
+
+    /** 讀得到重列的，只能收掉因為讀不到而提示的。兩種都不讓次數歸零。 */
+    @Test
+    fun `a relisted notification that can be read only takes back the notice about reading`() {
+        subscribe()
+        failToRead()
+        assertTrue(check.isFailing)
+        subscribe()
+        check.onChecked(Result.PASSED)
+        assertTrue("問得到 App 不代表讀得到內容", check.isFailing)
+        check.onRead(isPreExisting = true)
+        assertFalse(check.isFailing)
+        steps.clear()
+        failToRead()
+        assertEquals("次數早就用完了", 0, minutesOf(Step.RESUBSCRIBE, Step.RECONNECT).size)
+        assertTrue(check.isFailing)
+        check.onRead(isPreExisting = false)
+
+        failUntilItStops()
+        assertTrue(check.isFailing)
+        check.onRead(isPreExisting = true)
+        assertTrue("因為收不到而提示的", check.isFailing)
+    }
+
+    /** 讀不到之後又變成收不到：查證成功就收掉，但還沒有真的讀到，次數不歸零。 */
+    @Test
+    fun `a passed check takes back the notice about receiving even if reading broke before`() {
+        subscribe()
+        repeat(7) {
+            check.onEvent(isPreExisting = false)
+            check.onWaiting(isFirst = true)
+            check.onUnread(it.toLong())
+            run(1)
+        }
+        assertEquals(1, minutesOf(Step.RESUBSCRIBE).size)
+        subscribe()
+        failUntilItStops()
+        assertTrue(check.isFailing)
+        check.onChecked(Result.PASSED)
+        assertFalse(check.isFailing)
+        steps.clear()
+        failUntilItStops()
+        assertEquals(0, minutesOf(Step.RESUBSCRIBE, Step.RECONNECT).size)
+    }
+
     private operator fun List<Step>.minus(other: Step) = filter { it != other }
 }
