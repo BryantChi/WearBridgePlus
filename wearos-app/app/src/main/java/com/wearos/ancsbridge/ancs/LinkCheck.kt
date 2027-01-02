@@ -34,8 +34,11 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
     private var lastCheckAt: Moment? = null
     private var isCheckedSinceSubscribing = false
 
-    /** 連續幾次查證失敗。 */
+    /** 連續幾次查證失敗。中間問不出來的不算，也不會中斷。 */
     private var failures = 0
+
+    /** 最近一次就是失敗，不是問不出來。 */
+    private var isLastFailed = false
     private var recoveries = 0
     private var lastRecoveryAt: Moment? = null
     private var renewals = 0
@@ -105,13 +108,11 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
     fun onChecked(result: LinkProbe.Result) {
         lastCheckAt = now()
         isCheckedSinceSubscribing = true
-        when (result) {
-            LinkProbe.Result.PASSED -> {
-                failures = 0
-                if (!isReadingBroken) onRecovered()
-            }
-            LinkProbe.Result.NOT_SUBSCRIBED, LinkProbe.Result.NO_ANSWER -> failures++
-            LinkProbe.Result.UNKNOWN -> Unit
+        isLastFailed = result == LinkProbe.Result.NOT_SUBSCRIBED || result == LinkProbe.Result.NO_ANSWER
+        if (isLastFailed) failures++
+        if (result == LinkProbe.Result.PASSED) {
+            failures = 0
+            if (!isReadingBroken) onRecovered()
         }
     }
 
@@ -133,8 +134,10 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         if (isReading) return null
         return when {
             failures >= FAILURES_TO_RECOVER -> recover()
-            isCheckDue(since, isOpened) -> Step.CHECK
+            // 在查證之前：重新訂閱本來就會修好查得出來的問題。手錶醒得很短時一次只來得及做一件事，
+            // 查證在前的話永遠輪不到保底
             isRenewalDue(since) -> Step.RENEW.also { renewals++ }
+            isCheckDue(since, isOpened) -> Step.CHECK
             else -> null
         }
     }
@@ -149,13 +152,14 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         val isInDoubt = recoveries > 0 || isFailing
         if (isInDoubt && !isCheckedSinceSubscribing) return hasPassed(since, RELISTING_MS)
         val check = lastCheckAt
-        if (failures > 0 && check != null) return hasPassed(check, CHECK_AGAIN_MS)
+        // 問不出來就回到平常的間隔，否則會每兩分鐘一直查下去
+        if (isLastFailed && failures > 0 && check != null) return hasPassed(check, CHECK_AGAIN_MS)
         return hasPassed(latest(since, lastEventAt, check), if (isOpened) OPENED_MS else QUIET_MS)
     }
 
     private fun isRenewalDue(since: Moment): Boolean {
         val pause = RENEWAL_PAUSES_MS.getOrNull(renewals) ?: return false
-        return failures == 0 && !isFailing && hasPassed(latest(since, lastLiveAt), pause)
+        return !isFailing && hasPassed(latest(since, lastLiveAt), pause)
     }
 
     private fun recover(): Step? {

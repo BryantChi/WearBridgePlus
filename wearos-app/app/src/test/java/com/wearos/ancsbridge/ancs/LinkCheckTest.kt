@@ -128,7 +128,49 @@ class LinkCheckTest {
         assertEquals(listOf(62L to Step.CHECK, 64L to Step.CHECK, 65L to Step.RESUBSCRIBE), steps.take(3))
     }
 
-    /** 不知道不算失敗，也不能讓兩次失敗變成不連續而永遠湊不滿。 */
+    /** 失敗過一次，之後都問不出來：回到平常的間隔，不能每兩分鐘一直查下去。 */
+    @Test
+    fun `one failure and then not knowing`() {
+        subscribe()
+        val results = ArrayDeque(listOf(Result.NO_ANSWER))
+        run(24 * 60) { results.removeFirstOrNull() ?: Result.UNKNOWN }
+        println("RESULT|失敗一次之後都不知道，24 小時|查證 ${minutesOf(Step.CHECK).size} 次，保底 ${minutesOf(Step.RENEW)} 分")
+        assertEquals(listOf(30L, 32L, 62L, 92L), minutesOf(Step.CHECK).take(4))
+        assertTrue("${minutesOf(Step.CHECK).size}", minutesOf(Step.CHECK).size <= 49)
+        assertEquals("保底照常", 2, minutesOf(Step.RENEW).size)
+    }
+
+    /** 送出的要求沒有結果時，系統會擋住下一筆，所以兩次失敗中間常夾著問不出來的。 */
+    @Test
+    fun `not knowing in between does not hide the second failure`() {
+        subscribe()
+        val results = ArrayDeque(listOf(Result.NO_ANSWER, Result.UNKNOWN, Result.NO_ANSWER))
+        run(63) { results.removeFirst() }
+        assertEquals(listOf(30L to Step.CHECK, 32L to Step.CHECK, 62L to Step.CHECK, 63L to Step.RESUBSCRIBE), steps)
+    }
+
+    /** 手錶每次只醒一下子，一次只來得及做一件事。查證不能每次都搶在保底前面。 */
+    @Test
+    fun `the safety net gets its turn when the watch is awake only briefly`() {
+        for (result in listOf(Result.PASSED, Result.UNKNOWN, null)) {
+            steps.clear()
+            subscribe()
+            check.onEvent(isPreExisting = false).also { awake(2) }
+            check.onEvent(isPreExisting = false)
+            val results = ArrayDeque(listOfNotNull(Result.NO_ANSWER.takeIf { result == null }))
+            val start = elapsed
+            repeat(24) { // 12 小時多
+                asleep(31)
+                run(1) { results.removeFirstOrNull() ?: result ?: Result.UNKNOWN }
+            }
+            val renewals = minutesOf(Step.RENEW).map { it - start / 60_000 }
+            println("RESULT|每 32 分鐘醒 1 分鐘|${result ?: "失敗一次之後都不知道"}|保底 $renewals 分，查證 ${minutesOf(Step.CHECK).size} 次")
+            assertTrue("$result $renewals", renewals.first() <= 180 + 32)
+            check.onLost()
+        }
+    }
+
+    /** 不知道不算失敗。 */
     @Test
     fun `not knowing is no failure`() {
         subscribe()
