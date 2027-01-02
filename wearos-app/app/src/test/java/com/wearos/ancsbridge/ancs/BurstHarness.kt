@@ -118,6 +118,12 @@ abstract class BurstHarness {
         iPhone.accept()
     }
 
+    /** iPhone 的服務改變了，手錶在同一條連線上重新訂閱。測試類別的 shadows 要有 [ServiceGatt]。 */
+    protected fun subscribeAgain() {
+        iPhone.changeServices()
+        idleFor(Duration.ofSeconds(4))
+    }
+
     /**
      * 過了 [seconds] 秒。模擬環境的 currentTimeMillis 不會前進，所以改把連線開始與已收到事件的時間往回調，
      * 對程式來說是一樣的。

@@ -24,6 +24,11 @@ class ShownNotifications(
     private val unlisted = UnlistedNotice(context, group)
     private val ids = HashMap<Long, Int>()
 
+    internal val relisted = Relisted({ listed.keys }, unlisted) {
+        cancelId(it)
+        group.checkLater()
+    }
+
     /** 已經要求移除的。系統還沒處理時它們仍查得到，不能再移除並多算一次。 */
     private val pushedOut = HashSet<Int>()
 
@@ -64,10 +69,11 @@ class ShownNotifications(
     fun onConnected() {
         ids.clear()
         unlisted.onConnected()
+        relisted.onConnected()
     }
 
-    /** 同一次連線內，同一個編號再次顯示就是更新。 */
-    fun idFor(uid: Long): Int = ids.getOrPut(uid) { nextId++ }
+    /** 同一次連線內，同一個編號再次顯示就是更新。重列過的，更新的是原本那一張。 */
+    fun idFor(uid: Long): Int = ids.getOrPut(uid) { relisted.cardFor(uid) ?: nextId++ }
 
     /**
      * 系統限制每個 App 的通知數量，放滿時移除最舊的。
@@ -85,7 +91,9 @@ class ShownNotifications(
         }
         // 提醒過的使用者已經知道了。每來一則就算一次的話，數字會一直增加，看起來像漏收
         val uids = this.ids.entries.associate { it.value to it.key }
-        unlisted.add(leaving.filter { it.value.extras.getBoolean(MISSED) }.map { uids[it.key] })
+        unlisted.add(
+            leaving.filter { it.value.extras.getBoolean(MISSED) }.map { UnlistedNotice.Left(uids[it.key], relisted.cards[it.key]) }
+        )
     }
 
     /**
@@ -122,7 +130,9 @@ class ShownNotifications(
             newer + others.values.count { it.isOngoing || it.rank >= message.time } < capacity
         }
         makeRoomFor(chosen.map { idFor(it.notification.uid) }.toSet())
-        unlisted.add((missed - chosen.toSet()).map { it.notification.uid })
+        unlisted.add(
+            (missed - chosen.toSet()).map { UnlistedNotice.Left(it.notification.uid, RedeliveryFilter.keyOf(it.notification)) }
+        )
         unlisted.update(isDone = true) { (others.values.map { it.`when` } + chosen.map { it.time }).min() }
         return chosen.reversed()
     }
@@ -132,6 +142,7 @@ class ShownNotifications(
     fun cancel(uid: Long) {
         ids.remove(uid)?.let(::cancelId)
         unlisted.remove(uid)
+        relisted.onCleared(uid)
         group.checkLater()
     }
 

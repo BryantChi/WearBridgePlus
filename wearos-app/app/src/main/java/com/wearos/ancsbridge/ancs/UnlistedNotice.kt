@@ -21,8 +21,14 @@ class UnlistedNotice(private val context: Context, private val group: MessageGro
     private var waiting = 0
     private var waitingSince = 0L
 
-    /** 沒有列出的是哪幾則。只認得這次工作階段的編號，換了編號的只算在數字裡，不猜是哪一則。 */
-    private val uids = HashSet<Long>()
+    /**
+     * 沒有列出的一則。
+     * @param uid 這次工作階段的編號，換了就沒有了
+     * @param content 用來認出重列的是不是這一則，只放在記憶體。null 表示認不出來，只算在數字裡
+     */
+    class Left(var uid: Long?, val content: String?)
+
+    private val left = mutableListOf<Left>()
 
     private var posted = 0
     private var postedAt: Long? = null
@@ -35,24 +41,32 @@ class UnlistedNotice(private val context: Context, private val group: MessageGro
             manager.activeNotifications.find { it.id == NOTIFICATION_ID }?.notification?.extras?.getInt(NUMBER) ?: 0
         }
 
-    /** [added] 裡的 null 是上一個工作階段的，已經沒有編號。 */
-    fun add(added: List<Long?>) {
+    fun add(added: List<Left>) {
         if (added.isEmpty()) return
         if (waiting == 0) {
             waitingSince = SystemClock.elapsedRealtime()
-            if (number == 0) uids.clear() // 使用者滑掉了卡片，數字從零開始
+            if (number == 0) left.clear() // 使用者滑掉了卡片，數字從零開始
         }
         waiting += added.size
-        uids += added.filterNotNull()
+        left += added
     }
 
     /** iPhone 上已經清掉了，不必再去看。數字在下一次 [update] 才改。 */
     fun remove(uid: Long) {
-        if (uids.remove(uid)) waiting--
+        if (left.removeAll { it.uid == uid }) waiting--
     }
 
+    fun remove(content: String) {
+        if (left.removeAll { it.content == content }) waiting--
+    }
+
+    val contents: List<String> get() = left.mapNotNull { it.content }
+
+    /** 沒有列出的有幾則是這個內容。 */
+    fun count(content: String): Int = left.count { it.content == content }
+
     /** 之前的編號全部失效。 */
-    fun onConnected() = uids.clear()
+    fun onConnected() = left.forEach { it.uid = null }
 
     /**
      * 每讀完一則都要呼叫。一則一則更新沒有必要，也會用掉系統給 App 的更新次數，所以等到 [isDone]（全部讀完）才貼。
@@ -89,7 +103,7 @@ class UnlistedNotice(private val context: Context, private val group: MessageGro
 
     fun clear() {
         waiting = 0
-        uids.clear()
+        left.clear()
         postedAt = null
         manager.cancel(NOTIFICATION_ID)
     }

@@ -341,6 +341,7 @@ class AncsService : Service() {
         delay(STABLE_CONNECTION_MS)
         session.isSettled = true
         saveProgress()
+        updateUnlistedLater()
         linkKeeper.watch()
     }
 
@@ -740,7 +741,9 @@ class AncsService : Service() {
     /** 全部處理完才記錄收到哪裡：中途斷線的話，下次要從同一個地方重新找。 */
     private fun saveProgress() {
         val isAllDone = unfinishedEvents.isEmpty() && missedToShow.isEmpty()
-        if (isSessionActive && session.isSettled && isAllDone) missedMessages.save()
+        if (!isSessionActive || !session.isSettled || !isAllDone) return
+        missedMessages.save()
+        shownNotifications.relisted.onAllRead()
     }
 
     /** @return false 表示沒讀到內容，要再試一次 */
@@ -755,9 +758,11 @@ class AncsService : Service() {
             if (!event.isIncomingCall && ++queued.failedReads < READ_ATTEMPTS) return false
             diagnostics.record(DiagnosticEvent.NOTIFICATION_READ_FAILED)
             linkKeeper.onUnread()
+            if (!event.isIncomingCall) shownNotifications.relisted.onUnread(event.notificationUid)
             return true
         }
         linkKeeper.onRead(event.isPreExisting)
+        shownNotifications.relisted.onRead(notification)
         val time = AncsSession.parseDate(notification.date)
         val now = System.currentTimeMillis()
         val isOld = !event.isIncomingCall &&
@@ -888,6 +893,7 @@ class AncsService : Service() {
             isMissed = queued.isMissed,
             isLast = unfinishedEvents.size == 1
         )
+        shownNotifications.relisted.onShown(notifId, notification)
         diagnostics.record(DiagnosticEvent.NOTIFICATION_SHOWN)
         app.history.record(historyItem(notifId, notification, card), enabled = settings.keepHistory)
     }

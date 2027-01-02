@@ -77,27 +77,28 @@ class RedeliveryFilter(
         }
     }
 
-    private fun keyOf(notification: AncsNotification): String? {
-        val date = notification.date
-        if (date.isNullOrEmpty()) return null
-        return listOf(
-            notification.appIdentifier,
-            notification.title,
-            notification.subtitle.orEmpty(),
-            notification.message,
-            date
-        ).joinToString(SEPARATOR)
-    }
-
-    private companion object {
+    companion object {
         // 重送通常隔更久。一次傳來的照片實際隔多久還沒在手錶上量過
-        const val TOGETHER_MS = 3_000L
+        private const val TOGETHER_MS = 3_000L
 
-        val CALLS = setOf(
+        private val CALLS = setOf(
             AncsConstants.CATEGORY_INCOMING_CALL, AncsConstants.CATEGORY_MISSED_CALL, AncsConstants.CATEGORY_ACTIVE_CALL
         )
 
         // Unit separator: cannot appear in notification text, so fields can't run together
-        const val SEPARATOR = "\u001F"
+        private const val SEPARATOR = "\u001F"
+
+        /** 完全相同才是同一則。沒有時間就不能比，是 null。只能放在記憶體。 */
+        internal fun keyOf(notification: AncsNotification): String? {
+            val date = notification.date
+            if (date.isNullOrEmpty()) return null
+            return listOf(
+                notification.appIdentifier,
+                notification.title,
+                notification.subtitle.orEmpty(),
+                notification.message,
+                date
+            ).joinToString(SEPARATOR)
+        }
     }
 }
