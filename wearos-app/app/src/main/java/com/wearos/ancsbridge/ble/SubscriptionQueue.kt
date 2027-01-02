@@ -35,6 +35,8 @@ internal class SubscriptionQueue(
     }
 
     private val waiting = LinkedList<Entry>()
+
+    /** 已經送出、還沒有結果的。被系統拒絕、等著重試的不算，那時到的結果是更早之前送出的。 */
     private var writing: Entry? = null
     private var retry: Job? = null
 
@@ -61,36 +63,41 @@ internal class SubscriptionQueue(
             return false
         }
         waiting.add(Entry(characteristic.uuid, enables, descriptor))
-        if (writing == null) next()
+        if (writing == null && retry == null) next()
         return true
     }
 
     /**
      * 上一筆有結果了；要接著送下一筆時再呼叫 [next]。
+     *
+     * 同一個特徵值前後兩輪都會寫，只核對它分不出來。但系統要等前一筆有結果才收下一筆（BluetoothGatt 的
+     * mDeviceBusy），所以新的一筆既然已經送出，更早的結果一定都到過了。
+     *
      * @return 完成的那一筆。null 表示它是 [clear] 之前送出的，不能算數
      */
-    fun onWritten(): Entry? = writing.also { writing = null }
+    fun onWritten(uuid: UUID): Entry? = writing?.takeIf { it.uuid == uuid }?.also { writing = null }
 
     fun next() {
         val gatt = gatt() ?: return
+        if (retry != null) return
         val entry = waiting.poll() ?: return
-        writing = entry
+        writing = entry // 結果可能比 writeDescriptor 返回更早到
         entry.descriptor.value =
             if (entry.enables) BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE
         if (!gatt.writeDescriptor(entry.descriptor)) {
+            writing = null
             // The stack is busy with another GATT operation (a read, an ANCS request), so
             // no callback will come and the queue would stall. Try again shortly.
             if (++entry.refusals >= MAX_REFUSALS) {
                 Log.e(TAG, "writeDescriptor always rejected for ${entry.uuid}, skipping")
-                writing = null
                 return onRefused(entry.uuid)
             }
             Log.w(TAG, "writeDescriptor rejected for ${entry.uuid}, retrying")
             retry = scope.launch {
                 delay(RETRY_DELAY_MS)
+                retry = null
                 if (gatt() === gatt) {
                     waiting.addFirst(entry)
-                    writing = null
                     next()
                 }
             }
@@ -99,6 +106,7 @@ internal class SubscriptionQueue(
 
     fun clear() {
         retry?.cancel()
+        retry = null
         waiting.clear()
         writing = null
     }

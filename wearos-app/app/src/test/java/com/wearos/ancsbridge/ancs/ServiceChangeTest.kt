@@ -169,6 +169,29 @@ class ServiceChangeTest {
         assertTrue("$state", isConnected)
     }
 
+    /**
+     * 上一輪送出的還沒有結果，服務又改變了。系統同一時間只收一筆，所以新一輪的第一筆會先被拒絕、等著重試，
+     * 這時上一輪的結果才到。兩筆都是 Notification Source，只看特徵值分不出來；不能當成新一輪的結果，
+     * 否則會跳過取消，接著亂了順序。
+     */
+    @Test
+    fun `a late result from the previous round is not taken for the new one`() {
+        connect()
+        link.answersSubscriptions = false
+        link.takesOneAtATime = true
+        iPhone.changeServices()
+        pass(1)
+        assertEquals("前提", listOf(NS to false), link.writes)
+        iPhone.changeServices()
+        idleFor(Duration.ofMillis(2_100))
+        link.confirmSubscription()
+        assertEquals("還沒送出新的", listOf(NS to false), link.writes)
+        idleFor(Duration.ofMillis(300))
+        repeat(3) { link.confirmSubscription() }
+        assertEquals(listOf(NS to false, NS to false, DS to true, NS to true), link.writes)
+        assertTrue("$state", isConnected)
+    }
+
     /** 系統忙碌而等著重試的那一筆，屬於舊的服務。 */
     @Test
     fun `a subscription waiting to be retried is dropped when the services change`() {
@@ -737,6 +760,9 @@ class ServiceGatt : ShadowBluetoothGatt() {
     var refused: UUID? = null
     var refusals = 0
 
+    /** 前一筆還沒有結果時，拒絕下一筆。Android 就是這樣（BluetoothGatt 的 mDeviceBusy）。 */
+    var takesOneAtATime = false
+
     fun isReceiving(uuid: UUID) = uuid in registered && uuid in enabled
 
     fun forgetSubscriptions() {
@@ -808,7 +834,7 @@ class ServiceGatt : ShadowBluetoothGatt() {
 
     @Implementation
     public override fun writeDescriptor(descriptor: BluetoothGattDescriptor): Boolean {
-        if (isBusy) return false
+        if (isBusy || takesOneAtATime && unconfirmed.isNotEmpty()) return false
         @Suppress("DEPRECATION")
         val enable = descriptor.value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
         val uuid = descriptor.characteristic.uuid

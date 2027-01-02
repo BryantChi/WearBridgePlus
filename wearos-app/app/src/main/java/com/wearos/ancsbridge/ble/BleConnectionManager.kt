@@ -330,7 +330,7 @@ class BleConnectionManager(
             _dataSourceEvents.tryEmit(data)
         },
         onDescriptorWritten = { descriptor, status ->
-            val written = subscriptions.onWritten() ?: return@GattCallback // 服務改變之前送出的
+            val written = subscriptions.onWritten(descriptor.characteristic.uuid) ?: return@GattCallback // 服務改變之前送出的
             // 沒取消成功也沒關係：本來就沒有訂閱的話，iPhone 可能會拒絕
             if (!written.enables) return@GattCallback dataSourceChar?.let(::subscribeTo) ?: Unit
             if (status != BluetoothGatt.GATT_SUCCESS) {
