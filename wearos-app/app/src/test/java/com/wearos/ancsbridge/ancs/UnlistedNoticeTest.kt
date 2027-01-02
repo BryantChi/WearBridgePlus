@@ -93,6 +93,70 @@ class UnlistedNoticeTest : BurstHarness() {
         }
     }
 
+    /** 在 iPhone 上清掉沒列出的，手錶就不該再請使用者去看。一次清掉很多則時，卡片只更新一次。 */
+    @Test
+    fun `the number goes down when they are cleared on the iPhone`() {
+        catchUp()
+        answerAll()
+        val unlisted = (1..50).filter { uid -> app.messages.none { it.message == "補 ${fifty[uid - 1]}" } }
+        assertEquals("前提", UNLISTED, unlisted.size)
+        val before = cardPosts
+        unlisted.take(5).forEach { remove(it) }
+        idleFor(Duration.ofSeconds(2))
+        assertEquals(UNLISTED - 5, number)
+        assertEquals(before + 1, cardPosts)
+        unlisted.drop(5).forEach { remove(it) }
+        idleFor(Duration.ofSeconds(2))
+        assertNull("沒有了", card)
+        assertEquals("列出來的不受影響", LIMIT, app.messages.size)
+    }
+
+    /** 列出過又被較新的擠掉的也算。已列出的在 iPhone 清掉，和沒有列出的數字無關。 */
+    @Test
+    fun `those pushed out later are known too`() {
+        catchUp(fifty.take(LIMIT))
+        answerAll()
+        receiveNew(900)
+        receiveNew(901)
+        assertEquals(2, number)
+        sendMissed(fifty.drop(LIMIT), from = 100)
+        answerAll()
+        idleFor(Duration.ofSeconds(3))
+        val all = number
+        assertEquals(UNLISTED + 2, all)
+        remove(LIMIT) // 最舊的，第一個被擠掉
+        remove(1) // 還列著
+        idleFor(Duration.ofSeconds(2))
+        assertEquals(all - 1, number)
+    }
+
+    /** 重新連線後 iPhone 換了編號，不能把別則的移除算在它們頭上。 */
+    @Test
+    fun `numbers from an earlier connection are not guessed`() {
+        catchUp()
+        answerAll()
+        reconnect()
+        (1..50).forEach { remove(it) }
+        idleFor(Duration.ofSeconds(2))
+        assertEquals(UNLISTED, number)
+    }
+
+    /** 使用者滑掉卡片，數字從零開始。之前那些之後才清掉，不能從新的數字裡扣。 */
+    @Test
+    fun `a dismissed card starts from zero`() {
+        catchUp()
+        answerAll()
+        manager.cancel(CARD)
+        idleFor(Duration.ofSeconds(3))
+        sendMissed(fifty.map { it - HOUR * 9 }.take(3), from = 200)
+        answerAll()
+        idleFor(Duration.ofSeconds(3))
+        assertEquals("前提", 3, number)
+        (1..50).filter { uid -> app.messages.none { it.message == "補 ${fifty[uid - 1]}" } }.forEach { remove(it) }
+        idleFor(Duration.ofSeconds(2))
+        assertEquals(3, number)
+    }
+
     @Test
     fun `nothing is said when all of them fit`() {
         catchUp(fifty.take(LIMIT))

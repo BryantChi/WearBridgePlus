@@ -21,6 +21,9 @@ class UnlistedNotice(private val context: Context, private val group: MessageGro
     private var waiting = 0
     private var waitingSince = 0L
 
+    /** 沒有列出的是哪幾則。只認得這次工作階段的編號，換了編號的只算在數字裡，不猜是哪一則。 */
+    private val uids = HashSet<Long>()
+
     private var posted = 0
     private var postedAt: Long? = null
 
@@ -32,11 +35,24 @@ class UnlistedNotice(private val context: Context, private val group: MessageGro
             manager.activeNotifications.find { it.id == NOTIFICATION_ID }?.notification?.extras?.getInt(NUMBER) ?: 0
         }
 
-    fun add(count: Int) {
-        if (count == 0) return
-        if (waiting == 0) waitingSince = SystemClock.elapsedRealtime()
-        waiting += count
+    /** [added] 裡的 null 是上一個工作階段的，已經沒有編號。 */
+    fun add(added: List<Long?>) {
+        if (added.isEmpty()) return
+        if (waiting == 0) {
+            waitingSince = SystemClock.elapsedRealtime()
+            if (number == 0) uids.clear() // 使用者滑掉了卡片，數字從零開始
+        }
+        waiting += added.size
+        uids += added.filterNotNull()
     }
+
+    /** iPhone 上已經清掉了，不必再去看。數字在下一次 [update] 才改。 */
+    fun remove(uid: Long) {
+        if (uids.remove(uid)) waiting--
+    }
+
+    /** 之前的編號全部失效。 */
+    fun onConnected() = uids.clear()
 
     /**
      * 每讀完一則都要呼叫。一則一則更新沒有必要，也會用掉系統給 App 的更新次數，所以等到 [isDone]（全部讀完）才貼。
@@ -47,8 +63,9 @@ class UnlistedNotice(private val context: Context, private val group: MessageGro
     fun update(isDone: Boolean, oldest: () -> Long?) {
         if (waiting == 0 || !isDone && SystemClock.elapsedRealtime() - waitingSince < MissedBatch.LONGEST_MS) return
         val time = oldest()
-        if (time != null) post(number + waiting, time - 1)
+        val total = number + waiting
         waiting = 0
+        if (total <= 0) clear() else if (time != null) post(total, time - 1)
     }
 
     private fun post(number: Int, time: Long) {
@@ -72,6 +89,7 @@ class UnlistedNotice(private val context: Context, private val group: MessageGro
 
     fun clear() {
         waiting = 0
+        uids.clear()
         postedAt = null
         manager.cancel(NOTIFICATION_ID)
     }

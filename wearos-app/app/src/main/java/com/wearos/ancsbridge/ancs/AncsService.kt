@@ -51,6 +51,7 @@ import com.wearos.ancsbridge.ui.IncomingCallActivity
 import com.wearos.ancsbridge.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -98,6 +99,7 @@ class AncsService : Service() {
         private const val APP_NAME_TIMEOUT_MS = 1_500L
         private const val STABLE_CONNECTION_MS = 60_000L
         private const val NO_CALL = -1L
+        private const val UNLISTED_UPDATE_DELAY_MS = 1_000L
 
         /** Shared connection state observable by the ViewModel */
         private val _sharedConnectionState = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
@@ -152,6 +154,7 @@ class AncsService : Service() {
     // 排隊中、處理中與等待重試的事件。讀取內容和 App 名稱都要等 iPhone 回應，這段期間通知可能已在 iPhone 上被清除。
     private val unfinishedEvents = mutableListOf<QueuedEvent>()
     private val missedBatch = MissedBatch()
+    private var unlistedUpdate: Job? = null
 
     /** 決定要列出、還沒輪到的補收訊息。 */
     private val missedToShow = ArrayDeque<MissedBatch.Message>()
@@ -572,6 +575,7 @@ class AncsService : Service() {
                 missedToShow.removeAll { it.notification.uid == event.notificationUid }
                 shownNotifications.cancel(event.notificationUid)
                 redeliveryFilter.onRemoved(event.notificationUid)
+                updateUnlistedLater()
                 if (event.notificationUid == ongoingCallUid) {
                     Log.i(TAG, "Call in progress ended uid=${event.notificationUid}")
                     clearOngoingCall()
@@ -663,6 +667,15 @@ class AncsService : Service() {
         val left = (missed - chosen.toSet()).mapNotNull { it.historyItem() }
         if (left.isNotEmpty()) app.history.recordOlder(left, enabled = settings.keepHistory)
         missedToShow += chosen
+    }
+
+    /** 在 iPhone 上一次清掉很多則時，合併成一次更新。 */
+    private fun updateUnlistedLater() {
+        unlistedUpdate?.cancel()
+        unlistedUpdate = scope.launch {
+            delay(UNLISTED_UPDATE_DELAY_MS)
+            shownNotifications.updateUnlisted(isDone = unfinishedEvents.isEmpty())
+        }
     }
 
     private fun enqueue(queued: QueuedEvent) {
