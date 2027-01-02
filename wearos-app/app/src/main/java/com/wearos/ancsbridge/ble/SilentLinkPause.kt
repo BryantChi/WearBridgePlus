@@ -24,7 +24,8 @@ class SilentLinkPause {
 
     /**
      * 等到可以再接為止。delay 在手錶睡著時停住，只等一次的話，醒著一成時 15 分鐘會變成約 2.5 小時，
-     * 所以分成小段，醒來後看時間到了沒有。不會叫醒手錶。
+     * 所以分成小段，看時間到了沒有。不會叫醒手錶，時間到了之後，還要再醒著最多 [LOOK_EVERY_MS] 才會繼續；
+     * 每次只醒一下就又睡著的話，這幾秒要醒來好幾次才湊得滿。
      */
     suspend fun await() {
         while (remainingMs > 0) delay(minOf(remainingMs, LOOK_EVERY_MS))
