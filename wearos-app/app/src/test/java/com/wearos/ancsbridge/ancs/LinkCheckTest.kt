@@ -105,6 +105,7 @@ class LinkCheckTest {
     @Test
     fun `nothing is asked while messages are being read or the iPhone is gone`() {
         subscribe()
+        check.onWaiting(isFirst = true)
         awake(4)
         asleep(300)
         assertNull(check.nextStep(isReading = true, isOpened = true))
@@ -232,6 +233,90 @@ class LinkCheckTest {
         subscribe()
         run(4 * 60) { Result.UNKNOWN }
         assertEquals(1, minutesOf(Step.RENEW).size)
+    }
+
+    // --- 讀取卡住 ---
+
+    @Test
+    fun `reading that gets nowhere for five minutes awake leads to a recovery`() {
+        subscribe()
+        check.onWaiting(isFirst = true)
+        asleep(300)
+        run(4, isReading = true)
+        assertTrue("睡著的時間不算", steps.isEmpty())
+        run(1, isReading = true)
+        assertEquals(listOf(Step.RESUBSCRIBE), steps.map { it.second })
+    }
+
+    /** 一直有新的排進來，前面的卻沒有讀完：不能每來一則就重新計時。 */
+    @Test
+    fun `more messages arriving do not hide that reading is stuck`() {
+        subscribe()
+        check.onWaiting(isFirst = true)
+        repeat(5) {
+            run(1, isReading = true)
+            check.onWaiting(isFirst = false)
+        }
+        assertEquals(listOf(Step.RESUBSCRIBE), steps.map { it.second })
+    }
+
+    /** 大量補收很久才讀完，但一直有進展。 */
+    @Test
+    fun `slow progress is not stuck`() {
+        subscribe()
+        check.onWaiting(isFirst = true)
+        repeat(20) {
+            run(4, isReading = true)
+            check.onRead(isPreExisting = true)
+            check.onWaiting(isFirst = false)
+        }
+        assertTrue("$steps", steps.isEmpty())
+    }
+
+    /** 一則讀不到、其他照常：不恢復。很久以後又來一則，也不能拿之前的時間來算。 */
+    @Test
+    fun `a single unreadable message is not stuck`() {
+        subscribe()
+        check.onWaiting(isFirst = true)
+        check.onUnread()
+        run(200)
+        check.onWaiting(isFirst = true)
+        run(1, isReading = true)
+        check.onRead(isPreExisting = false)
+        check.onWaiting(isFirst = true)
+        check.onUnread()
+        run(20)
+        assertTrue("$steps", minutesOf(Step.RESUBSCRIBE, Step.RECONNECT).isEmpty())
+    }
+
+    @Test
+    fun `two unreadable messages in a row are stuck`() {
+        subscribe()
+        repeat(2) {
+            check.onWaiting(isFirst = true)
+            check.onUnread()
+        }
+        run(4)
+        assertTrue("$steps", steps.isEmpty())
+        run(1)
+        assertEquals(listOf(Step.RESUBSCRIBE), steps.map { it.second })
+    }
+
+    /** 事件照常送來、App 也問得到，只有內容讀不到：那些都不能讓次數歸零，否則每五分鐘就重來一次。 */
+    @Test
+    fun `broken reading is limited even though events and answers arrive`() {
+        subscribe()
+        repeat(24 * 60) {
+            check.onEvent(isPreExisting = false)
+            check.onWaiting(isFirst = true)
+            check.onUnread()
+            check.onChecked(Result.PASSED)
+            run(1)
+        }
+        assertEquals(listOf(Step.RESUBSCRIBE, Step.RECONNECT, Step.RECONNECT), steps.map { it.second } - Step.CHECK)
+        assertTrue(check.isFailing)
+        check.onRead(isPreExisting = false)
+        assertFalse("讀到新的一則就是好了", check.isFailing)
     }
 
     private operator fun List<Step>.minus(other: Step) = filter { it != other }

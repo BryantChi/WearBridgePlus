@@ -62,6 +62,12 @@ internal class LinkKeeper(
         update { onEvent(isPreExisting) }
     }
 
+    fun onWaiting(isFirst: Boolean) = update { onWaiting(isFirst) }
+
+    fun onRead(isPreExisting: Boolean) = update { onRead(isPreExisting) }
+
+    fun onUnread() = update { onUnread() }
+
     private inline fun update(change: LinkCheck.() -> Unit) {
         check.change()
         _isFailing.value = check.isFailing

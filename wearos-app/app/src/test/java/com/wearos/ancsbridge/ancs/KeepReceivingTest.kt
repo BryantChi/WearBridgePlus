@@ -225,6 +225,38 @@ class KeepReceivingTest : ReceivingHarness() {
 
     // endregion
 
+    // region 讀取
+
+    @Test
+    fun `reading that gets nowhere is recovered`() {
+        connectAndReceive()
+        var isStalled = true
+        neverReads = { isStalled }
+        repeat(4) { receive("卡住 $it") }
+        minutes(5)
+        isStalled = false
+        minutes(4)
+        assertEquals(1, resubscriptions)
+        assertTrue("$listed", listed.containsAll(List(4) { "卡住 $it" }))
+        assertEquals(1, iPhone.connectionAttempts)
+    }
+
+    @Test
+    fun `one message that cannot be read does not lead to a recovery`() {
+        connectAndReceive()
+        neverReads = { it == "讀不到" }
+        receive("讀不到")
+        repeat(20) {
+            minutes(2)
+            receive("照常 $it")
+        }
+        assertEquals(1, count(DiagnosticEvent.NOTIFICATION_READ_FAILED))
+        assertEquals(0, resubscriptions)
+        assertEquals(20, posts.size)
+    }
+
+    // endregion
+
     // region 重列
 
     /** 走到保底重新訂閱，iPhone 剛把 400 則重列完，手錶還沒開始讀。 */

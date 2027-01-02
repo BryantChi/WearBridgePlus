@@ -719,6 +719,7 @@ class AncsService : Service() {
     }
 
     private fun enqueue(queued: QueuedEvent) {
+        linkKeeper.onWaiting(isFirst = unfinishedEvents.isEmpty())
         unfinishedEvents += queued
         eventQueue.add(queued, isOld = queued.isOld)
     }
@@ -746,8 +747,10 @@ class AncsService : Service() {
             // 來電一收到就響鈴了，內容只是補上姓名。晚幾秒才讀到的話可能已經接聽或拒接，不能又響一次
             if (!event.isIncomingCall && ++queued.failedReads < READ_ATTEMPTS) return false
             diagnostics.record(DiagnosticEvent.NOTIFICATION_READ_FAILED)
+            linkKeeper.onUnread()
             return true
         }
+        linkKeeper.onRead(event.isPreExisting)
         val time = AncsSession.parseDate(notification.date)
         val now = System.currentTimeMillis()
         val isOld = !event.isIncomingCall &&

@@ -44,10 +44,19 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
     var isFailing = false
         private set
 
+    /** 事件收得到、內容卻讀不到。這時收到事件或問得到 App 都不代表好了，要真的讀到一則新的。 */
+    private var isReadingBroken = false
+    private var waitingSince: Moment? = null
+    private var unreadSince: Moment? = null
+    private var unread = 0
+
     fun onSubscribed() {
         subscribedAt = now()
         isCheckedSinceSubscribing = false
         failures = 0
+        waitingSince = null
+        unreadSince = null
+        unread = 0
     }
 
     fun onLost() {
@@ -61,7 +70,7 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         if (!isLive(isPreExisting)) return
         lastLiveAt = lastEventAt
         renewals = 0
-        onRecovered()
+        if (!isReadingBroken) onRecovered()
     }
 
     /** iOS 剛連上時重送的舊通知，不一定標成舊的。 */
@@ -73,6 +82,24 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
     private fun onRecovered() {
         recoveries = 0
         isFailing = false
+        isReadingBroken = false
+    }
+
+    /** 有一則要讀內容。[isFirst]：前面沒有別的在等。 */
+    fun onWaiting(isFirst: Boolean) {
+        if (isFirst) waitingSince = now()
+    }
+
+    fun onRead(isPreExisting: Boolean) {
+        waitingSince = now()
+        unreadSince = null
+        unread = 0
+        if (isLive(isPreExisting)) onRecovered()
+    }
+
+    /** 有一則試了幾次都讀不到，放棄了。 */
+    fun onUnread() {
+        if (unread++ == 0) unreadSince = now()
     }
 
     fun onChecked(result: LinkProbe.Result) {
@@ -81,7 +108,7 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         when (result) {
             LinkProbe.Result.PASSED -> {
                 failures = 0
-                onRecovered()
+                if (!isReadingBroken) onRecovered()
             }
             LinkProbe.Result.NOT_SUBSCRIBED, LinkProbe.Result.NO_ANSWER -> failures++
             LinkProbe.Result.UNKNOWN -> Unit
@@ -99,6 +126,10 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
     fun nextStep(isReading: Boolean, isInCall: Boolean = false, isOpened: Boolean = false): Step? {
         val since = subscribedAt ?: return null
         if (isInCall && !hasPassed(latest(since, lastEventAt), LONGEST_CALL_MS)) return null
+        if (isStuck(isReading)) {
+            isReadingBroken = true
+            return recover()
+        }
         if (isReading) return null
         return when {
             failures >= FAILURES_TO_RECOVER -> recover()
@@ -106,6 +137,12 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
             isRenewalDue(since) -> Step.RENEW.also { renewals++ }
             else -> null
         }
+    }
+
+    /** 一直沒有讀完任何一則。用醒著的時間：睡著時讀取也停住，不能一醒來就以為卡住了。 */
+    private fun isStuck(isReading: Boolean): Boolean {
+        fun Moment?.isLongAgo() = this != null && now().uptime - uptime >= STUCK_MS
+        return isReading && waitingSince.isLongAgo() || unread >= UNREAD_TO_RECOVER && unreadSince.isLongAgo()
     }
 
     private fun isCheckDue(since: Moment, isOpened: Boolean): Boolean {
@@ -159,5 +196,11 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
 
         /** 保底。查證問不出「iPhone 會不會推送」，只能重新訂閱。每次都要把通知中心重讀一遍，所以只做兩次。 */
         val RENEWAL_PAUSES_MS = listOf(3 * 60 * 60_000L, 6 * 60 * 60_000L)
+
+        /** 一則讀取失敗到放棄約 18 秒；大量補收時也一直有進展。 */
+        const val STUCK_MS = 5 * 60_000L
+
+        /** 單獨一則讀不到，可能只是那一則的問題。 */
+        const val UNREAD_TO_RECOVER = 2
     }
 }
