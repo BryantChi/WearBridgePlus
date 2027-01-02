@@ -69,8 +69,6 @@ class BleConnectionManager(
         // 連線還在，換用新位址應該馬上就接上
         private const val MOVED_LINK_TIMEOUT_MS = 10_000L
         // iPhone 就在旁邊時幾秒內會有結果；再等下去，使用者會以為按了沒反應
-        /** Without these there is no ANCS session. */
-        private val REQUIRED = setOf(AncsConstants.DATA_SOURCE_UUID, AncsConstants.NOTIFICATION_SOURCE_UUID)
         private const val REACH_OUT_TIMEOUT_MS = 15_000L
         /** 要求斷線後，系統多久沒有回覆就自己放掉。 */
         private const val DISCONNECT_TIMEOUT_MS = 5_000L
@@ -88,26 +86,15 @@ class BleConnectionManager(
     val session: StateFlow<Subscription?> = _session.asStateFlow()
     private var sessions = 0
 
-    // 不設上限：剛連上時，iPhone 會把通知中心的上百則一口氣送來，放不下的會直接消失
-    private val _notificationSourceEvents = MutableSharedFlow<ByteArray>(extraBufferCapacity = Int.MAX_VALUE)
-    val notificationSourceEvents: SharedFlow<ByteArray> = _notificationSourceEvents.asSharedFlow()
-
-    private val _dataSourceEvents = MutableSharedFlow<ByteArray>(extraBufferCapacity = Int.MAX_VALUE)
-    val dataSourceEvents: SharedFlow<ByteArray> = _dataSourceEvents.asSharedFlow()
-
     private val _callStateEvents = MutableSharedFlow<ByteArray>(extraBufferCapacity = 16)
     val callStateEvents: SharedFlow<ByteArray> = _callStateEvents.asSharedFlow()
-
-    /** iPhone 拒絕了一筆「讀取」請求（例如通知已不存在）；不包含接聽、清除等操作的失敗。 */
-    private val _readRequestRejections = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
-    val readRequestRejections: SharedFlow<Unit> = _readRequestRejections.asSharedFlow()
-    private var lastControlPointCommand = -1
 
     /** 快速回覆已經送出，但 iPhone 沒有收下。 */
     private val _quickReplyFailures = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val quickReplyFailures: SharedFlow<Unit> = _quickReplyFailures.asSharedFlow()
 
     private var gatt: BluetoothGatt? = null
+    val ancs = AncsClient { gatt }
 
     /** Apple Media Service client (music control), sharing this GATT connection. */
     val ams = AmsClient(scope) { gatt }
@@ -163,7 +150,6 @@ class BleConnectionManager(
     private val subscriptions = SubscriptionQueue(scope, ::onSubscriptionRefused) { gatt }
     private val companion = CompanionClient(subscriptions) { gatt }
     private val gapName = GapDeviceName { gatt }
-    private val subscriptionReader = SubscriptionReader { gatt }
     private val resubscription = Resubscription(
         scope,
         forget = ::forgetServices,
@@ -184,9 +170,6 @@ class BleConnectionManager(
     val silentLinkPause = SilentLinkPause()
 
     private var serviceDiscoveryRetries = 0
-    private var notificationSourceChar: BluetoothGattCharacteristic? = null
-    private var controlPointChar: BluetoothGattCharacteristic? = null
-    private var dataSourceChar: BluetoothGattCharacteristic? = null
 
     // Bond events come for every device the watch pairs with (earbuds...): only the iPhone's matter.
     private fun isTarget(device: BluetoothDevice) = device.address == targetDevice?.address
@@ -232,11 +215,9 @@ class BleConnectionManager(
             // subscribed before the bond completes, and iOS drops those subscriptions: no
             // notifications arrive until the next connection. Forget them so the rediscovery
             // below subscribes again on the bonded link.
-            if (notificationSourceChar != null || dataSourceChar != null) {
+            if (ancs.notificationSource != null || ancs.dataSource != null) {
                 Log.i(TAG, "ANCS was subscribed before the bond completed: subscribing again")
-                notificationSourceChar = null
-                controlPointChar = null
-                dataSourceChar = null
+                ancs.forget()
             }
             Log.i(TAG, "Bond completed as ${device.logId}")
             subscribeAfterBonding(device)
@@ -294,7 +275,7 @@ class BleConnectionManager(
         onServicesDiscoveredCallback = { gatt, status ->
             if (resubscription.isPausing) return@GattCallback // 服務又改變了，這次找到的已經不能用
             // 這次連線可能尋找兩次（MTU 回報了兩次）。已經開始訂閱的話，計時的是訂閱，不能停掉
-            if (notificationSourceChar == null) silenceTimeout?.cancel()
+            if (ancs.notificationSource == null) silenceTimeout?.cancel()
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 Log.e(TAG, "Service discovery failed: $status")
                 if (resubscription.isActive) return@GattCallback resubscription.request()
@@ -323,7 +304,7 @@ class BleConnectionManager(
             serviceDiscoveryRetries = 0
 
             // If already subscribed (rediscovery for companion service), just read companion
-            if (notificationSourceChar != null && dataSourceChar != null) {
+            if (ancs.notificationSource != null && ancs.dataSource != null) {
                 Log.i(TAG, "ANCS already subscribed, checking companion service")
                 companion.readStatus()
                 return@GattCallback
@@ -331,16 +312,12 @@ class BleConnectionManager(
 
             subscribe(gatt, ancsService)
         },
-        onNotificationSourceChanged = { data ->
-            _notificationSourceEvents.tryEmit(data)
-        },
-        onDataSourceChanged = { data ->
-            _dataSourceEvents.tryEmit(data)
-        },
+        onNotificationSourceChanged = ancs::onNotificationSource,
+        onDataSourceChanged = ancs::onDataSource,
         onDescriptorWritten = { descriptor, status ->
             val written = subscriptions.onWritten(descriptor.characteristic.uuid) ?: return@GattCallback // 服務改變之前送出的
             // 沒取消成功也沒關係：本來就沒有訂閱的話，iPhone 可能會拒絕
-            if (!written.enables) return@GattCallback dataSourceChar?.let(::subscribeTo) ?: Unit
+            if (!written.enables) return@GattCallback ancs.dataSource?.let(::subscribeTo) ?: Unit
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 Log.e(TAG, "Descriptor write failed: $status for ${descriptor.characteristic.uuid}, bond=${gatt?.device?.bondState}")
                 return@GattCallback onSubscriptionRefused(descriptor.characteristic.uuid)
@@ -350,7 +327,7 @@ class BleConnectionManager(
             when (charUuid) {
                 AncsConstants.DATA_SOURCE_UUID -> {
                     Log.i(TAG, "Subscribed to Data Source, now subscribing to Notification Source")
-                    notificationSourceChar?.let(::subscribeTo)
+                    ancs.notificationSource?.let(::subscribeTo)
                 }
                 AncsConstants.NOTIFICATION_SOURCE_UUID -> {
                     Log.i(TAG, "Subscribed to Notification Source — ANCS session active!")
@@ -393,11 +370,7 @@ class BleConnectionManager(
         onCharacteristicWritten = { characteristic, status ->
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 Log.e(TAG, "Characteristic write failed: $status for ${characteristic.uuid}")
-                if (characteristic.uuid == AncsConstants.CONTROL_POINT_UUID &&
-                    lastControlPointCommand != AncsConstants.COMMAND_PERFORM_NOTIFICATION_ACTION
-                ) {
-                    _readRequestRejections.tryEmit(Unit)
-                }
+                ancs.onWriteFailed(characteristic.uuid)
                 if (characteristic.uuid == AncsConstants.QUICK_REPLY_CHARACTERISTIC_UUID) _quickReplyFailures.tryEmit(Unit)
             }
             ams.onCharacteristicWritten(characteristic.uuid, status)
@@ -406,7 +379,7 @@ class BleConnectionManager(
             Log.i(TAG, "MTU negotiated: $mtu (status=$status)")
             // After MTU negotiation, discover services.
             // 同一次連線可能收到不只一次回報。找到 ANCS 後不能再找：尋找期間系統會丟掉送來的通知
-            if (notificationSourceChar == null && !resubscription.isActive) gatt?.discoverServices()
+            if (ancs.notificationSource == null && !resubscription.isActive) gatt?.discoverServices()
         },
         onCharacteristicReadCallback = { characteristic, value ->
             val name = gapName.onRead(characteristic.uuid, value)
@@ -422,10 +395,10 @@ class BleConnectionManager(
             ams.onCharacteristicChanged(uuid, data)
         },
         onServicesChanged = { gatt ->
-            if (notificationSourceChar != null) record(DiagnosticEvent.SERVICES_CHANGED, null)
+            if (ancs.notificationSource != null) record(DiagnosticEvent.SERVICES_CHANGED, null)
             // ANCS 不保證一直存在（例如 iPhone 重新開機後還沒解鎖）。它出現時 iPhone 會通知，不必等下一次重連
             when {
-                notificationSourceChar == null && !resubscription.isActive -> gatt.discoverServices()
+                ancs.notificationSource == null && !resubscription.isActive -> gatt.discoverServices()
                 // 配對途中不能打斷，等訂閱完成再重來
                 _connectionState.value is ConnectionState.Bonding || movedTo != null -> changedWhilePairing = true
                 else -> resubscription.request()
@@ -433,7 +406,7 @@ class BleConnectionManager(
         }
     ).also {
         it.isCurrent = { link -> link === gatt }
-        it.onDescriptorReadCallback = subscriptionReader::onRead
+        it.onDescriptorReadCallback = ancs.subscriptionReader::onRead
     }
 
     /** 要求配對；完成後由 [bondStateReceiver] 重新探索服務並訂閱。 */
@@ -480,13 +453,8 @@ class BleConnectionManager(
      * 重新訂閱時先取消 Notification Source：取消才會結束舊的工作階段（Apple 的規格），
      * 之後 iPhone 把通知中心重列一次，中間漏掉的才補得回來。
      */
-    private fun subscribe(gatt: BluetoothGatt, ancs: BluetoothGattService) {
-        notificationSourceChar = ancs.getCharacteristic(AncsConstants.NOTIFICATION_SOURCE_UUID)
-        controlPointChar = ancs.getCharacteristic(AncsConstants.CONTROL_POINT_UUID)
-        dataSourceChar = ancs.getCharacteristic(AncsConstants.DATA_SOURCE_UUID)
-
-        // 少了 Control Point 的話訂閱得到，但要不到任何內容
-        if (notificationSourceChar == null || dataSourceChar == null || controlPointChar == null) {
+    private fun subscribe(gatt: BluetoothGatt, service: BluetoothGattService) {
+        if (!ancs.find(service)) {
             Log.e(TAG, "Missing ANCS characteristics")
             if (resubscription.isActive) return resubscription.request()
             _connectionState.value = ConnectionState.Error(context.getString(R.string.error_ancs_incomplete))
@@ -494,14 +462,14 @@ class BleConnectionManager(
             return
         }
         if (resubscription.isActive) {
-            if (!subscriptions.remove(notificationSourceChar!!)) onSubscribeFailed()
+            if (!subscriptions.remove(ancs.notificationSource!!)) onSubscribeFailed()
             return
         }
         // 配對途中有自己的時限，見 [subscribeAfterBonding]
         if (_connectionState.value is ConnectionState.Connecting) {
             giveUpAfter(SUBSCRIBE_TIMEOUT_MS, gatt)
         }
-        subscribeTo(dataSourceChar!!)
+        subscribeTo(ancs.dataSource!!)
     }
 
     private fun subscribeTo(characteristic: BluetoothGattCharacteristic) {
@@ -510,7 +478,7 @@ class BleConnectionManager(
 
     /** 音樂與通話狀態沒有也沒關係，跳過它，後面的才輪得到。 */
     private fun onSubscriptionRefused(uuid: UUID) {
-        if (uuid in REQUIRED) return onSubscribeFailed()
+        if (uuid in AncsClient.REQUIRED) return onSubscribeFailed()
         if (uuid == AmsConstants.ENTITY_UPDATE_UUID) ams.dropKeptState() // 之後不會再更新
         subscriptions.next()
     }
@@ -617,7 +585,7 @@ class BleConnectionManager(
             reconnectJob = scope.launch {
                 delay(nextReconnectDelay())
                 // 重新訂閱時也沒有，但那是 ANCS 出現過之後的事，有自己的時限
-                if (this@BleConnectionManager.gatt === gatt && notificationSourceChar == null && !resubscription.isActive) {
+                if (this@BleConnectionManager.gatt === gatt && ancs.notificationSource == null && !resubscription.isActive) {
                     gatt.disconnect()
                 }
             }
@@ -829,21 +797,6 @@ class BleConnectionManager(
         _connectionState.value = ConnectionState.Disconnected(context.getString(R.string.error_bluetooth_off))
     }
 
-    /**
-     * Write to the ANCS Control Point characteristic.
-     */
-    fun writeControlPoint(data: ByteArray): Boolean {
-        val gatt = this.gatt ?: return false
-        val char = controlPointChar ?: return false
-
-        char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-        char.value = data
-        // 被系統拒絕的寫入不會有 callback，所以只在成功送出時記錄
-        return gatt.writeCharacteristic(char).also { sent ->
-            if (sent) lastControlPointCommand = data[0].toInt()
-        }
-    }
-
     /** 已連線卻收不到通知：在同一條連線上重新尋找服務並訂閱，iPhone 會把通知中心重列一次。 */
     fun resubscribe() {
         // 沒有工作階段時，正在做的事本來就會訂閱
@@ -856,10 +809,6 @@ class BleConnectionManager(
         link.disconnect()
         giveUpAfter(DISCONNECT_TIMEOUT_MS, link)
     }
-
-    /** iPhone 上的通知訂閱是不是還開著。 */
-    internal suspend fun readSubscription(): SubscriptionReader.State =
-        notificationSourceChar?.let { subscriptionReader.read(it) } ?: SubscriptionReader.State.UNKNOWN
 
     private fun resolveDeviceName(): String =
         gapName.known ?: (targetDevice ?: gatt?.device)?.displayName ?: "iPhone"
@@ -909,9 +858,7 @@ class BleConnectionManager(
         silenceTimeout?.cancel()
         optionalServices?.cancel()
         changedWhilePairing = false
-        notificationSourceChar = null
-        controlPointChar = null
-        dataSourceChar = null
+        ancs.forget()
         subscriptions.clear()
         _session.value = null
         ams.reset(keepState = resubscription.isBrief)

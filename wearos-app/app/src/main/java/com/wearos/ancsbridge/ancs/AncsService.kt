@@ -137,7 +137,7 @@ class AncsService : Service() {
     private val requester = AncsRequester { data -> writeControlPointWithRetry(data) }
     private val linkKeeper = LinkKeeper(
         scope,
-        LinkProbe({ connectionManager.readSubscription() }, requester, onPassed = { connectionManager.silentLinkPause.reset() }),
+        LinkProbe({ connectionManager.ancs.readSubscription() }, requester, onPassed = { connectionManager.silentLinkPause.reset() }),
         isInCall = { callUid != NO_CALL || ongoingCallUid != NO_CALL },
         isReading = { unfinishedEvents.isNotEmpty() },
         renew = { isNewLink -> if (isNewLink) connectionManager.startOver() else connectionManager.resubscribe() },
@@ -230,17 +230,17 @@ class AncsService : Service() {
 
         // Listen for Notification Source events
         scope.launch {
-            connectionManager.notificationSourceEvents.collect { data ->
+            connectionManager.ancs.notificationSourceEvents.collect { data ->
                 handleNotificationSourceEvent(data)
             }
         }
 
         // Listen for Data Source events
         scope.launch {
-            connectionManager.dataSourceEvents.collect { data -> requester.onDataSource(data) }
+            connectionManager.ancs.dataSourceEvents.collect { data -> requester.onDataSource(data) }
         }
         scope.launch {
-            connectionManager.readRequestRejections.collect { requester.onRequestRejected() }
+            connectionManager.ancs.readRequestRejections.collect { requester.onRequestRejected() }
         }
         scope.launch {
             connectionManager.quickReplyFailures.collect { reportFailedAction() }
@@ -1071,7 +1071,7 @@ class AncsService : Service() {
      * after a call is answered from the watch, whose action write is still in flight.
      */
     private suspend fun writeControlPointWithRetry(data: ByteArray): Boolean =
-        retryWrite { connectionManager.writeControlPoint(data) }
+        retryWrite { connectionManager.ancs.writeControlPoint(data) }
 
     private suspend fun retryWrite(write: () -> Boolean): Boolean {
         repeat(WRITE_ATTEMPTS) { attempt ->

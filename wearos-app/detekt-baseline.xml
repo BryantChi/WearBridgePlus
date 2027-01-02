@@ -12,7 +12,6 @@
     <ID>Indentation:DataSourceAssembler.kt$DataSourceAssembler$ </ID>
     <ID>Indentation:NotificationSourceParser.kt$NotificationSourceParser$ </ID>
     <ID>LargeClass:AncsService.kt$AncsService : Service</ID>
-    <ID>LargeClass:BleConnectionManager.kt$BleConnectionManager</ID>
     <ID>LongMethod:AncsService.kt$AncsService$@SuppressLint("WakelockTimeout") private fun showIncomingCall(notification: AncsNotification)</ID>
     <ID>LongMethod:AncsService.kt$AncsService$override fun onCreate()</ID>
     <ID>LongMethod:AncsService.kt$AncsService$private fun handleNotificationSourceEvent(data: ByteArray)</ID>
