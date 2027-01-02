@@ -133,7 +133,7 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         }
         if (isReading) return null
         return when {
-            failures >= FAILURES_TO_RECOVER -> recover()
+            isConfirmed() -> recover()
             // 在查證之前：重新訂閱本來就會修好查得出來的問題。手錶醒得很短時一次只來得及做一件事，
             // 查證在前的話永遠輪不到保底
             isRenewalDue(since) -> Step.RENEW.also { renewals++ }
@@ -148,12 +148,22 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
         return isReading && waitingSince.isLongAgo() || unread >= UNREAD_TO_RECOVER && unreadSince.isLongAgo()
     }
 
+    /** 連續失敗，而且最近一次是在可以恢復之後查的。等了半小時的話，中途可能已經好了，不能照舊的結果斷線。 */
+    private fun isConfirmed(): Boolean {
+        val check = lastCheckAt ?: return false
+        return failures >= FAILURES_TO_RECOVER && isLastFailed && check.elapsed >= recoverableAt
+    }
+
+    private val recoverableAt get() = (lastRecoveryAt?.elapsed ?: 0) + (RECOVERY_PAUSES_MS.getOrNull(recoveries) ?: 0)
+
     private fun isCheckDue(since: Moment, isOpened: Boolean): Boolean {
         val isInDoubt = recoveries > 0 || isFailing
         if (isInDoubt && !isCheckedSinceSubscribing) return hasPassed(since, RELISTING_MS)
         val check = lastCheckAt
         // 問不出來就回到平常的間隔，否則會每兩分鐘一直查下去
-        if (isLastFailed && failures > 0 && check != null) return hasPassed(check, CHECK_AGAIN_MS)
+        if (isLastFailed && failures > 0 && check != null) {
+            return if (failures < FAILURES_TO_RECOVER) hasPassed(check, CHECK_AGAIN_MS) else now().elapsed >= recoverableAt
+        }
         return hasPassed(latest(since, lastEventAt, check), if (isOpened) OPENED_MS else QUIET_MS)
     }
 
@@ -163,13 +173,12 @@ internal class LinkCheck(private val now: () -> Moment = Moment::now) {
     }
 
     private fun recover(): Step? {
-        val pause = RECOVERY_PAUSES_MS.getOrNull(recoveries)
-        if (pause == null) {
+        if (recoveries >= RECOVERY_PAUSES_MS.size) {
             isFailing = true
             failures = 0
             return null
         }
-        if (lastRecoveryAt?.let { !hasPassed(it, pause) } == true) return null
+        if (now().elapsed < recoverableAt) return null
         lastRecoveryAt = now()
         return if (recoveries++ == 0) Step.RESUBSCRIBE else Step.RECONNECT
     }

@@ -20,7 +20,9 @@ class SilentNightTest {
         ANSWERS_BUT_DOES_NOT_PUSH(Result.PASSED, setOf(Step.RENEW)),
         NO_ANSWER_UNTIL_SUBSCRIBED_AGAIN(Result.NO_ANSWER, setOf(Step.RENEW, Step.RESUBSCRIBE, Step.RECONNECT)),
         NO_ANSWER_UNTIL_RECONNECTED(Result.NO_ANSWER, setOf(Step.RECONNECT)),
-        NO_ANSWER_AT_ALL(Result.NO_ANSWER, emptySet())
+        NO_ANSWER_AT_ALL(Result.NO_ANSWER, emptySet());
+
+        fun answer(hasApps: Boolean) = if (hasApps || result == Result.PASSED) result else Result.UNKNOWN
     }
 
     /** [nap] 一覺睡多久（分）。睡著時什麼都不做，所以最多可能晚這麼久。 */
@@ -43,16 +45,18 @@ class SilentNightTest {
             }
             elapsed += 1_000
             uptime += 1_000
-            val step = if (--untilLook == 0) check.nextStep(isReading = false) else null
-            if (untilLook == 0) untilLook = 60
-            if (check.isFailing && toldAt == null) toldAt = (elapsed / 60_000).toInt()
-            step ?: continue
-            steps += step
-            when (step) {
-                Step.CHECK -> check.onChecked(if (hasApps || cause.result == Result.PASSED) cause.result else Result.UNKNOWN)
-                in cause.fixedBy -> return Night((elapsed / 60_000).toInt(), toldAt, steps, nap)
-                else -> check.onSubscribed()
-            }
+            if (--untilLook > 0) continue
+            untilLook = 60
+            do {
+                val step = check.nextStep(isReading = false)
+                if (check.isFailing && toldAt == null) toldAt = (elapsed / 60_000).toInt()
+                steps += step ?: break
+                when (step) {
+                    Step.CHECK -> check.onChecked(cause.answer(hasApps))
+                    in cause.fixedBy -> return Night((elapsed / 60_000).toInt(), toldAt, steps, nap)
+                    else -> check.onSubscribed()
+                }
+            } while (step == Step.CHECK) // 查證完馬上決定下一步
         }
         return Night(null, toldAt, steps, nap)
     }

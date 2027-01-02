@@ -28,7 +28,7 @@ class LinkCheckTest {
 
     private fun minutesOf(vararg wanted: Step) = steps.filter { it.second in wanted }.map { it.first }
 
-    /** 服務的做法：醒著時每分鐘看一次。恢復與保底一律當成訂閱成功，iPhone 重列舊通知。 */
+    /** 醒著時每分鐘看一次。服務查證完還會馬上再看一次，這裡不算。恢復與保底一律當成訂閱成功，iPhone 重列舊通知。 */
     private fun run(minutes: Int, isReading: Boolean = false, result: () -> Result = { Result.PASSED }) {
         repeat(minutes) {
             awake(1)
@@ -242,6 +242,46 @@ class LinkCheckTest {
         awake(2)
         check.onEvent(isPreExisting = true)
         assertTrue(check.isFailing)
+    }
+
+    /** 中途好了，就不能照半小時前的結果斷線重連。 */
+    @Test
+    fun `the third recovery needs a fresh failure`() {
+        for (result in listOf(Result.PASSED, Result.UNKNOWN, Result.NO_ANSWER)) {
+            subscribe()
+            awake(2)
+            check.onRead(isPreExisting = false) // 從頭算
+            check.onEvent(isPreExisting = false)
+            steps.clear()
+            var failed = 0
+            val isFixed = { minutesOf(Step.RECONNECT).isNotEmpty() && failed >= 2 }
+            val start = elapsed / 60_000
+            run(120) {
+                if (isFixed()) return@run result
+                if (minutesOf(Step.RECONNECT).isNotEmpty()) failed++
+                Result.NO_ANSWER
+            }
+            val since = minutesOf(Step.RECONNECT).first()
+            val checks = minutesOf(Step.CHECK).filter { it > since }.map { it - since }
+            val recoveries = steps.filter { it.second != Step.CHECK }.map { it.first - start to it.second }
+            println("RESULT|第二次恢復後失敗兩次，再來是 $result|之後第 $checks 分查證，恢復 $recoveries")
+            assertEquals("$result", if (result == Result.NO_ANSWER) 2 else 1, minutesOf(Step.RECONNECT).size)
+            assertEquals("等的時候不必每兩分鐘查，但動手前一定要查一次", 30L, checks[2])
+            assertFalse(result == Result.PASSED && check.isFailing)
+        }
+    }
+
+    /** 每一次都問不出來的話，之後照平常的間隔問；問到失敗才動手。 */
+    @Test
+    fun `not knowing before the third recovery only puts it off`() {
+        subscribe()
+        var checksAfter = 0
+        run(200) {
+            if (minutesOf(Step.RECONNECT).isNotEmpty()) checksAfter++
+            if (checksAfter in 3..4) Result.UNKNOWN else Result.NO_ANSWER
+        }
+        val (second, third) = minutesOf(Step.RECONNECT)
+        assertEquals("30 分鐘時不知道，60 分鐘時也不知道，90 分鐘時失敗", 91L, third - second)
     }
 
     // --- 保底 ---

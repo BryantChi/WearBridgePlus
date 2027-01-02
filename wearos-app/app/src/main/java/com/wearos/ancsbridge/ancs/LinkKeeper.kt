@@ -61,6 +61,9 @@ internal class LinkKeeper(
         if (result.code != null) diagnostics().record(DiagnosticEvent.CHECK_FAILED, result.code)
         if (result == LinkProbe.Result.PASSED) diagnostics().happened(LastTime.CHECK_PASSED)
         update { onChecked(result) }
+        // 馬上決定下一步。等下一次再看的話，手錶可能先睡著，晚好幾十分鐘
+        checking = null
+        look()
     }
 
     fun onSubscribed() = update { onSubscribed() }
